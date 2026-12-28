@@ -16,7 +16,7 @@ final class NavigationElement extends Element {
 
   NavigationElement(Host host, int id) {
     super(host, id);
-    growth = "fill";
+    growth = "page";
     frame =
         new FrameLayout(host.context()) {
           @Override

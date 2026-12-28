@@ -1,5 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
+    hash::{BuildHasherDefault, Hasher},
     mem,
 };
 
@@ -26,7 +27,40 @@ pub struct Node {
 /// Everything on screen, by id.
 #[derive(Debug, Default)]
 pub struct Tree {
-    nodes: HashMap<NodeId, Node>,
+    nodes: Vec<Node>,
+    places: IdMap<usize>,
+}
+
+/// A map from ids. Ids count up from one and never come from outside the app, so they don't
+/// need the standard library's slower protection against chosen keys.
+type IdMap<T> = HashMap<NodeId, T, BuildHasherDefault<IdHasher>>;
+
+/// A set of ids with the same fast hashing.
+pub(crate) type IdSet = HashSet<NodeId, BuildHasherDefault<IdHasher>>;
+
+/// Spreads consecutive ids over the whole hash range.
+#[derive(Debug, Default)]
+pub(crate) struct IdHasher(u64);
+
+impl IdHasher {
+    /// The golden ratio as a 64-bit fraction, the usual multiplier for this.
+    const SPREAD: u64 = 0x9E37_79B9_7F4A_7C15;
+}
+
+impl Hasher for IdHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.0 = (self.0 ^ u64::from(*byte)).wrapping_mul(Self::SPREAD);
+        }
+    }
+
+    fn write_u32(&mut self, id: u32) {
+        self.0 = (self.0 ^ u64::from(id)).wrapping_mul(Self::SPREAD);
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
 }
 
 /// An element described by the view function, before it has an id.
@@ -35,7 +69,9 @@ pub(crate) struct Draft {
     pub element: Element,
     pub common: Common,
     pub key: String,
-    pub children: Vec<usize>,
+    /// Positions of the children among the drafts, always after their parent. As wide as an
+    /// id, so the list can turn into a list of ids without a new allocation.
+    pub children: Vec<u32>,
 }
 
 impl Tree {
@@ -45,19 +81,19 @@ impl Tree {
     /// Look up an element.
     #[must_use]
     pub fn get(&self, id: NodeId) -> Option<&Node> {
-        self.nodes.get(&id)
+        self.places.get(&id).map(|place| &self.nodes[*place])
     }
 
     /// Walk outwards from an element's parent to the root.
     pub fn ancestors(&self, id: NodeId) -> impl Iterator<Item = (NodeId, &Node)> {
         let mut current = id;
         std::iter::from_fn(move || {
-            let parent = self.nodes.get(&current)?.parent;
+            let parent = self.get(current)?.parent;
             if parent == current {
                 return None;
             }
             current = parent;
-            Some((parent, self.nodes.get(&parent)?))
+            Some((parent, self.get(parent)?))
         })
     }
 
@@ -71,9 +107,9 @@ impl Tree {
     /// Find an element by the key the app gave it.
     #[must_use]
     pub fn find_key(&self, key: &str) -> Option<NodeId> {
-        self.nodes
+        self.places
             .iter()
-            .filter(|(_, node)| node.key == key)
+            .filter(|(_, place)| self.nodes[**place].key == key)
             .map(|(id, _)| *id)
             .min()
     }
@@ -81,13 +117,13 @@ impl Tree {
     /// Sections and row ids of a list, in order.
     #[must_use]
     pub fn sections(&self, list: NodeId) -> Vec<ListSection> {
-        let Some(list) = self.nodes.get(&list) else {
+        let Some(list) = self.get(list) else {
             return Vec::new();
         };
         list.children
             .iter()
             .filter_map(|id| {
-                let rows = self.nodes.get(id)?.children.clone();
+                let rows = self.get(*id)?.children.clone();
                 Some(ListSection { id: *id, rows })
             })
             .collect()
@@ -99,10 +135,13 @@ impl Tree {
         let mut parents = vec![Self::ROOT; drafts.len()];
         ids[0] = Self::ROOT;
         *last_id = (*last_id).max(Self::ROOT);
-        for index in 0..drafts.len() {
+        for (index, draft) in drafts.iter().enumerate() {
+            if draft.children.is_empty() {
+                continue;
+            }
             let id = ids[index];
             let mut old = OldChildren::new(self, id);
-            for &child in &drafts[index].children {
+            for child in draft.children.iter().map(|child| *child as usize) {
                 parents[child] = id;
                 ids[child] = old.take(&drafts[child]).unwrap_or_else(|| {
                     *last_id += 1;
@@ -112,25 +151,38 @@ impl Tree {
         }
         let nodes = drafts
             .into_iter()
-            .enumerate()
-            .map(|(index, draft)| {
-                let node = Node {
-                    element: draft.element,
-                    common: draft.common,
-                    key: draft.key,
-                    parent: parents[index],
-                    children: draft.children.iter().map(|child| ids[*child]).collect(),
-                };
-                (ids[index], node)
+            .zip(parents)
+            .map(|(draft, parent)| Node {
+                element: draft.element,
+                common: draft.common,
+                key: draft.key,
+                parent,
+                children: draft
+                    .children
+                    .into_iter()
+                    .map(|child| ids[child as usize])
+                    .collect(),
             })
             .collect();
-        (Self { nodes }, ids)
+        let places = ids
+            .iter()
+            .enumerate()
+            .map(|(place, id)| (*id, place))
+            .collect();
+        (Self { nodes, places }, ids)
     }
 }
 
 /// Children of one element that new drafts can still continue.
 struct OldChildren<'tree> {
     tree: &'tree Tree,
+    /// Children after the ones that have matched in order so far.
+    ahead: &'tree [NodeId],
+    /// The same children sorted for lookup, made once something is out of order.
+    sorted: Option<Sorted<'tree>>,
+}
+
+struct Sorted<'tree> {
     keyed: HashMap<&'tree str, NodeId>,
     unkeyed: Vec<NodeId>,
     cursor: usize,
@@ -138,9 +190,50 @@ struct OldChildren<'tree> {
 
 impl<'tree> OldChildren<'tree> {
     fn new(tree: &'tree Tree, parent: NodeId) -> Self {
+        Self {
+            tree,
+            ahead: tree.get(parent).map_or(&[], |node| &node.children),
+            sorted: None,
+        }
+    }
+
+    fn take(&mut self, draft: &Draft) -> Option<NodeId> {
+        let tree = self.tree;
+        let is_same_kind =
+            |node: &Node| mem::discriminant(&node.element) == mem::discriminant(&draft.element);
+        if self.sorted.is_none()
+            && let Some((next, rest)) = self.ahead.split_first()
+            && tree
+                .get(*next)
+                .is_some_and(|node| is_same_kind(node) && node.key == draft.key)
+        {
+            self.ahead = rest;
+            return Some(*next);
+        }
+        let same_kind = |id: &NodeId| tree.get(*id).is_some_and(is_same_kind);
+        let sorted = self
+            .sorted
+            .get_or_insert_with(|| Sorted::new(tree, self.ahead));
+        if !draft.key.is_empty() {
+            let id = sorted
+                .keyed
+                .get(draft.key.as_str())
+                .copied()
+                .filter(same_kind)?;
+            sorted.keyed.remove(draft.key.as_str());
+            return Some(id);
+        }
+        let offset = sorted.unkeyed[sorted.cursor..].iter().position(same_kind)?;
+        sorted.cursor += offset + 1;
+        Some(sorted.unkeyed[sorted.cursor - 1])
+    }
+}
+
+impl<'tree> Sorted<'tree> {
+    fn new(tree: &'tree Tree, children: &[NodeId]) -> Self {
         let mut keyed = HashMap::new();
         let mut unkeyed = Vec::new();
-        for id in tree.get(parent).map_or(&[][..], |node| &node.children) {
+        for id in children {
             match tree.get(*id) {
                 Some(node) if !node.key.is_empty() => {
                     keyed.entry(node.key.as_str()).or_insert(*id);
@@ -149,31 +242,10 @@ impl<'tree> OldChildren<'tree> {
             }
         }
         Self {
-            tree,
             keyed,
             unkeyed,
             cursor: 0,
         }
-    }
-
-    fn take(&mut self, draft: &Draft) -> Option<NodeId> {
-        let same_kind = |id: &NodeId| {
-            self.tree.get(*id).is_some_and(|node| {
-                mem::discriminant(&node.element) == mem::discriminant(&draft.element)
-            })
-        };
-        if !draft.key.is_empty() {
-            let id = self
-                .keyed
-                .get(draft.key.as_str())
-                .copied()
-                .filter(same_kind)?;
-            self.keyed.remove(draft.key.as_str());
-            return Some(id);
-        }
-        let offset = self.unkeyed[self.cursor..].iter().position(same_kind)?;
-        self.cursor += offset + 1;
-        Some(self.unkeyed[self.cursor - 1])
     }
 }
 

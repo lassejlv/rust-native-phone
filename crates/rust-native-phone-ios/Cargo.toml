@@ -12,8 +12,10 @@ dispatch2 = "0.3"
 # UIKit forwards some text field setters at run time, which the assertions take for typos.
 objc2 = { version = "0.6", features = ["disable-encoding-assertions"] }
 objc2-core-foundation = "0.3"
+objc2-core-haptics = "0.3"
 objc2-foundation = "0.3"
 objc2-quartz-core = "0.3"
+objc2-security = "0.3"
 objc2-ui-kit = "0.3"
 rust-native-phone-core.workspace = true
 

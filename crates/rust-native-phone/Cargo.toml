@@ -22,5 +22,9 @@ rust-native-phone-ios.workspace = true
 jni = "0.22"
 rust-native-phone-android.workspace = true
 
+[[bench]]
+name = "update"
+harness = false
+
 [lints]
 workspace = true

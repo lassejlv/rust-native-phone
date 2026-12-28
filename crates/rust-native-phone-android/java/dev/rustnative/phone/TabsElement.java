@@ -25,11 +25,13 @@ final class TabsElement extends Element {
   private final BottomNavigationView bar;
   private List<Element> pages = new ArrayList<>();
   private int selected;
+  private String items = "";
   private boolean applying;
+  private boolean choosing;
 
   TabsElement(Host host, int id) {
     super(host, id);
-    growth = "fill";
+    growth = "page";
     root =
         new LinearLayout(host.context()) {
           @Override
@@ -56,10 +58,13 @@ final class TabsElement extends Element {
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
     bar.setOnItemSelectedListener(
         item -> {
-          if (!applying) {
-            Native.input(id, Native.CHANGE, Native.INDEX, item.getOrder(), null);
+          if (applying) {
+            return true;
           }
-          return true;
+          choosing = true;
+          Native.input(id, Native.CHANGE, Native.INDEX, item.getOrder(), null);
+          choosing = false;
+          return selected == item.getOrder();
         });
   }
 
@@ -90,27 +95,44 @@ final class TabsElement extends Element {
       }
     }
     pages = new ArrayList<>(children);
-    applying = true;
-    Menu menu = bar.getMenu();
-    menu.clear();
-    for (int i = 0; i < pages.size(); i++) {
-      PageElement page = (PageElement) pages.get(i);
+    for (Element page : pages) {
       if (page.view().getParent() == null) {
         frame.addView(
             page.view(),
             new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
       }
-      MenuItem item = menu.add(Menu.NONE, i, i, page.title);
-      item.setIcon(Palette.icon(host.context(), page.icon));
     }
-    applying = false;
     show();
   }
 
-  /** Bring badges and the visible page in line with the last description. */
+  /** Remake the bar's items if their titles or icons changed. Remaking them clears the mark. */
+  private void fillBar() {
+    StringBuilder described = new StringBuilder();
+    for (Element page : pages) {
+      described.append(((PageElement) page).title).append('\n');
+      described.append(((PageElement) page).icon).append('\n');
+    }
+    if (described.toString().equals(items)) {
+      return;
+    }
+    items = described.toString();
+    Menu menu = bar.getMenu();
+    menu.clear();
+    for (int i = 0; i < pages.size(); i++) {
+      PageElement page = (PageElement) pages.get(i);
+      MenuItem item = menu.add(Menu.NONE, i, i, page.title);
+      item.setIcon(Palette.icon(host.context(), page.icon));
+    }
+  }
+
+  /**
+   * Bring badges and the visible page in line with the last description. While the user is
+   * choosing a tab, the bar marks it by itself once the app has agreed.
+   */
   void show() {
     applying = true;
+    fillBar();
     for (int i = 0; i < pages.size(); i++) {
       PageElement page = (PageElement) pages.get(i);
       page.view().setVisibility(i == selected ? View.VISIBLE : View.GONE);
@@ -121,7 +143,7 @@ final class TabsElement extends Element {
         badge.setText(page.badge);
       }
     }
-    if (selected < pages.size() && bar.getSelectedItemId() != selected) {
+    if (!choosing && selected < pages.size() && bar.getSelectedItemId() != selected) {
       bar.setSelectedItemId(selected);
     }
     applying = false;

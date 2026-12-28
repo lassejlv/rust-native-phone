@@ -118,9 +118,14 @@ pub(crate) fn build(project: &Project, args: &BuildArgs) -> Result<PathBuf> {
         "iphonesimulator"
     };
     add_target(triple)?;
-    let mut cargo = project.cargo("build", triple);
+    let mut cargo = project.cargo("rustc", triple);
     if args.release {
         cargo.arg("--release");
+    }
+    if !args.device {
+        cargo
+            .arg("--")
+            .args(simulated_entitlements(project, &xcode)?);
     }
     cargo
         .env("IPHONEOS_DEPLOYMENT_TARGET", &project.config.ios.minimum)
@@ -161,6 +166,38 @@ pub(crate) fn build(project: &Project, args: &BuildArgs) -> Result<PathBuf> {
         shell::read(sign.arg(&bundle))?;
     }
     Ok(bundle)
+}
+
+/// Linker arguments that give a simulator app its own Keychain.
+///
+/// Simulators read entitlements from the program itself instead of its signature.
+fn simulated_entitlements(project: &Project, xcode: &Xcode) -> Result<Vec<String>> {
+    /// Stands in for the team that signs apps for real phones.
+    const TEAM: &str = "SIMULATOR0";
+    let app = Value::String(format!("{TEAM}.{}", project.config.id));
+    let mut entitlements = Dictionary::new();
+    entitlements.insert("application-identifier".into(), app.clone());
+    entitlements.insert("keychain-access-groups".into(), Value::Array(vec![app]));
+
+    let folder = project.output("ios").join("entitlements");
+    fs::create_dir_all(&folder)?;
+    let xml = folder.join(format!("{}.xcent", project.config.id));
+    let der = xml.with_extension("xcent.der");
+    Value::Dictionary(entitlements)
+        .to_file_xml(&xml)
+        .context("writing the entitlements")?;
+    let mut convert = xcode.xcrun(["derq", "query", "-f", "xml", "--raw", "-i"]);
+    shell::read(convert.arg(&xml).arg("-o").arg(&der))?;
+    Ok([("__entitlements", xml), ("__ents_der", der)]
+        .into_iter()
+        .flat_map(|(section, file)| {
+            let file = file.display();
+            [
+                "-C".to_owned(),
+                format!("link-arg=-Wl,-sectcreate,__TEXT,{section},{file}"),
+            ]
+        })
+        .collect())
 }
 
 fn info_plist(project: &Project, device: bool, sdk: &str) -> Result<Dictionary> {
@@ -312,19 +349,41 @@ impl Profile {
             && self.platforms.iter().any(|platform| platform == "iOS")
     }
 
+    /// Whether it is for running on your own phones instead of uploading to the App Store.
+    fn is_for_development(&self) -> bool {
+        self.entitlements
+            .get("get-task-allow")
+            .and_then(Value::as_boolean)
+            .unwrap_or(false)
+    }
+
+    fn is_wildcard(&self) -> bool {
+        self.entitlements
+            .get("application-identifier")
+            .and_then(Value::as_string)
+            .is_some_and(|allowed| allowed.ends_with('*'))
+    }
+
     /// The entitlements with the app's own id instead of a wildcard.
     fn entitlements_for(&self, id: &str) -> Dictionary {
         let mut entitlements = self.entitlements.clone();
-        let team = entitlements
+        let team = self
+            .entitlements
             .get("application-identifier")
             .and_then(Value::as_string)
             .and_then(|full| full.split_once('.'))
-            .map(|(team, _)| team.to_owned());
-        if let Some(team) = team {
-            entitlements.insert(
-                "application-identifier".into(),
-                Value::String(format!("{team}.{id}")),
-            );
+            .map(|(team, _)| team);
+        let Some(team) = team else {
+            return entitlements;
+        };
+        let full = Value::String(format!("{team}.{id}"));
+        entitlements.insert("application-identifier".into(), full.clone());
+        if let Some(Value::Array(groups)) = entitlements.get_mut("keychain-access-groups") {
+            for group in groups {
+                if *group == Value::String(format!("{team}.*")) {
+                    *group = full.clone();
+                }
+            }
         }
         entitlements
     }
@@ -361,11 +420,11 @@ fn find_profile(project: &Project) -> Result<(PathBuf, Profile)> {
             .is_some_and(|kind| kind == "mobileprovision")
     })
     .filter_map(|path| Profile::open(&path).ok().map(|profile| (path, profile)))
-    .filter(|(_, profile)| profile.is_usable(id))
-    .max_by_key(|(_, profile)| !profile.entitlements.contains_key("application-identifier"))
+    .filter(|(_, profile)| profile.is_usable(id) && profile.is_for_development())
+    .max_by_key(|(_, profile)| !profile.is_wildcard())
     .ok_or_else(|| {
         anyhow!(
-            "no provisioning profile fits `{id}`; make one in Xcode or on developer.apple.com, \
+            "no development profile fits `{id}`; make one in Xcode or on developer.apple.com, \
              or set `profile` under [package.metadata.phone.ios]"
         )
     })
@@ -525,7 +584,20 @@ mod tests {
         assert!(!profile("com.example.app").is_usable("com.example.app2"));
         assert!(profile("com.example.*").is_usable("com.example.app"));
         assert!(!profile("com.example.*").is_usable("org.example.app"));
-        let entitlements = profile("*").entitlements_for("com.example.app");
+        let mut wildcard = profile("*");
+        wildcard.entitlements.insert(
+            "keychain-access-groups".into(),
+            Value::Array(vec!["TEAM123.*".into(), "com.apple.token".into()]),
+        );
+        let entitlements = wildcard.entitlements_for("com.example.app");
+        assert_eq!(
+            entitlements.get("keychain-access-groups"),
+            Some(&Value::Array(vec![
+                "TEAM123.com.example.app".into(),
+                "com.apple.token".into()
+            ])),
+            "the app gets its own Keychain group instead of the whole team's"
+        );
         assert_eq!(
             entitlements
                 .get("application-identifier")

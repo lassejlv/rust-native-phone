@@ -14,7 +14,7 @@ final class ScrollElement extends Element {
 
   ScrollElement(Host host, int id) {
     super(host, id);
-    growth = "fill";
+    growth = "page";
     scroll = new NestedScrollView(host.context());
     scroll.setClipToPadding(false);
     scroll.setFillViewport(true);

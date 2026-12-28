@@ -1,12 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 {{permissions}}
     <application
         android:label="@string/app_name"
         {{icon}}
+        android:dataExtractionRules="@xml/rnp_backup"
+        android:fullBackupContent="@xml/rnp_backup_android_11"
         android:supportsRtl="true"
-        android:theme="@style/Theme.RustNativePhone">
+        android:theme="@style/Theme.RustNativePhone"
+        android:usesCleartextTraffic="false">
         <activity
             android:name="dev.rustnative.phone.PhoneActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"

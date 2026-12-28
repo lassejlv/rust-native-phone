@@ -1,8 +1,9 @@
-use std::ptr::NonNull;
+use std::{ptr::NonNull, sync::OnceLock};
 
 use block2::RcBlock;
 use dispatch2::{DispatchQueue, DispatchTime};
 use objc2::{MainThreadMarker, MainThreadOnly, rc::Retained, runtime::AnyObject};
+use objc2_core_haptics::{CHHapticDeviceCapability, CHHapticEngine};
 use objc2_foundation::{
     NSArray, NSData, NSDictionary, NSError, NSHTTPURLResponse, NSLocale, NSMutableURLRequest,
     NSString, NSURL, NSURLResponse, NSURLSession, NSUserDefaults,
@@ -215,6 +216,12 @@ pub fn storage_remove(key: &str) {
     NSUserDefaults::standardUserDefaults().removeObjectForKey(&NSString::from_str(key));
 }
 
+fn has_haptics() -> bool {
+    static KNOWN: OnceLock<bool> = OnceLock::new();
+    // SAFETY: Asking for the capabilities has no requirements.
+    *KNOWN.get_or_init(|| unsafe { CHHapticEngine::capabilitiesForHardware().supportsHaptics() })
+}
+
 /// Describe the phone.
 ///
 /// # Panics
@@ -232,5 +239,6 @@ pub fn device() -> Device {
             .firstObject()
             .map(|language| language.to_string())
             .unwrap_or_default(),
+        has_haptics: has_haptics(),
     }
 }

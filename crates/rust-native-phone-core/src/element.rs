@@ -174,6 +174,8 @@ pub struct Stack {
     pub radius: f32,
     /// Whether the whole stack can be tapped.
     pub tappable: bool,
+    /// Whether the whole stack can be held down.
+    pub holdable: bool,
 }
 
 impl Stack {
@@ -185,6 +187,7 @@ impl Stack {
             background: None,
             radius: 0.0,
             tappable: false,
+            holdable: false,
         }
     }
 }
@@ -464,6 +467,8 @@ pub struct SwipeAction {
 pub struct Row {
     /// Whether it can be tapped.
     pub tappable: bool,
+    /// Whether it can be held down.
+    pub holdable: bool,
     /// Whether an arrow hints at another screen.
     pub chevron: bool,
     /// Actions revealed by swiping towards the start.

@@ -26,7 +26,7 @@ use rust_native_phone_core::{
 
 use crate::{
     application::{runtime, send},
-    backend::Mounted,
+    backend::{Gestures, Mounted},
     controls::Target,
 };
 
@@ -178,6 +178,7 @@ fn index_paths(positions: &[(usize, usize)]) -> Retained<NSArray<NSIndexPath>> {
 pub(crate) struct RowHost {
     cell: Retained<UITableViewCell>,
     stack: Retained<UIStackView>,
+    gestures: Gestures,
 }
 
 impl RowHost {
@@ -214,7 +215,11 @@ impl RowHost {
                 .constraintGreaterThanOrEqualToConstant(ROW_HEIGHT),
         ];
         NSLayoutConstraint::activateConstraints(&NSArray::from_retained_slice(&constraints), mtm);
-        Self { cell, stack }
+        Self {
+            cell,
+            stack,
+            gestures: Gestures::default(),
+        }
     }
 
     pub(crate) fn cell(&self) -> &UITableViewCell {
@@ -225,7 +230,9 @@ impl RowHost {
         &self.stack
     }
 
-    pub(crate) fn apply(&self, row: &Row) {
+    /// The table itself reports taps, so only long presses need a recognizer.
+    pub(crate) fn apply(&self, id: NodeId, row: &Row) {
+        self.gestures.set(id, &self.cell, false, row.holdable);
         self.cell.setSelectionStyle(if row.tappable {
             UITableViewCellSelectionStyle::Default
         } else {

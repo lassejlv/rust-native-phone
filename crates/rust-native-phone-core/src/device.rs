@@ -9,4 +9,7 @@ pub struct Device {
     pub model: String,
     /// The user's first language, such as `da-DK`.
     pub language: String,
+    /// Whether the phone can play a [`Haptic`](crate::Haptic). iPads, some tablets and
+    /// simulators can't, and quietly skip them.
+    pub has_haptics: bool,
 }

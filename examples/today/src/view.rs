@@ -92,6 +92,7 @@ fn row(task: &Task, rows: &mut Rows<'_, Msg>) {
     })
     .chevron()
     .on_tap(Msg::Open(task.id))
+    .on_long_press(Msg::Copy(task.id))
     .swipe("Delete", Role::Destructive, Msg::AskRemove(task.id));
 }
 
@@ -137,6 +138,7 @@ fn new_task(draft: &Draft, v: &mut View<Msg>) {
 }
 
 fn settings(s: &State, v: &mut View<Msg>) {
+    let phone = device();
     v.navigation(Msg::Close, |nav| {
         nav.screen("Settings", |v| {
             v.list(|list| {
@@ -144,9 +146,11 @@ fn settings(s: &State, v: &mut View<Msg>) {
                     rows.row("done", |v| {
                         v.toggle("Show completed tasks", s.show_done, Msg::ShowDone);
                     });
-                    rows.row("haptics", |v| {
-                        v.toggle("Vibrate on changes", s.haptics, Msg::Haptics);
-                    });
+                    if phone.has_haptics {
+                        rows.row("haptics", |v| {
+                            v.toggle("Vibrate on changes", s.haptics, Msg::Haptics);
+                        });
+                    }
                 });
                 list.section("", |rows| {
                     rows.row("clear", |v| {
@@ -154,7 +158,6 @@ fn settings(s: &State, v: &mut View<Msg>) {
                     })
                     .on_tap(Msg::AskClearDone);
                 });
-                let phone = device();
                 list.section("About", |rows| {
                     fact(rows, "Phone", &phone.model);
                     fact(rows, &phone.system, &phone.version);

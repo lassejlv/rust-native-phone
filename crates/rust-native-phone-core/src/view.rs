@@ -1,4 +1,4 @@
-use std::{collections::HashMap, fmt, marker::PhantomData, ops::RangeInclusive};
+use std::{fmt, marker::PhantomData, ops::RangeInclusive};
 
 use crate::{
     Action, ActionSide, Align, Button, ButtonStyle, Color, Common, Date, DatePicker, Detent,
@@ -14,6 +14,8 @@ use crate::{
 pub enum Slot {
     /// A button, row or bar action was pressed.
     Press,
+    /// A row or stack was held down.
+    LongPress,
     /// The user changed the element's value.
     Change,
     /// Return was pressed in a text field.
@@ -46,7 +48,7 @@ pub enum Value {
 }
 
 pub(crate) type Handler<M> = Box<dyn FnOnce(Value) -> Option<M>>;
-pub(crate) type Handlers<M> = HashMap<(usize, Slot), Handler<M>>;
+pub(crate) type Handlers<M> = Vec<(usize, Slot, Handler<M>)>;
 
 /// A finished description of the screen.
 #[derive(Debug)]
@@ -90,7 +92,7 @@ impl<M: 'static> View<M> {
         Self {
             drafts: vec![draft(Element::Root(Root {}))],
             parent: 0,
-            handlers: HashMap::new(),
+            handlers: Vec::new(),
         }
     }
 
@@ -101,7 +103,8 @@ impl<M: 'static> View<M> {
     fn add<E>(&mut self, element: Element) -> Handle<'_, M, E> {
         let index = self.drafts.len();
         self.drafts.push(draft(element));
-        self.drafts[self.parent].children.push(index);
+        let position = u32::try_from(index).expect("a screen has fewer than four billion elements");
+        self.drafts[self.parent].children.push(position);
         Handle {
             view: self,
             index,
@@ -398,7 +401,7 @@ impl<M: 'static, E> Handle<'_, M, E> {
     fn handle(self, slot: Slot, handler: impl FnOnce(Value) -> Option<M> + 'static) -> Self {
         self.view
             .handlers
-            .insert((self.index, slot), Box::new(handler));
+            .push((self.index, slot, Box::new(handler)));
         self
     }
 
@@ -475,6 +478,13 @@ impl<M: 'static> Handle<'_, M, Stack> {
     pub fn on_tap(self, message: M) -> Self {
         self.set(|stack| stack.tappable = true)
             .send(Slot::Press, message)
+    }
+
+    /// Send `message` when any part of the stack is held down. Offer the same action somewhere
+    /// visible too, because nothing on the screen hints at it.
+    pub fn on_long_press(self, message: M) -> Self {
+        self.set(|stack| stack.holdable = true)
+            .send(Slot::LongPress, message)
     }
 }
 
@@ -632,6 +642,13 @@ impl<M: 'static> Handle<'_, M, Row> {
     pub fn on_tap(self, message: M) -> Self {
         self.set(|row| row.tappable = true)
             .send(Slot::Press, message)
+    }
+
+    /// Send `message` when the row is held down. Offer the same action somewhere visible too,
+    /// because nothing on the screen hints at it.
+    pub fn on_long_press(self, message: M) -> Self {
+        self.set(|row| row.holdable = true)
+            .send(Slot::LongPress, message)
     }
 
     /// Show an arrow that hints at another screen.

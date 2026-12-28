@@ -11,7 +11,10 @@ abstract class Element {
   final Host host;
   final int id;
 
-  /** How the element shares spare width in a row and spare height in a column. */
+  /**
+   * How the element takes spare space. {@code page} and {@code spacer} grow both ways, {@code fill}
+   * and {@code flexible} only sideways, and {@code fixed} not at all.
+   */
   String growth = "fixed";
 
   Element(Host host, int id) {

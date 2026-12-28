@@ -16,8 +16,8 @@ import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
-import android.widget.PopupMenu;
 import android.widget.TextView;
+import androidx.appcompat.widget.PopupMenu;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import com.google.android.material.R;
@@ -78,7 +78,19 @@ abstract class ControlElement extends Element {
       case "native":
         return new PlainControl(host, id, new FrameLayout(host.context()), "flexible");
       default:
-        return new PlainControl(host, id, new View(host.context()), "spacer");
+        return new PlainControl(host, id, new Gap(host.context()), "spacer");
+    }
+  }
+
+  /** Takes no space of its own, where a plain view would take all it is offered. */
+  private static final class Gap extends View {
+    Gap(Context context) {
+      super(context);
+    }
+
+    @Override
+    protected void onMeasure(int widthSpec, int heightSpec) {
+      setMeasuredDimension(resolveSize(0, widthSpec), resolveSize(0, heightSpec));
     }
   }
 
@@ -516,7 +528,8 @@ abstract class ControlElement extends Element {
           new MaterialButton(
               host.context(), null, androidx.appcompat.R.attr.borderlessButtonStyle);
       button.setIcon(Palette.icon(host.context(), "rnp_arrow_drop_down"));
-      button.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_END);
+      button.setIconGravity(MaterialButton.ICON_GRAVITY_END);
+      button.setPaddingRelative(button.getPaddingStart(), 0, 0, 0);
       return button;
     }
 

@@ -137,6 +137,7 @@ pub enum Msg {
     Notes(String),
     SetPriority(usize),
     Share,
+    Copy(u64),
     AskRemove(u64),
     Remove(u64),
     ShowDone(bool),
@@ -207,6 +208,14 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Share => {
             if let Some(task) = s.opened() {
                 commands.share(format!("{}\n{}", task.title, task.notes));
+            }
+        }
+        Msg::Copy(id) => {
+            if let Some(task) = s.task(id) {
+                commands.copy(&task.title);
+            }
+            if s.haptics {
+                commands.haptic(Haptic::Success);
             }
         }
         Msg::AskRemove(id) => commands.confirm(

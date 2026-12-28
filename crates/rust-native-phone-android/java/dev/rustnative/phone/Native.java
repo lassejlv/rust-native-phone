@@ -8,6 +8,7 @@ final class Native {
   static final int DISMISS = 3;
   static final int BACK = 4;
   static final int REFRESH = 5;
+  static final int LONG_PRESS = 6;
   static final int SWIPE = 16;
 
   static final int NONE = 0;
@@ -42,6 +43,18 @@ final class Native {
   static native void lifecycle(boolean foreground);
 
   static native void wake();
+
+  /** Make a view send an event when it is held down, or stop it from doing so. */
+  static void hold(android.view.View view, int id, boolean enabled) {
+    view.setOnLongClickListener(
+        enabled
+            ? held -> {
+              send(id, LONG_PRESS);
+              return true;
+            }
+            : null);
+    view.setLongClickable(enabled);
+  }
 
   static void send(int id, int slot) {
     input(id, slot, NONE, 0, null);

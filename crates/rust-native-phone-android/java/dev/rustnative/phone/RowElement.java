@@ -3,6 +3,7 @@ package dev.rustnative.phone;
 import android.content.Context;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import androidx.core.view.ViewCompat;
@@ -41,6 +42,7 @@ final class RowElement extends Element {
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.CENTER_VERTICAL));
+    card.setCardBackgroundColor(Palette.attr(context, R.attr.colorSurfaceBright));
     card.setSwipeEnabled(false);
     root.addView(
         card,
@@ -63,6 +65,7 @@ final class RowElement extends Element {
     boolean tappable = props.getBoolean("tappable");
     card.setOnClickListener(tappable ? pressed -> Native.send(id, Native.PRESS) : null);
     card.setClickable(tappable);
+    Native.hold(card, id, props.getBoolean("holdable"));
     showChevron(props.getBoolean("chevron"));
     JSONArray actions = props.getJSONArray("swipes");
     if (!actions.toString().equals(swipes)) {
@@ -116,6 +119,7 @@ final class RowElement extends Element {
             Native.send(id, slot);
           });
       reveal.addView(button);
+      button.getLayoutParams().height = ViewGroup.LayoutParams.MATCH_PARENT;
       accessibilityActions.add(
           ViewCompat.addAccessibilityAction(
               card,

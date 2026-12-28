@@ -10,8 +10,10 @@ mod controls;
 mod effects;
 mod list;
 mod page;
+mod secrets;
 mod style;
 
 pub use application::run;
 pub use controls::native_view;
 pub use effects::{device, storage_get, storage_remove, storage_set};
+pub use secrets::{secret_get, secret_remove, secret_set};

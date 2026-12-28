@@ -85,7 +85,8 @@ impl<M: 'static> Commands<M> {
         self.push(EffectKind::HideKeyboard);
     }
 
-    /// Tap the user's finger.
+    /// Tap the user's finger. Nothing happens on a phone that can't, or where the user has
+    /// turned touch vibration off.
     pub fn haptic(&mut self, haptic: Haptic) {
         self.push(EffectKind::Haptic(haptic));
     }

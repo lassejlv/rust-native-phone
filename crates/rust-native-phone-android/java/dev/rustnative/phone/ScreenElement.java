@@ -1,10 +1,15 @@
 package dev.rustnative.phone;
 
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.TypefaceSpan;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.WindowInsets;
 import androidx.coordinatorlayout.widget.CoordinatorLayout;
+import androidx.core.graphics.Insets;
+import androidx.core.view.WindowInsetsCompat;
 import com.google.android.material.R;
 import com.google.android.material.appbar.AppBarLayout;
 import com.google.android.material.appbar.CollapsingToolbarLayout;
@@ -34,6 +39,12 @@ final class ScreenElement extends Element {
         new CoordinatorLayout(host.context()) {
           @Override
           public WindowInsets dispatchApplyWindowInsets(WindowInsets insets) {
+            Insets sides =
+                WindowInsetsCompat.toWindowInsetsCompat(insets)
+                    .getInsets(
+                        WindowInsetsCompat.Type.systemBars()
+                            | WindowInsetsCompat.Type.displayCutout());
+            bar.setPadding(sides.left, bar.getPaddingTop(), sides.right, 0);
             bar.dispatchApplyWindowInsets(insets);
             page.dispatchApplyWindowInsets(PageView.without(insets, true, false));
             return insets;
@@ -71,14 +82,30 @@ final class ScreenElement extends Element {
     if (large) {
       collapsing.setTitle(title);
     } else {
-      toolbar.setTitle(title);
+      toolbar.setTitle(weighted(title));
     }
+  }
+
+  /** Text appearances can't change only the weight, so small titles carry it themselves. */
+  private CharSequence weighted(String text) {
+    if (host.titleWeight == null) {
+      return text;
+    }
+    SpannableString styled = new SpannableString(text);
+    styled.setSpan(
+        new TypefaceSpan(Palette.typeface(host.titleWeight)),
+        0,
+        text.length(),
+        Spanned.SPAN_INCLUSIVE_EXCLUSIVE);
+    return styled;
   }
 
   private void build() {
     built = true;
     bar.removeAllViews();
     toolbar = new MaterialToolbar(host.context());
+    int titleColor = Palette.color(host.context(), "primary");
+    toolbar.setTitleTextColor(titleColor);
     int height = size(androidx.appcompat.R.attr.actionBarSize);
     if (large) {
       collapsing =
@@ -94,6 +121,8 @@ final class ScreenElement extends Element {
           new AppBarLayout.LayoutParams(
               AppBarLayout.LayoutParams.MATCH_PARENT,
               size(R.attr.collapsingToolbarLayoutMediumSize)));
+      collapsing.setExpandedTitleColor(titleColor);
+      collapsing.setCollapsedTitleTextColor(titleColor);
       if (host.titleWeight != null) {
         collapsing.setExpandedTitleTypeface(Palette.typeface(host.titleWeight));
         collapsing.setCollapsedTitleTypeface(Palette.typeface(host.titleWeight));

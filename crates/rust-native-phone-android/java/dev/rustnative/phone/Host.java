@@ -10,7 +10,6 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Toast;
@@ -26,6 +25,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -300,26 +300,7 @@ final class Host {
   }
 
   void haptic(String kind) {
-    int constant;
-    boolean modern = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R;
-    switch (kind) {
-      case "selection":
-        constant = HapticFeedbackConstants.CLOCK_TICK;
-        break;
-      case "success":
-        constant = modern ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.VIRTUAL_KEY;
-        break;
-      case "warning":
-      case "error":
-        constant = modern ? HapticFeedbackConstants.REJECT : HapticFeedbackConstants.LONG_PRESS;
-        break;
-      case "heavy":
-        constant = HapticFeedbackConstants.LONG_PRESS;
-        break;
-      default:
-        constant = HapticFeedbackConstants.VIRTUAL_KEY;
-    }
-    activity.getWindow().getDecorView().performHapticFeedback(constant);
+    Haptics.play(activity.getWindow().getDecorView(), kind);
   }
 
   private ClipboardManager clipboard() {
@@ -343,7 +324,7 @@ final class Host {
     try {
       activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
       return true;
-    } catch (ActivityNotFoundException nothingHandlesIt) {
+    } catch (ActivityNotFoundException | SecurityException refused) {
       return false;
     }
   }
@@ -430,14 +411,28 @@ final class Host {
     preferences().edit().remove(key).apply();
   }
 
+  String loadSecret(String key) throws GeneralSecurityException, IOException {
+    return Secrets.load(activity, key);
+  }
+
+  void saveSecret(String key, String value) throws GeneralSecurityException, IOException {
+    Secrets.save(activity, key, value);
+  }
+
+  void forgetSecret(String key) {
+    Secrets.forget(activity, key);
+  }
+
   String device(int part) {
     switch (part) {
       case 0:
         return Build.VERSION.RELEASE;
       case 1:
         return Build.MODEL;
-      default:
+      case 2:
         return Locale.getDefault().toLanguageTag();
+      default:
+        return String.valueOf(Haptics.isAvailable(activity));
     }
   }
 }

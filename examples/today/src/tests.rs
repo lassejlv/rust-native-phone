@@ -53,3 +53,16 @@ fn completed_tasks_can_be_hidden() {
     app.set_toggle("Show completed tasks", false);
     assert!(!app.shows("Reply to Freja"));
 }
+
+#[test]
+fn holding_a_task_copies_its_title() {
+    let mut app = launch();
+    app.long_press("Water the plants");
+    assert_eq!(
+        app.take_effects(),
+        [
+            EffectKind::Copy("Water the plants".into()),
+            EffectKind::Haptic(Haptic::Success)
+        ]
+    );
+}

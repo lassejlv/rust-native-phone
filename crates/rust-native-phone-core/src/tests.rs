@@ -33,6 +33,7 @@ fn view(s: &State, v: &mut View<Msg>) {
                             v.label(title);
                         })
                         .on_tap(Msg::Open(*id))
+                        .on_long_press(Msg::AskRemove(*id))
                         .swipe(
                             "Remove",
                             Role::Destructive,
@@ -139,6 +140,18 @@ fn a_dialog_reply_becomes_a_message() {
     app.reply(Reply::Cancelled);
     assert!(app.shows("Read"));
     app.swipe("Read", 0);
+    app.reply(Reply::Index(0));
+    assert!(!app.shows("Read"));
+}
+
+#[test]
+fn holding_a_row_down_is_not_a_tap() {
+    let mut app = app();
+    app.tap("Add");
+    app.type_text("Title", "Read");
+    app.tap("Save");
+    app.long_press("Read");
+    assert!(!app.shows("Task 0"), "the row didn't open");
     app.reply(Reply::Index(0));
     assert!(!app.shows("Read"));
 }

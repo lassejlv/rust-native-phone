@@ -1,10 +1,9 @@
 use std::{
     cell::{Cell, Ref, RefCell},
-    collections::HashSet,
     fmt,
 };
 
-use crate::{Config, Effect, Element, Node, NodeId, Tree, view::Drafts};
+use crate::{Config, Effect, Element, Node, NodeId, Tree, tree::IdSet, view::Drafts};
 
 /// Creates and changes native views.
 ///
@@ -44,7 +43,7 @@ pub trait Backend {
 pub struct Renderer<B> {
     backend: B,
     tree: RefCell<Tree>,
-    mounted: RefCell<HashSet<NodeId>>,
+    mounted: RefCell<IdSet>,
     last_id: Cell<NodeId>,
 }
 

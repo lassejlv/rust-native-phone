@@ -1,8 +1,16 @@
-use std::{thread, time::Duration};
+use std::{
+    thread,
+    time::{Duration, Instant},
+};
 
 use rust_native_phone::{
-    Commands, Confirm, Date, FetchError, Haptic, Lifecycle, Request, Response, Role,
+    Commands, Confirm, Date, FetchError, Haptic, Lifecycle, Request, Response, Role, SecretError,
+    secrets,
 };
+
+/// How many updates the speed test runs.
+const ROUNDS: u32 = 100;
+const SECRET: &str = "token";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -14,12 +22,13 @@ pub enum Page {
     LongList,
     Dialogs,
     Phone,
+    Haptics,
     Network,
     Native,
 }
 
 impl Page {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Text,
         Self::Buttons,
         Self::Inputs,
@@ -28,6 +37,7 @@ impl Page {
         Self::LongList,
         Self::Dialogs,
         Self::Phone,
+        Self::Haptics,
         Self::Network,
         Self::Native,
     ];
@@ -42,6 +52,7 @@ impl Page {
             Self::LongList => "Long list",
             Self::Dialogs => "Dialogs and sheets",
             Self::Phone => "Phone features",
+            Self::Haptics => "Haptics",
             Self::Network => "Network and threads",
             Self::Native => "Your own native views",
         }
@@ -70,6 +81,14 @@ pub struct State {
     pub sheet: bool,
     pub second_sheet: bool,
     pub times_opened: u32,
+    pub measuring: Option<Measure>,
+}
+
+/// A speed test that is under way.
+#[derive(Debug)]
+pub struct Measure {
+    started: Instant,
+    pub left: u32,
 }
 
 impl Default for State {
@@ -99,6 +118,7 @@ impl Default for State {
             sheet: false,
             second_sheet: false,
             times_opened: 1,
+            measuring: None,
         }
     }
 }
@@ -124,6 +144,11 @@ pub enum Msg {
     Refresh,
     Refreshed,
     AddRow,
+    StartMeasure,
+    Measure,
+    KeepSecret,
+    ReadSecret,
+    ForgetSecret,
     Alert,
     Ask,
     AskMany,
@@ -186,6 +211,39 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
             s.rows += 1;
         }
         Msg::AddRow => s.rows += 1,
+        Msg::StartMeasure => {
+            s.measuring = Some(Measure {
+                started: Instant::now(),
+                left: ROUNDS,
+            });
+            commands.after(Duration::ZERO, Msg::Measure);
+        }
+        Msg::Measure => {
+            let Some(measure) = &mut s.measuring else {
+                return;
+            };
+            measure.left -= 1;
+            if measure.left > 0 {
+                commands.after(Duration::ZERO, Msg::Measure);
+                return;
+            }
+            let each = measure.started.elapsed() / ROUNDS;
+            println!("{} rows: {each:?} per update", s.rows);
+            commands.alert(
+                format!("{each:.1?} per update"),
+                format!("Average of {ROUNDS} updates with {} rows.", s.rows),
+            );
+            s.measuring = None;
+        }
+        Msg::KeepSecret => s.log = outcome(secrets::set(SECRET, "s3cr3t"), "Kept"),
+        Msg::ForgetSecret => s.log = outcome(secrets::remove(SECRET), "Forgotten"),
+        Msg::ReadSecret => {
+            s.log = match secrets::get(SECRET) {
+                Ok(Some(secret)) => format!("The secret is {secret}"),
+                Ok(None) => "There is no secret".into(),
+                Err(error) => format!("Failed: {error}"),
+            };
+        }
         Msg::Alert => commands.alert("Saved", "Your changes are on this phone."),
         Msg::Ask => commands.confirm(
             Confirm::new("Delete the draft?")
@@ -250,4 +308,8 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Lifecycle(Lifecycle::Foreground) => s.times_opened += 1,
         Msg::Lifecycle(Lifecycle::Background) => {}
     }
+}
+
+fn outcome(result: Result<(), SecretError>, done: &str) -> String {
+    result.map_or_else(|error| format!("Failed: {error}"), |()| done.to_owned())
 }

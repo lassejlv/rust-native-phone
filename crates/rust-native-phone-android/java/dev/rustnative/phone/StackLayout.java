@@ -84,7 +84,7 @@ final class StackLayout extends ViewGroup {
     if (child instanceof StackLayout) {
       return !((StackLayout) child).horizontal && ((StackLayout) child).growsDown();
     }
-    return !horizontal && (params.growth.equals("fill") || params.growth.equals("spacer"));
+    return !horizontal && (params.growth.equals("page") || params.growth.equals("spacer"));
   }
 
   @Override
@@ -206,13 +206,13 @@ final class StackLayout extends ViewGroup {
     return params(child).fixedWidth < 0 && params(child).growth.equals("flexible");
   }
 
-  /** Which children share the spare width: all spacers, or all fields, or the first text. */
+  /** Which children share the spare width: spacers, else lists, else fields, else the first text. */
   private boolean[] growers(boolean hasSpare) {
     boolean[] grows = new boolean[getChildCount()];
     if (!hasSpare) {
       return grows;
     }
-    for (String kind : new String[] {"spacer", "fill", "flexible"}) {
+    for (String kind : new String[] {"spacer", "page", "fill", "flexible"}) {
       boolean found = false;
       for (int i = 0; i < getChildCount(); i++) {
         View child = getChildAt(i);
