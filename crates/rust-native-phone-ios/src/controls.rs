@@ -444,6 +444,8 @@ fn new_text_field(id: NodeId, in_row: bool, mtm: MainThreadMarker) -> Control {
             .setActive(true);
         let inset = || {
             let view = UIView::new(mtm);
+            // Let taps through, so they reach the field.
+            view.setUserInteractionEnabled(false);
             view.widthAnchor()
                 .constraintEqualToConstant(FIELD_INSET)
                 .setActive(true);

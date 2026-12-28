@@ -12,9 +12,11 @@ use objc2_foundation::{
     NSArray, NSIndexPath, NSIndexSet, NSInteger, NSMutableIndexSet, NSObject, NSString,
 };
 use objc2_ui_kit::{
-    NSIndexPathUIKitAdditions, NSLayoutConstraint, UIContextualAction, UIContextualActionStyle,
-    UIControlEvents, UIListContentConfiguration, UIListContentTextTransform, UIRefreshControl,
-    UIScrollViewDelegate, UIScrollViewKeyboardDismissMode, UIStackView, UIStackViewAlignment,
+    NSIndexPathUIKitAdditions, NSLayoutConstraint, NSObjectUIAccessibility,
+    UIAccessibilityTraitButton, UIAccessibilityTraitNone, UIContextualAction,
+    UIContextualActionStyle, UIControlEvents, UIListContentConfiguration,
+    UIListContentTextTransform, UIRefreshControl, UIScrollViewDelegate,
+    UIScrollViewKeyboardDismissMode, UIStackView, UIStackViewAlignment,
     UISwipeActionsConfiguration, UITableView, UITableViewAutomaticDimension, UITableViewCell,
     UITableViewCellAccessoryType, UITableViewCellSelectionStyle, UITableViewCellStyle,
     UITableViewDataSource, UITableViewDelegate, UITableViewHeaderFooterView,
@@ -238,6 +240,15 @@ impl RowHost {
         } else {
             UITableViewCellSelectionStyle::None
         });
+        // SAFETY: The traits are constants that UIKit sets before the app launches.
+        let traits = unsafe {
+            if row.tappable {
+                UIAccessibilityTraitButton
+            } else {
+                UIAccessibilityTraitNone
+            }
+        };
+        self.cell.setAccessibilityTraits(traits, self.cell.mtm());
         self.cell.setAccessoryType(if row.chevron {
             UITableViewCellAccessoryType::DisclosureIndicator
         } else {
