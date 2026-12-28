@@ -84,3 +84,7 @@ assert!(app.shows("Count: 1"));
 - [Gallery](examples/gallery): every control and phone feature
 
 This is version 0.1, so expect the API to change.
+
+## License
+
+[MIT](LICENSE). The Android icons are Google's Material Symbols, which have [their own license](crates/rust-native-phone-android/NOTICE.md), Apache 2.0.

@@ -4,6 +4,7 @@ description = "Write iOS and Android apps once in Rust with the platforms' own c
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 repository.workspace = true
 readme = "../../README.md"
 keywords = ["ios", "android", "mobile", "native", "ui"]
