@@ -178,6 +178,10 @@ impl Uikit {
         !self.begun.replace(true)
     }
 
+    pub(crate) fn has_begun(&self) -> bool {
+        self.begun.get()
+    }
+
     pub(crate) fn get(&self, id: NodeId) -> Option<Rc<Mounted>> {
         self.mounted.borrow().get(&id).cloned()
     }

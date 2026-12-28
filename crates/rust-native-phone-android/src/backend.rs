@@ -4,6 +4,7 @@ use std::{
     mem,
     path::PathBuf,
     sync::OnceLock,
+    time::UNIX_EPOCH,
 };
 
 use jni::{
@@ -268,6 +269,24 @@ fn perform(env: &mut Env<'_>, host: &JObject<'_>, effect: &Effect) -> Result<()>
                 jni_sig!("(IJ)V"),
                 &[JValue::Int(token), JValue::Long(delay)],
             )?;
+        }
+        EffectKind::Notify(notification) => {
+            let props = env.new_string(json(notification))?;
+            let time = notification.time.duration_since(UNIX_EPOCH);
+            let time = time.map_or(0, |time| time.as_millis());
+            env.call_method(
+                host,
+                jni_str!("notify"),
+                jni_sig!("(ILjava/lang/String;J)V"),
+                &[
+                    JValue::Int(token),
+                    JValue::Object(&props),
+                    JValue::Long(i64::try_from(time).unwrap_or(i64::MAX)),
+                ],
+            )?;
+        }
+        EffectKind::CancelNotification(id) => {
+            send_text(env, host, jni_str!("cancelNotification"), id)?;
         }
         EffectKind::PickPhoto | EffectKind::TakePhoto => {
             let method = match effect.kind {

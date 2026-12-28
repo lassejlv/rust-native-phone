@@ -352,6 +352,14 @@ final class Host {
     activity.startActivity(Intent.createChooser(send, null));
   }
 
+  void notify(int token, String props, long time) throws JSONException {
+    Notifications.show(activity, token, props, time);
+  }
+
+  void cancelNotification(String id) {
+    Notifications.cancel(activity, id);
+  }
+
   void pickPhoto(int token) {
     Photos.pick(activity, token);
   }

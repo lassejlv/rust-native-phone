@@ -236,6 +236,10 @@ fn phone(s: &State, v: &mut View<Msg>) {
             .style(ButtonStyle::Tonal);
     });
     v.button("Share", Msg::Share).style(ButtonStyle::Tonal);
+    v.button("Notify me in 5 seconds", Msg::Notify)
+        .style(ButtonStyle::Tonal);
+    v.button("Take it back", Msg::CancelNotification)
+        .style(ButtonStyle::Tonal);
     v.button("Open a website", Msg::OpenUrl("https://www.rust-lang.org"))
         .style(ButtonStyle::Tonal);
     v.button(

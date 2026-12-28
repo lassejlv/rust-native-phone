@@ -1,6 +1,6 @@
 use std::{error::Error, fmt, time::Duration};
 
-use crate::{Photo, PhotoError, Role};
+use crate::{Notification, Photo, PhotoError, Role};
 
 /// Pairs a finished effect with the message it should send.
 pub type Token = u32;
@@ -36,6 +36,10 @@ pub enum EffectKind {
     After(Duration),
     /// Close the keyboard.
     HideKeyboard,
+    /// Show a notification at its time. Replies with [`Reply::Flag`].
+    Notify(Notification),
+    /// Take back the notification with this name.
+    CancelNotification(String),
     /// Let the user pick a photo. Replies with [`Reply::Photo`].
     PickPhoto,
     /// Let the user take a photo. Replies with [`Reply::Photo`].
@@ -54,9 +58,14 @@ impl EffectKind {
             | Self::OpenUrl(_)
             | Self::Fetch(_)
             | Self::After(_)
+            | Self::Notify(_)
             | Self::PickPhoto
             | Self::TakePhoto => true,
-            Self::Haptic(_) | Self::Copy(_) | Self::Share(_) | Self::HideKeyboard => false,
+            Self::Haptic(_)
+            | Self::Copy(_)
+            | Self::Share(_)
+            | Self::HideKeyboard
+            | Self::CancelNotification(_) => false,
             #[cfg(not(target_os = "ios"))]
             Self::Toast(_) => false,
         }

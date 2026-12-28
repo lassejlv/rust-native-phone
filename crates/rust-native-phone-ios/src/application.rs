@@ -1,5 +1,5 @@
 use std::{
-    cell::{Cell, OnceCell},
+    cell::{Cell, OnceCell, RefCell},
     panic,
     rc::Rc,
     sync::Arc,
@@ -19,10 +19,13 @@ use objc2_ui_kit::{
 };
 use rust_native_phone_core::{App, Event, Lifecycle, NodeId, Runtime, Slot, Value};
 
-use crate::{backend::Uikit, style};
+use crate::{backend::Uikit, notifications::NotificationListener, style};
 
 thread_local! {
     static RUNTIME: OnceCell<Rc<Runtime<Uikit>>> = const { OnceCell::new() };
+    static LISTENER: Cell<Option<Retained<NotificationListener>>> = const { Cell::new(None) };
+    /// Links that arrived before the app had a window.
+    static EARLY_LINKS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The running app. UIKit only calls back after [`run`] has set it.
@@ -85,6 +88,7 @@ define_class!(
             _application: &UIApplication,
             _options: Option<&NSDictionary<UIApplicationLaunchOptionsKey>>,
         ) -> bool {
+            LISTENER.set(Some(NotificationListener::start()));
             true
         }
 
@@ -110,8 +114,17 @@ define_class!(
 fn open_links(links: &NSSet<UIOpenURLContext>) {
     for link in links {
         if let Some(link) = link.URL().absoluteString() {
-            runtime().send(Event::Link(link.to_string()));
+            open_link(link.to_string());
         }
+    }
+}
+
+/// Tell the app about a link, once it has started.
+pub(crate) fn open_link(link: String) {
+    if runtime().backend().has_begun() {
+        runtime().send(Event::Link(link));
+    } else {
+        EARLY_LINKS.with_borrow_mut(|links| links.push(link));
     }
 }
 
@@ -165,6 +178,7 @@ define_class!(
                 runtime.start();
             }
             self.ivars().window.get_or_init(|| window);
+            EARLY_LINKS.take().into_iter().for_each(open_link);
             // SAFETY: The method takes nothing. UIKit returns null when no link opened the app,
             // although its header promises a set.
             let links: Option<Retained<NSSet<UIOpenURLContext>>> =

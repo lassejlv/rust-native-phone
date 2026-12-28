@@ -16,6 +16,9 @@ pub(crate) struct Config {
     pub build: u32,
     /// The start of links that open the app, such as `notes` for `notes://tasks/5`.
     pub scheme: Option<String>,
+    /// Whether the app shows notifications.
+    #[serde(default)]
+    pub notifications: bool,
     /// The color of the main button, switches and selection.
     pub accent: Option<Accent>,
     /// A square PNG, at least 1024 pixels wide.

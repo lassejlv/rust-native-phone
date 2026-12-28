@@ -6,8 +6,8 @@ use std::{
 };
 
 use crate::{
-    Choice, Dialog, EffectKind, FetchError, Haptic, Photo, PhotoError, Reply, Request, Response,
-    Role,
+    Choice, Dialog, EffectKind, FetchError, Haptic, Notification, Photo, PhotoError, Reply,
+    Request, Response, Role,
 };
 
 /// Wakes the UI thread so it picks up messages sent from other threads.
@@ -149,6 +149,26 @@ impl<M: 'static> Commands<M> {
                     .and_then(|response| response.json()),
             )
         });
+    }
+
+    /// Show a notification, now or later. The message says whether the user allows them.
+    ///
+    /// The phone asks the user the first time, so wait until they do something that needs it.
+    /// Set `notifications = true` under `[package.metadata.phone]`.
+    pub fn notify(
+        &mut self,
+        notification: Notification,
+        message: impl FnOnce(bool) -> M + 'static,
+    ) {
+        self.ask(EffectKind::Notify(notification), |reply| match reply {
+            Reply::Flag(allowed) => Some(message(allowed)),
+            _ => None,
+        });
+    }
+
+    /// Take back a notification by its name, whether it already shows or not.
+    pub fn cancel_notification(&mut self, id: impl Into<String>) {
+        self.push(EffectKind::CancelNotification(id.into()));
     }
 
     /// Let the user pick one of their photos.
