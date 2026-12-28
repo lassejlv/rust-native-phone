@@ -236,12 +236,50 @@ pub enum Fit {
     Cover,
 }
 
-/// A picture from the app's assets folder.
+/// Where a picture comes from.
+///
+/// Text turns into one by itself: a web address if it starts with `https://`, and otherwise a
+/// path inside the app's assets folder.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum ImageSource {
+    /// A path inside the app's assets folder.
+    Asset(String),
+    /// An address on the web.
+    Web(String),
+}
+
+impl From<String> for ImageSource {
+    fn from(text: String) -> Self {
+        // Unencrypted addresses count too, so the platform refuses them instead of the app
+        // looking for a file with that name.
+        if text.starts_with("https://") || text.starts_with("http://") {
+            Self::Web(text)
+        } else {
+            Self::Asset(text)
+        }
+    }
+}
+
+impl From<&str> for ImageSource {
+    fn from(text: &str) -> Self {
+        text.to_owned().into()
+    }
+}
+
+impl From<&String> for ImageSource {
+    fn from(text: &String) -> Self {
+        text.clone().into()
+    }
+}
+
+/// A picture.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Image {
-    /// Path inside the assets folder.
-    pub asset: String,
+    /// Where it comes from.
+    pub source: ImageSource,
     /// How it fits its frame.
     pub fit: Fit,
     /// Corner radius in points.

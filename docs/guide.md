@@ -8,7 +8,8 @@
 | `v.scroll(\|v\| …)` | A column that scrolls |
 | `v.spacer()`, `v.divider()` | Spare space, a line |
 | `v.label("Hi")` | Text, sized from the platform's type scale |
-| `v.icon(Icon::Star)`, `v.image("photo.png")` | A symbol, a picture from the assets folder |
+| `v.icon(Icon::Star)` | A symbol |
+| `v.image("photo.png")`, `v.image(&user.picture_url)` | A picture from the assets folder or the web |
 | `v.button("Save", Msg::Save)` | A button |
 | `v.text_field(&s.name, Msg::Name)`, `v.text_area(…)` | Editable text |
 | `v.toggle("Wi-Fi", s.on, Msg::On)` | A switch |
@@ -103,6 +104,23 @@ Msg::Link(link) => { s.router.open(&link); }
 ```
 
 `open` puts home behind the new place, and returns `false` for links that don't match a route. Any app or website can send a link, so only open screens from one. Don't delete, send or buy anything until the user confirms. Web links that start with `https://` aren't supported yet.
+
+## Pictures from the web
+
+Give `v.image` an address that starts with `https://`:
+
+```rust,ignore
+v.image(&user.picture_url)
+    .fit(Fit::Cover)
+    .width(56.0)
+    .height(56.0)
+    .radius(28.0)
+    .accessibility(&user.name);
+```
+
+A quiet background shows until the picture arrives, and stays if it doesn't. Set the size, so the page doesn't move. Without a height, a picture keeps its own proportions once it is there.
+
+Pictures load in the background, shrink to the size they are shown at, and stay in memory while there is room. Rows that scroll away stop loading theirs. Like other answers, pictures aren't saved on the phone, so they load again after a restart.
 
 ## Data from a server
 

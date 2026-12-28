@@ -8,6 +8,7 @@ mod application;
 mod backend;
 mod controls;
 mod effects;
+mod images;
 mod list;
 mod page;
 mod secrets;

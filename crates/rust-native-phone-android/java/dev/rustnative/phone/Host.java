@@ -401,7 +401,7 @@ final class Host {
         });
   }
 
-  private static byte[] read(InputStream in) throws IOException {
+  static byte[] read(InputStream in) throws IOException {
     try (InputStream source = in) {
       ByteArrayOutputStream out = new ByteArrayOutputStream();
       byte[] chunk = new byte[16 * 1024];

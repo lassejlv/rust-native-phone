@@ -47,9 +47,10 @@ pub use platform::{device, run};
 pub use rust_native_phone_core::routes;
 pub use rust_native_phone_core::{
     Action, Align, Answer, App, ButtonStyle, Color, Commands, Confirm, Date, Detent, Device,
-    EffectKind, FetchError, Fit, Haptic, Icon, Insets, Keyboard, Lifecycle, ListBuilder, Method,
-    NativeView, NavigationBuilder, Query, Reply, Request, Response, Role, Route, Router, Rows,
-    SecretError, Sender, TabsBuilder, Tester, TextAlign, TextStyle, View, Weight,
+    EffectKind, FetchError, Fit, Haptic, Icon, ImageSource, Insets, Keyboard, Lifecycle,
+    ListBuilder, Method, NativeView, NavigationBuilder, Query, Reply, Request, Response, Role,
+    Route, Router, Rows, SecretError, Sender, TabsBuilder, Tester, TextAlign, TextStyle, View,
+    Weight,
 };
 
 /// Keep code only in iOS builds.
