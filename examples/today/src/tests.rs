@@ -1,12 +1,12 @@
 use rust_native_phone::{App, EffectKind, Haptic, Reply, Tester};
 
 use crate::{
-    state::{Msg, State, update},
+    state::{Msg, Route, State, update},
     view,
 };
 
 fn launch() -> Tester<State, Msg> {
-    Tester::new(App::new(State::load(), view::app, update))
+    Tester::new(App::new(State::load(), view::app, update).on_link(Msg::Link))
 }
 
 #[test]
@@ -65,4 +65,25 @@ fn holding_a_task_copies_its_title() {
             EffectKind::Haptic(Haptic::Success)
         ]
     );
+}
+
+#[test]
+fn a_link_opens_a_task_from_any_tab() {
+    let mut app = launch();
+    app.select_tab(1);
+    app.tap("Water the plants");
+    app.open_link("today://tasks/2");
+    assert_eq!(app.state().tab, 0);
+    assert_eq!(app.state().router.current(), &Route::Task { id: 2 });
+    app.go_back();
+    assert_eq!(app.state().router.current(), &Route::Tasks);
+}
+
+#[test]
+fn a_link_to_a_missing_task_shows_the_list() {
+    let mut app = launch();
+    app.open_link("today://tasks/999");
+    assert_eq!(app.state().router.current(), &Route::Tasks);
+    app.open_link("today://delete/everything");
+    assert_eq!(app.state().tasks.len(), 3);
 }

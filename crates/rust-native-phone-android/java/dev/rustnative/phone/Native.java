@@ -42,6 +42,8 @@ final class Native {
 
   static native void lifecycle(boolean foreground);
 
+  static native void link(String link);
+
   static native void wake();
 
   /** Make a view send an event when it is held down, or stop it from doing so. */

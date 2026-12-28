@@ -44,11 +44,12 @@ pub mod secrets;
 pub mod storage;
 
 pub use platform::{device, run};
+pub use rust_native_phone_core::routes;
 pub use rust_native_phone_core::{
     Action, Align, App, ButtonStyle, Color, Commands, Confirm, Date, Detent, Device, EffectKind,
     FetchError, Fit, Haptic, Icon, Insets, Keyboard, Lifecycle, ListBuilder, Method, NativeView,
-    NavigationBuilder, Reply, Request, Response, Role, Rows, SecretError, Sender, TabsBuilder,
-    Tester, TextAlign, TextStyle, View, Weight,
+    NavigationBuilder, Reply, Request, Response, Role, Route, Router, Rows, SecretError, Sender,
+    TabsBuilder, Tester, TextAlign, TextStyle, View, Weight,
 };
 
 /// Keep code only in iOS builds.

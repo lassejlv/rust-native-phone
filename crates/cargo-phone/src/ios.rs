@@ -248,6 +248,15 @@ fn info_plist(project: &Project, device: bool, sdk: &str) -> Result<Dictionary> 
             .to_vec(),
         ),
     );
+    if let Some(scheme) = &config.scheme {
+        let mut links = Dictionary::new();
+        links.insert("CFBundleURLName".into(), text(&config.id));
+        links.insert(
+            "CFBundleURLSchemes".into(),
+            Value::Array(vec![text(scheme)]),
+        );
+        info.insert("CFBundleURLTypes".into(), Value::Array(vec![links.into()]));
+    }
     if let Some(accent) = &config.accent {
         let (light, dark) = accent.colors()?;
         info.insert("RNPAccentLight".into(), text(&format!("{light:06x}")));

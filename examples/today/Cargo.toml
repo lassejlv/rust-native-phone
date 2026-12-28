@@ -8,6 +8,7 @@ publish = false
 [package.metadata.phone]
 id = "dev.rustnative.today"
 name = "Today"
+scheme = "today"
 accent = { light = "#171717", dark = "#ededed" }
 icon = "icon.png"
 

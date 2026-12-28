@@ -80,7 +80,7 @@ assert!(app.shows("Count: 1"));
 ## More
 
 - [Guide](docs/guide.md): controls, commands, settings, security and limits
-- [Today](examples/today): a small tasks app with tabs, sheets, swipe actions and saved data
+- [Today](examples/today): a small tasks app with a router, tabs, sheets, swipe actions and saved data
 - [Gallery](examples/gallery): every control and phone feature
 
 This is version 0.1, so expect the API to change.

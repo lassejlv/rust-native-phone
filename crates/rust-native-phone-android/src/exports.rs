@@ -73,6 +73,7 @@ fn keep_exports() {
         Java_dev_rustnative_phone_Native_reply as *const (),
         Java_dev_rustnative_phone_Native_response as *const (),
         Java_dev_rustnative_phone_Native_lifecycle as *const (),
+        Java_dev_rustnative_phone_Native_link as *const (),
         Java_dev_rustnative_phone_Native_wake as *const (),
     ]);
 }
@@ -249,6 +250,21 @@ extern "system" fn Java_dev_rustnative_phone_Native_lifecycle<'local>(
         } else {
             Lifecycle::Background
         }));
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_rustnative_phone_Native_link<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    link: JString<'local>,
+) {
+    env.with_env(|env| -> Result<()> {
+        if let Some(link) = text(env, &link)? {
+            send(Event::Link(link));
+        }
         Ok(())
     })
     .resolve::<ThrowRuntimeExAndDefault>();

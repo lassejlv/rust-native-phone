@@ -170,6 +170,11 @@ impl<S: 'static, M: 'static> Tester<S, M> {
             .send(Event::input(navigation, Slot::Back, Value::None));
     }
 
+    /// Open the app through a link.
+    pub fn open_link(&mut self, link: &str) {
+        self.runtime.send(Event::Link(link.to_owned()));
+    }
+
     /// Drag the sheet away.
     ///
     /// # Panics

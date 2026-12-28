@@ -14,6 +14,8 @@ pub(crate) struct Config {
     /// Goes up with every upload to a store.
     #[serde(default = "one")]
     pub build: u32,
+    /// The start of links that open the app, such as `notes` for `notes://tasks/5`.
+    pub scheme: Option<String>,
     /// The color of the main button, switches and selection.
     pub accent: Option<Accent>,
     /// A square PNG, at least 1024 pixels wide.
@@ -133,11 +135,39 @@ impl Config {
                 config.id
             );
         }
+        if let Some(scheme) = &config.scheme
+            && !is_scheme(scheme)
+        {
+            bail!(
+                "the scheme `{scheme}` should be small letters, digits, dots, + or -, such as notes"
+            );
+        }
         if let Some(accent) = &config.accent {
             accent.colors()?;
         }
         Ok(config)
     }
+}
+
+/// Schemes that belong to the system or to web browsers.
+const TAKEN_SCHEMES: [&str; 9] = [
+    "about",
+    "content",
+    "data",
+    "file",
+    "http",
+    "https",
+    "intent",
+    "javascript",
+    "mailto",
+];
+
+fn is_scheme(scheme: &str) -> bool {
+    scheme.starts_with(|first: char| first.is_ascii_lowercase())
+        && scheme
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "+-.".contains(c))
+        && !TAKEN_SCHEMES.contains(&scheme)
 }
 
 /// Both stores accept ids in this form.
@@ -176,6 +206,15 @@ mod tests {
         assert!(problem(json!({"phone": {"id": "app"}})).contains("com.example.notes"));
         assert!(problem(json!({"phone": {"id": "a.b", "acent": "#fff"}})).contains("acent"));
         assert!(problem(json!({"phone": {"id": "a.b", "accent": "red"}})).contains("red"));
+    }
+
+    #[test]
+    fn schemes_are_safe_to_put_in_a_manifest() {
+        assert!(is_scheme("notes"));
+        assert!(is_scheme("com.example.notes-2"));
+        for scheme in ["", "Notes", "2notes", "no tes", "x\"/><a", "https", "file"] {
+            assert!(!is_scheme(scheme), "{scheme:?} should be refused");
+        }
     }
 
     #[test]

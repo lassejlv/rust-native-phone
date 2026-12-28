@@ -11,6 +11,7 @@ mod effect;
 mod element;
 mod icon;
 mod renderer;
+mod router;
 mod runtime;
 mod secret;
 mod style;
@@ -34,6 +35,7 @@ pub use element::{
 };
 pub use icon::Icon;
 pub use renderer::{Backend, Renderer};
+pub use router::{Route, Router, fill_path, is_valid_pattern, match_path};
 pub use runtime::{Event, Runtime};
 pub use secret::SecretError;
 pub use style::{Align, Color, TextAlign, TextStyle, Weight};

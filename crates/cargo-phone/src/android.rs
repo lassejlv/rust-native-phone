@@ -353,6 +353,7 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
             include_str!("../templates/android/AndroidManifest.xml"),
             &[
                 ("permissions", permissions),
+                ("links", link_filter(config.scheme.as_deref())),
                 (
                     "icon",
                     if icon.is_some() {
@@ -365,6 +366,21 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
         ),
     )?;
     write_resources(project, &main.join("res"), icon.as_ref())
+}
+
+/// Lets other apps and websites open this one through its scheme.
+fn link_filter(scheme: Option<&str>) -> String {
+    scheme.map_or_else(String::new, |scheme| {
+        format!(
+            r#"            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="{scheme}" />
+            </intent-filter>
+"#
+        )
+    })
 }
 
 fn signing_block(project: &Project, signing: &Signing) -> String {

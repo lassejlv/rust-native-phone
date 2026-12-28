@@ -3,8 +3,9 @@ use std::{fmt, marker::PhantomData, ops::RangeInclusive};
 use crate::{
     Action, ActionSide, Align, Button, ButtonStyle, Color, Common, Date, DatePicker, Detent,
     Divider, Element, Fit, Icon, IconView, Image, Insets, Keyboard, Label, List, NativeView,
-    Navigation, Picker, PickerStyle, Progress, Role, Row, Screen, Section, Sheet, Slider, Spacer,
-    Stack, SwipeAction, Tab, Tabs, TextAlign, TextArea, TextField, TextStyle, Toggle, Weight,
+    Navigation, Picker, PickerStyle, Progress, Role, Route, Router, Row, Screen, Section, Sheet,
+    Slider, Spacer, Stack, SwipeAction, Tab, Tabs, TextAlign, TextArea, TextField, TextStyle,
+    Toggle, Weight,
     element::{Props, Root},
     tree::Draft,
 };
@@ -327,6 +328,39 @@ impl<M: 'static> View<M> {
             body(&mut NavigationBuilder { view });
         })
         .send(Slot::Back, back)
+    }
+
+    /// Show the open places of a [`Router`] as a stack of screens.
+    ///
+    /// `screen` describes one place and must add exactly one screen. A `match` on the route
+    /// makes the compiler point out places without one. Sends `back` when the user leaves the
+    /// top screen, so call [`Router::back`] there.
+    ///
+    /// # Panics
+    ///
+    /// If `screen` adds no screen for a place, or more than one.
+    pub fn router<R: Route>(
+        &mut self,
+        router: &Router<R>,
+        back: M,
+        mut screen: impl FnMut(&R, &mut NavigationBuilder<'_, M>),
+    ) -> Handle<'_, M, Navigation> {
+        self.navigation(back, |nav| {
+            for (depth, route) in router.routes().iter().enumerate() {
+                let place = nav.view.parent;
+                let before = nav.view.drafts[place].children.len();
+                screen(route, nav);
+                let added = &nav.view.drafts[place].children[before..];
+                let path = route.path();
+                assert!(
+                    added.len() == 1,
+                    "the route {path} added {} screens instead of one",
+                    added.len()
+                );
+                let added = added[0] as usize;
+                nav.view.drafts[added].key = format!("{depth}{path}");
+            }
+        })
     }
 
     /// Show pages with a tab bar. The bar shows icons only unless you call `labels`.
