@@ -36,7 +36,9 @@ pub fn app(s: &State, v: &mut View<Msg>) {
             }
         });
         if page == Page::LongList {
-            screen.action(Action::new("Add a row").icon(Icon::Add), Msg::AddRow);
+            screen
+                .action(Action::new("Measure").icon(Icon::Clock), Msg::StartMeasure)
+                .action(Action::new("Add a row").icon(Icon::Add), Msg::AddRow);
         }
     });
     if s.sheet {
@@ -67,6 +69,7 @@ fn content(page: Page, s: &State, v: &mut View<Msg>) {
         Page::Progress => progress(s, v),
         Page::Dialogs => dialogs(s, v),
         Page::Phone => phone(s, v),
+        Page::Haptics => haptics(s, v),
         Page::Network => network(s, v),
         Page::Native => native_views(v),
         Page::LongList => {}
@@ -186,7 +189,12 @@ fn progress(s: &State, v: &mut View<Msg>) {
 
 fn long_list(s: &State, v: &mut View<Msg>) {
     v.list(|list| {
-        list.section(format!("{} rows", s.rows), |rows| {
+        let left = s.measuring.as_ref().map(|measure| measure.left);
+        let title = left.map_or_else(
+            || format!("{} rows", s.rows),
+            |left| format!("{left} to go"),
+        );
+        list.section(title, |rows| {
             for number in (1..=s.rows).rev() {
                 rows.row(number, |v| {
                     v.label(format!("Row {number}"));
@@ -215,10 +223,15 @@ fn phone(s: &State, v: &mut View<Msg>) {
         phone.model, phone.system, phone.version, phone.language
     ));
     v.label(&s.log).color(Color::Secondary);
-    v.button("Vibrate", Msg::Haptic(Haptic::Success))
-        .style(ButtonStyle::Tonal);
     v.button("Copy", Msg::Copy).style(ButtonStyle::Tonal);
     v.button("Paste", Msg::Paste).style(ButtonStyle::Tonal);
+    v.row(|v| {
+        v.button("Keep a secret", Msg::KeepSecret)
+            .style(ButtonStyle::Tonal);
+        v.button("Read", Msg::ReadSecret).style(ButtonStyle::Tonal);
+        v.button("Forget", Msg::ForgetSecret)
+            .style(ButtonStyle::Tonal);
+    });
     v.button("Share", Msg::Share).style(ButtonStyle::Tonal);
     v.button("Open a website", Msg::OpenUrl("https://www.rust-lang.org"))
         .style(ButtonStyle::Tonal);
@@ -229,9 +242,31 @@ fn phone(s: &State, v: &mut View<Msg>) {
     .style(ButtonStyle::Tonal);
 }
 
+fn haptics(s: &State, v: &mut View<Msg>) {
+    v.label(if device().has_haptics {
+        "This phone can play haptics"
+    } else {
+        "This phone can't play haptics"
+    });
+    v.label(&s.log).color(Color::Secondary);
+    for haptic in [
+        Haptic::Selection,
+        Haptic::Light,
+        Haptic::Heavy,
+        Haptic::Success,
+        Haptic::Warning,
+        Haptic::Error,
+    ] {
+        v.button(format!("{haptic:?}"), Msg::Haptic(haptic))
+            .style(ButtonStyle::Tonal);
+    }
+}
+
 fn network(s: &State, v: &mut View<Msg>) {
     v.label(&s.log);
     v.button("Fetch", Msg::Fetch("https://crates.io/api/v1/crates/serde"))
+        .style(ButtonStyle::Tonal);
+    v.button("Fetch without encryption", Msg::Fetch("http://example.com"))
         .style(ButtonStyle::Tonal);
     v.button("Fetch from nowhere", Msg::Fetch("https://nothing.invalid"))
         .style(ButtonStyle::Tonal);

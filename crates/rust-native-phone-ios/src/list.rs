@@ -12,9 +12,11 @@ use objc2_foundation::{
     NSArray, NSIndexPath, NSIndexSet, NSInteger, NSMutableIndexSet, NSObject, NSString,
 };
 use objc2_ui_kit::{
-    NSIndexPathUIKitAdditions, NSLayoutConstraint, UIContextualAction, UIContextualActionStyle,
-    UIControlEvents, UIListContentConfiguration, UIListContentTextTransform, UIRefreshControl,
-    UIScrollViewDelegate, UIScrollViewKeyboardDismissMode, UIStackView, UIStackViewAlignment,
+    NSIndexPathUIKitAdditions, NSLayoutConstraint, NSObjectUIAccessibility,
+    UIAccessibilityTraitButton, UIAccessibilityTraitNone, UIContextualAction,
+    UIContextualActionStyle, UIControlEvents, UIListContentConfiguration,
+    UIListContentTextTransform, UIRefreshControl, UIScrollViewDelegate,
+    UIScrollViewKeyboardDismissMode, UIStackView, UIStackViewAlignment,
     UISwipeActionsConfiguration, UITableView, UITableViewAutomaticDimension, UITableViewCell,
     UITableViewCellAccessoryType, UITableViewCellSelectionStyle, UITableViewCellStyle,
     UITableViewDataSource, UITableViewDelegate, UITableViewHeaderFooterView,
@@ -26,7 +28,7 @@ use rust_native_phone_core::{
 
 use crate::{
     application::{runtime, send},
-    backend::Mounted,
+    backend::{Gestures, Mounted},
     controls::Target,
 };
 
@@ -178,6 +180,7 @@ fn index_paths(positions: &[(usize, usize)]) -> Retained<NSArray<NSIndexPath>> {
 pub(crate) struct RowHost {
     cell: Retained<UITableViewCell>,
     stack: Retained<UIStackView>,
+    gestures: Gestures,
 }
 
 impl RowHost {
@@ -214,7 +217,11 @@ impl RowHost {
                 .constraintGreaterThanOrEqualToConstant(ROW_HEIGHT),
         ];
         NSLayoutConstraint::activateConstraints(&NSArray::from_retained_slice(&constraints), mtm);
-        Self { cell, stack }
+        Self {
+            cell,
+            stack,
+            gestures: Gestures::default(),
+        }
     }
 
     pub(crate) fn cell(&self) -> &UITableViewCell {
@@ -225,12 +232,23 @@ impl RowHost {
         &self.stack
     }
 
-    pub(crate) fn apply(&self, row: &Row) {
+    /// The table itself reports taps, so only long presses need a recognizer.
+    pub(crate) fn apply(&self, id: NodeId, row: &Row) {
+        self.gestures.set(id, &self.cell, false, row.holdable);
         self.cell.setSelectionStyle(if row.tappable {
             UITableViewCellSelectionStyle::Default
         } else {
             UITableViewCellSelectionStyle::None
         });
+        // SAFETY: The traits are constants that UIKit sets before the app launches.
+        let traits = unsafe {
+            if row.tappable {
+                UIAccessibilityTraitButton
+            } else {
+                UIAccessibilityTraitNone
+            }
+        };
+        self.cell.setAccessibilityTraits(traits, self.cell.mtm());
         self.cell.setAccessoryType(if row.chevron {
             UITableViewCellAccessoryType::DisclosureIndicator
         } else {

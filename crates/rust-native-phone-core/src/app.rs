@@ -1,4 +1,4 @@
-use std::{collections::HashMap, fmt, mem, sync::mpsc};
+use std::{collections::HashMap, fmt, sync::mpsc};
 
 use crate::{
     Commands, Effect, Event, NodeId, Sender, Slot, Token, Value, View, Waker, Weight,
@@ -105,7 +105,7 @@ pub trait Program {
     /// Describe the current screen.
     fn view(&mut self) -> Drafts;
     /// Connect the described elements' handlers to their ids.
-    fn bind(&mut self, ids: &[NodeId]);
+    fn bind(&mut self, ids: Vec<NodeId>);
     /// Turn an event into state changes. Returns `None` if nothing listens for it.
     fn handle(&mut self, event: Event) -> Option<Outcome>;
 }
@@ -120,8 +120,9 @@ pub struct Outcome {
 
 pub(crate) struct Running<S, M> {
     pub(crate) app: App<S, M>,
-    described: Handlers<M>,
-    handlers: HashMap<(NodeId, Slot), Handler<M>>,
+    handlers: Handlers<M>,
+    /// The id of each described element, by its position.
+    ids: Vec<NodeId>,
     replies: HashMap<Token, Callback<M>>,
     last_token: Token,
     inbox: mpsc::Receiver<M>,
@@ -133,8 +134,8 @@ impl<S: 'static, M: 'static> Running<S, M> {
         let (messages, inbox) = mpsc::channel();
         Self {
             app,
-            described: HashMap::new(),
-            handlers: HashMap::new(),
+            handlers: Vec::new(),
+            ids: Vec::new(),
             replies: HashMap::new(),
             last_token: 0,
             inbox,
@@ -142,11 +143,20 @@ impl<S: 'static, M: 'static> Running<S, M> {
         }
     }
 
+    /// Find what an element does with an event. Setting a handler twice keeps the last one.
+    fn take_handler(&mut self, node: NodeId, slot: Slot) -> Option<Handler<M>> {
+        let element = self.ids.iter().position(|id| *id == node)?;
+        let place = self
+            .handlers
+            .iter()
+            .rposition(|(index, kind, _)| *index == element && *kind == slot)?;
+        Some(self.handlers.swap_remove(place).2)
+    }
+
     fn messages(&mut self, event: Event) -> Vec<M> {
         match event {
             Event::Input { node, slot, value } => self
-                .handlers
-                .remove(&(node, slot))
+                .take_handler(node, slot)
                 .and_then(|handler| handler(value))
                 .into_iter()
                 .collect(),
@@ -202,15 +212,12 @@ impl<S: 'static, M: 'static> Program for Running<S, M> {
         let mut view = View::new();
         (self.app.view)(&self.app.state, &mut view);
         let (drafts, handlers) = view.finish();
-        self.described = handlers;
+        self.handlers = handlers;
         drafts
     }
 
-    fn bind(&mut self, ids: &[NodeId]) {
-        self.handlers = mem::take(&mut self.described)
-            .into_iter()
-            .map(|((index, slot), handler)| ((ids[index], slot), handler))
-            .collect();
+    fn bind(&mut self, ids: Vec<NodeId>) {
+        self.ids = ids;
     }
 
     fn handle(&mut self, event: Event) -> Option<Outcome> {
@@ -242,7 +249,7 @@ impl<P: Program> Program for std::rc::Rc<std::cell::RefCell<P>> {
         self.borrow_mut().view()
     }
 
-    fn bind(&mut self, ids: &[NodeId]) {
+    fn bind(&mut self, ids: Vec<NodeId>) {
         self.borrow_mut().bind(ids);
     }
 

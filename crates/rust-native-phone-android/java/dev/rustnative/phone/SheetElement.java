@@ -1,12 +1,15 @@
 package dev.rustnative.phone;
 
 import android.graphics.Color;
+import android.os.Build;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowInsets;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import androidx.core.graphics.Insets;
+import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
@@ -27,6 +30,7 @@ final class SheetElement extends Element {
   SheetElement(Host host, int id) {
     super(host, id);
     dialog = new BottomSheetDialog(host.context());
+    drawBehindBars(dialog.getWindow());
     page = new PageView(dialog.getContext());
     page.hasHandle = true;
     root =
@@ -56,6 +60,15 @@ final class SheetElement extends Element {
         root, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height()));
     dialog.getBehavior().setSkipCollapsed(true);
     dialog.setOnCancelListener(cancelled -> Native.send(id, Native.DISMISS));
+  }
+
+  /** Let the sheet's color reach the bottom of the screen. */
+  private static void drawBehindBars(Window window) {
+    WindowCompat.setDecorFitsSystemWindows(window, false);
+    window.setNavigationBarColor(Color.TRANSPARENT);
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      window.setNavigationBarContrastEnforced(false);
+    }
   }
 
   private int height() {

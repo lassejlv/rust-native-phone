@@ -8,6 +8,7 @@ import android.widget.TextView;
 import androidx.recyclerview.widget.DefaultItemAnimator;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.ListUpdateCallback;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import java.util.ArrayList;
@@ -20,6 +21,7 @@ final class ListElement extends Element {
   private static final int HEADER = 0;
   private static final int ROW = 1;
   private static final int FOOTER = 2;
+  private static final int GAP = 3;
 
   private static final class Item {
     final int type;
@@ -34,6 +36,15 @@ final class ListElement extends Element {
       this.title = title;
       this.position = position;
       this.count = count;
+    }
+
+    /** Only the first and last row of a group look different, so other moves don't matter. */
+    boolean matches(Item other) {
+      return id == other.id
+          && type == other.type
+          && title.equals(other.title)
+          && (position == 0) == (other.position == 0)
+          && (position == count - 1) == (other.position == other.count - 1);
     }
   }
 
@@ -51,7 +62,7 @@ final class ListElement extends Element {
 
   ListElement(Host host, int id) {
     super(host, id);
-    growth = "fill";
+    growth = "page";
     Context context = host.context();
     root = new SwipeRefreshLayout(context);
     root.setEnabled(false);
@@ -88,6 +99,8 @@ final class ListElement extends Element {
       SectionElement titles = (SectionElement) host.get(section);
       if (!titles.header.isEmpty()) {
         next.add(new Item(HEADER, section, titles.header, 0, 0));
+      } else if (!next.isEmpty()) {
+        next.add(new Item(GAP, section, "", 0, 0));
       }
       for (int row = 0; row < count; row++) {
         next.add(new Item(ROW, sections[i++], "", row, count));
@@ -97,8 +110,34 @@ final class ListElement extends Element {
       }
     }
     List<Item> old = items;
-    DiffUtil.DiffResult changes =
-        DiffUtil.calculateDiff(
+    int start = 0;
+    int shorter = Math.min(old.size(), next.size());
+    while (start < shorter && old.get(start).matches(next.get(start))) {
+      start++;
+    }
+    int end = 0;
+    while (end < shorter - start
+        && old.get(old.size() - 1 - end).matches(next.get(next.size() - 1 - end))) {
+      end++;
+    }
+    items = next;
+    dispatch(old.subList(start, old.size() - end), next.subList(start, next.size() - end), start);
+  }
+
+  /** Tell the recycler what changed in the part of the list that isn't the same as before. */
+  private void dispatch(List<Item> old, List<Item> next, int offset) {
+    if (old.isEmpty() && next.isEmpty()) {
+      return;
+    }
+    if (old.isEmpty()) {
+      adapter.notifyItemRangeInserted(offset, next.size());
+      return;
+    }
+    if (next.isEmpty()) {
+      adapter.notifyItemRangeRemoved(offset, old.size());
+      return;
+    }
+    DiffUtil.calculateDiff(
             new DiffUtil.Callback() {
               @Override
               public int getOldListSize() {
@@ -119,13 +158,31 @@ final class ListElement extends Element {
 
               @Override
               public boolean areContentsTheSame(int before, int after) {
-                Item a = old.get(before);
-                Item b = next.get(after);
-                return a.title.equals(b.title) && a.position == b.position && a.count == b.count;
+                return old.get(before).matches(next.get(after));
+              }
+            })
+        .dispatchUpdatesTo(
+            new ListUpdateCallback() {
+              @Override
+              public void onInserted(int position, int count) {
+                adapter.notifyItemRangeInserted(offset + position, count);
+              }
+
+              @Override
+              public void onRemoved(int position, int count) {
+                adapter.notifyItemRangeRemoved(offset + position, count);
+              }
+
+              @Override
+              public void onMoved(int from, int to) {
+                adapter.notifyItemMoved(offset + from, offset + to);
+              }
+
+              @Override
+              public void onChanged(int position, int count, Object payload) {
+                adapter.notifyItemRangeChanged(offset + position, count, payload);
               }
             });
-    items = next;
-    changes.dispatchUpdatesTo(adapter);
   }
 
   @Override
@@ -157,6 +214,9 @@ final class ListElement extends Element {
       View view;
       if (type == ROW) {
         view = new FrameLayout(context);
+      } else if (type == GAP) {
+        view = new View(context);
+        view.setMinimumHeight(Palette.dp(context, 14));
       } else {
         TextView title = new TextView(context);
         Palette.textStyle(title, type == HEADER ? "callout" : "caption", type == HEADER ? "medium" : null);
@@ -177,6 +237,9 @@ final class ListElement extends Element {
     @Override
     public void onBindViewHolder(Holder holder, int position) {
       Item item = items.get(position);
+      if (item.type == GAP) {
+        return;
+      }
       if (item.type != ROW) {
         ((TextView) holder.itemView).setText(item.title);
         return;

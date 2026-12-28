@@ -43,8 +43,18 @@ impl Edge {
     }
 }
 
+/// What a page shows behind its content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Backdrop {
+    /// The app's usual background.
+    Page,
+    /// Whatever the system puts in a sheet, which is Liquid Glass from iOS 26.
+    Sheet,
+}
+
 pub(crate) struct PageState {
     id: NodeId,
+    backdrop: Backdrop,
     stack: Retained<UIStackView>,
     constraints: RefCell<Vec<Retained<NSLayoutConstraint>>>,
 }
@@ -81,7 +91,7 @@ define_class!(
 );
 
 impl Page {
-    pub(crate) fn new(id: NodeId, mtm: MainThreadMarker) -> Retained<Self> {
+    pub(crate) fn new(id: NodeId, backdrop: Backdrop, mtm: MainThreadMarker) -> Retained<Self> {
         let stack = UIStackView::new(mtm);
         stack.setAxis(UILayoutConstraintAxis::Vertical);
         stack.setTranslatesAutoresizingMaskIntoConstraints(false);
@@ -89,6 +99,7 @@ impl Page {
         stack.setInsetsLayoutMarginsFromSafeArea(false);
         let this = Self::alloc(mtm).set_ivars(PageState {
             id,
+            backdrop,
             stack: stack.clone(),
             constraints: RefCell::default(),
         });
@@ -114,12 +125,15 @@ impl Page {
         let view = self.content();
         let plain = children.iter().all(|(edge, _)| *edge == Edge::Plain);
         let grouped = children.iter().any(|(edge, _)| *edge == Edge::Groups);
-        let background = if grouped {
-            UIColor::systemGroupedBackgroundColor()
+        let is_glass = self.ivars().backdrop == Backdrop::Sheet && objc2::available!(ios = 26.0);
+        let background = if is_glass {
+            None
+        } else if grouped {
+            Some(UIColor::systemGroupedBackgroundColor())
         } else {
-            UIColor::systemBackgroundColor()
+            Some(UIColor::systemBackgroundColor())
         };
-        view.setBackgroundColor(Some(&background));
+        view.setBackgroundColor(background.as_deref());
         let padding = if plain { PAGE_PADDING } else { 0.0 };
         stack.setSpacing(if plain { PAGE_SPACING } else { 0.0 });
         stack.setDirectionalLayoutMargins(NSDirectionalEdgeInsets {

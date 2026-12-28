@@ -12,7 +12,7 @@ use jni::{
 };
 use rust_native_phone_core::{
     Backend, Common, Config, Device, Effect, EffectKind, Element, Event, NativeView, Node, NodeId,
-    Reply, Request, Tree, Weight,
+    Reply, Request, SecretError, Tree, Weight,
 };
 use serde::Serialize;
 
@@ -373,6 +373,59 @@ pub fn storage_remove(key: &str) {
     call(|env, host| send_text(env, host, jni_str!("forget"), key));
 }
 
+fn secret_error(error: &jni::errors::Error) -> SecretError {
+    SecretError::new(format!("the Keystore failed: {error}"))
+}
+
+/// Read a secret that the Keystore's key encrypted.
+///
+/// # Errors
+///
+/// If the Keystore can't decrypt it.
+pub fn secret_get(key: &str) -> std::result::Result<Option<String>, SecretError> {
+    try_call(|env, host| {
+        let key = env.new_string(key)?;
+        read_text(
+            env,
+            host,
+            jni_str!("loadSecret"),
+            jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"),
+            &[JValue::Object(&key)],
+        )
+    })
+    .map_err(|error| secret_error(&error))
+}
+
+/// Encrypt a secret with a key from the Keystore and keep it on this phone only.
+///
+/// # Errors
+///
+/// If the Keystore can't encrypt it or the phone can't write it.
+pub fn secret_set(key: &str, value: &str) -> std::result::Result<(), SecretError> {
+    try_call(|env, host| {
+        let key = env.new_string(key)?;
+        let value = env.new_string(value)?;
+        env.call_method(
+            host,
+            jni_str!("saveSecret"),
+            jni_sig!("(Ljava/lang/String;Ljava/lang/String;)V"),
+            &[JValue::Object(&key), JValue::Object(&value)],
+        )?;
+        Ok(())
+    })
+    .map_err(|error| secret_error(&error))
+}
+
+/// Remove a secret.
+///
+/// # Errors
+///
+/// If Android refuses.
+pub fn secret_remove(key: &str) -> std::result::Result<(), SecretError> {
+    try_call(|env, host| send_text(env, host, jni_str!("forgetSecret"), key))
+        .map_err(|error| secret_error(&error))
+}
+
 /// Describe the phone.
 #[must_use]
 pub fn device() -> Device {
@@ -395,5 +448,6 @@ pub fn device() -> Device {
         version: part(0),
         model: part(1),
         language: part(2),
+        has_haptics: part(3) == "true",
     }
 }

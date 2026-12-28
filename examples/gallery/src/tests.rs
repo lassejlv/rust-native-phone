@@ -60,3 +60,15 @@ fn copying_puts_text_on_the_clipboard() {
         [EffectKind::Copy("Copied from Rust".into())]
     );
 }
+
+#[test]
+fn a_secret_can_be_kept_read_and_forgotten() {
+    let mut app = launch();
+    app.tap(Page::Phone.title());
+    app.tap("Keep a secret");
+    app.tap("Read");
+    assert!(app.shows("The secret is s3cr3t"));
+    app.tap("Forget");
+    app.tap("Read");
+    assert!(app.shows("There is no secret"));
+}

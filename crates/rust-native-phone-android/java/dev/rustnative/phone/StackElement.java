@@ -66,9 +66,11 @@ final class StackElement extends Element {
     }
     clip(view, radius);
     boolean tappable = props.getBoolean("tappable");
-    view.setForeground(tappable ? Palette.ripple(view) : null);
+    boolean holdable = props.getBoolean("holdable");
+    view.setForeground(tappable || holdable ? Palette.ripple(view) : null);
     view.setOnClickListener(tappable ? pressed -> Native.send(id, Native.PRESS) : null);
     view.setClickable(tappable);
+    Native.hold(view, id, holdable);
   }
 
   static void clip(View view, float radius) {

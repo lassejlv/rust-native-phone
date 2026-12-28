@@ -160,8 +160,11 @@ fn package(project: &Project, args: &BuildArgs, bundle: bool, abis: &[Abi]) -> R
         let library = compile(project, args, &tools, *abi)?;
         let folder = libraries.join(abi.android);
         fs::create_dir_all(&folder)?;
-        fs::copy(&library, folder.join("libapp.so"))
-            .with_context(|| format!("copying {}", library.display()))?;
+        let strip = tools
+            .clang(*abi, project.config.android.min_sdk)?
+            .with_file_name("llvm-strip");
+        let mut strip = shell::command(strip, ["--strip-debug", "-o"]);
+        shell::read(strip.arg(folder.join("libapp.so")).arg(&library))?;
     }
     write_project(project, &tools, &gradle)?;
 
@@ -180,6 +183,13 @@ fn package(project: &Project, args: &BuildArgs, bundle: bool, abis: &[Abi]) -> R
         .env("ANDROID_HOME", &tools.sdk);
     println!("    Packaging {} with Gradle", project.name());
     shell::run(&mut wrapper)?;
+
+    if args.release && project.config.android.signing.is_none() {
+        eprintln!(
+            "warning: this release is signed with a debug key, so stores and phones that check \
+             for updates won't trust it; set `signing` under [package.metadata.phone.android]"
+        );
+    }
 
     let finished = gradle
         .join("app/build/outputs")
@@ -277,6 +287,10 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
         .iter()
         .map(|assets| project.dir.join(assets))
         .collect();
+    let rules = gradle.join("app/rules.pro");
+    write(&rules, include_str!("../templates/android/rules.pro"))?;
+    let mut rules = vec![rules];
+    rules.extend(Some(project.dir.join("android/rules.pro")).filter(|path| path.is_file()));
     let signing = config
         .android
         .signing
@@ -304,6 +318,7 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
                 ("java", quote_paths(&[backend.join("java")])),
                 ("resources", quote_paths(&resources)),
                 ("assets", quote_paths(&assets)),
+                ("rules", quote_paths(&rules)),
                 ("signing", signing),
                 (
                     "release_signing",

@@ -13,7 +13,7 @@ final class PageElement extends Element {
 
   PageElement(Host host, int id) {
     super(host, id);
-    growth = "fill";
+    growth = "page";
     page = new PageView(host.context());
   }
 

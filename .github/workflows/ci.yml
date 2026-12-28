@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --target aarch64-apple-ios --target aarch64-linux-android
+      - run: cargo +stable fmt --check
+      - run: cargo +stable clippy --locked --all-targets -- -D warnings
+      - run: cargo +stable clippy --locked --target aarch64-apple-ios --package today --package gallery -- -D warnings
+      - run: cargo +stable clippy --locked --target aarch64-linux-android --package today --package gallery -- -D warnings
+      - run: cargo +stable test --locked
+      - run: cargo +stable install --locked cargo-audit
+      - run: cargo +stable audit
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: android
+          - os: macos-26
+            platform: ios
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo run --locked --package cargo-phone -- phone doctor
+      - run: cargo run --locked --package cargo-phone -- phone build ${{ matrix.platform }} --release --package today
+      - run: cargo run --locked --package cargo-phone -- phone build ${{ matrix.platform }} --release --package gallery

@@ -1,0 +1,137 @@
+# Guide
+
+## Screens
+
+| Call | What it shows |
+| --- | --- |
+| `v.column(\|v\| …)`, `v.row(\|v\| …)` | Children below or beside each other |
+| `v.scroll(\|v\| …)` | A column that scrolls |
+| `v.spacer()`, `v.divider()` | Spare space, a line |
+| `v.label("Hi")` | Text, sized from the platform's type scale |
+| `v.icon(Icon::Star)`, `v.image("photo.png")` | A symbol, a picture from the assets folder |
+| `v.button("Save", Msg::Save)` | A button |
+| `v.text_field(&s.name, Msg::Name)`, `v.text_area(…)` | Editable text |
+| `v.toggle("Wi-Fi", s.on, Msg::On)` | A switch |
+| `v.slider(s.volume, 0.0..=1.0, Msg::Volume)` | A slider |
+| `v.picker("Size", ["S", "M"], s.size, Msg::Size)` | A menu, or `.segmented()` |
+| `v.date_picker("Due", s.due, Msg::Due)` | The platform's calendar |
+| `v.progress(0.4)`, `v.spinner()` | Progress |
+| `v.list(\|list\| …)` | Grouped rows with swipe actions and pull to refresh |
+| `v.navigation(Msg::Back, \|nav\| …)` | A stack of screens with a bar and a way back |
+| `v.tabs(s.tab, Msg::Tab, \|tabs\| …)` | Pages with a tab bar |
+| `v.sheet(Msg::Close, \|v\| …)` | A page that slides over the app |
+| `v.native(view)` | A view you made with the platform's toolkit |
+
+Each call returns the element, so settings follow it: `v.label("Total").weight(Weight::Medium).color(Color::Secondary)`.
+
+Controls show the state. If `update` ignores an edit, the old value comes back.
+
+Events are messages too: `.on_tap(Msg::Open)` and `.on_long_press(Msg::Copy)` on rows, columns and list rows, `.on_submit(Msg::Save)` on text fields. To make an image or icon tappable, put it in a row with `.on_tap`.
+
+A page without a list or scroll view gets padding and spacing by itself. With one, the list reaches the edges and the other elements need their own `.padding(16.0)`.
+
+In a row, spacers take the spare width, then fields and sliders, then the first text.
+
+### Lists
+
+```rust,ignore
+v.list(|list| {
+    list.section("To do", |rows| {
+        for task in &s.tasks {
+            rows.row(task.id, |v| {
+                v.label(&task.title);
+            })
+            .on_tap(Msg::Open(task.id))
+            .swipe("Delete", Role::Destructive, Msg::Delete(task.id));
+        }
+    });
+});
+```
+
+Give each row a key from the data, not its position, so it animates correctly. A row's native views are made when it first scrolls into sight. The `view` function still describes every row on every update. That took 1.4 ms for 5,000 rows on an iPhone simulator and about 8 ms on an Android emulator. For far longer lists, keep a window of the data in the state.
+
+### Going between screens
+
+Describe a screen for as long as it should be open:
+
+```rust,ignore
+v.navigation(Msg::Back, |nav| {
+    nav.screen("Tasks", |v| tasks(s, v)).large_title();
+    if let Some(task) = s.opened() {
+        nav.screen("Task", |v| details(task, v))
+            .action(Action::new("Share").icon(Icon::Share), Msg::Share);
+    }
+});
+```
+
+`Msg::Back` arrives after the back button or gesture. Remove the screen from the state there.
+
+## Commands
+
+`update` asks for effects through `commands`. Answers come back as messages.
+
+| Call | What it does |
+| --- | --- |
+| `alert`, `confirm` | Tell or ask the user |
+| `fetch(Request::get(url), Msg::Loaded)` | Send an HTTPS request with the platform's networking |
+| `run(move \|\| Msg::Done(work()))` | Do slow work on another thread |
+| `sender()` | Get a handle for sending messages from any thread, for sockets and sync loops |
+| `after(delay, Msg::Tick)` | Wait |
+| `haptic(Haptic::Success)` | Tap the user's finger |
+| `copy`, `paste`, `share`, `open_url` | Work with other apps |
+| `focus("name")`, `hide_keyboard()` | Move the keyboard to the field with that key, or close it |
+| `toast("Saved")` | Show a short message, only in Android builds |
+
+`App::on_start` asks for effects at launch. `App::on_lifecycle` sends a message when the app comes back or leaves the screen.
+
+`device()` describes the phone. `device().has_haptics` is false on iPads, some tablets and simulators, where `haptic` does nothing.
+
+## Keeping data
+
+`storage` keeps small values, unencrypted. `secrets` keeps passwords and tokens in the Keychain on iOS, and encrypts them with a Keystore key on Android. Secrets don't move to another phone in a backup.
+
+## Settings
+
+```toml
+[package.metadata.phone]
+id = "com.example.notes"          # required
+name = "Notes"
+build = 1                         # raise it for every store upload
+accent = { light = "#171717", dark = "#ededed" }   # or one color
+icon = "icon.png"                 # square, at least 1024 pixels
+assets = "assets"
+
+[package.metadata.phone.ios]
+minimum = "17.0"
+info-plist = { NSCameraUsageDescription = "To scan receipts" }
+identity = "Apple Development"    # certificate for real iPhones
+profile = "app.mobileprovision"   # defaults to an installed one that fits
+
+[package.metadata.phone.android]
+min-sdk = 28
+target-sdk = 36
+permissions = ["android.permission.CAMERA"]
+dependencies = ["com.google.zxing:core:3.5.3"]
+signing = { keystore = "release.jks", key = "upload" }
+```
+
+Without an accent, iOS uses its blue and Android 12 and later take colors from the wallpaper.
+
+The key store's password comes from `PHONE_KEYSTORE_PASSWORD`, and the key's from `PHONE_KEY_PASSWORD` if it differs. Without `signing`, release builds get a debug key and a warning. Extra Android resources go in `android/res`, and extra shrinker rules in `android/rules.pro`. Add rules for library classes that only Rust uses, because the shrinker can't see those calls.
+
+`cargo phone build android --release --bundle` makes the file Google Play wants. `cargo phone run ios --device --on <id>` runs on a real iPhone.
+
+## Security
+
+- Both platforms refuse unencrypted `http://` requests.
+- Requests use the phone's own certificate checks, so security updates arrive with the system.
+- Release builds for Android are shrunk, and Gradle's download is checked against a known checksum.
+- `open_url` opens whatever app handles the link. Check links that come from other people first.
+
+## Limits
+
+There is no camera, location, notification or database support yet, and no way to upload to the App Store: `cargo phone` signs iOS apps for development only. Rows can't be reordered by dragging. There is no help for translating an app, and the default OK and Cancel buttons are in English.
+
+## How it works
+
+`rust-native-phone-core` turns the view function into a tree and finds what changed. `rust-native-phone-ios` applies the changes to UIKit through `objc2`, all in Rust. `rust-native-phone-android` sends them to a small Java layer that comes with the crate, because Android only accepts activities and listeners as Java classes. `cargo-phone` builds that layer into each app, so apps themselves contain no Java.

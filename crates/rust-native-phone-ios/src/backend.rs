@@ -15,11 +15,11 @@ use objc2_foundation::{NSArray, NSObject, NSString};
 use objc2_ui_kit::{
     NSDirectionalEdgeInsets, NSLayoutConstraint, NSObjectUIAccessibility,
     UIAccessibilityTraitButton, UIBarButtonItem, UIFontTextStyleHeadline,
-    UIFontTextStyleLargeTitle, UILayoutConstraintAxis, UINavigationController,
+    UIFontTextStyleLargeTitle, UIGestureRecognizer, UILayoutConstraintAxis, UINavigationController,
     UINavigationControllerDelegate, UINavigationItemLargeTitleDisplayMode, UIScrollView,
     UIScrollViewKeyboardDismissMode, UISheetPresentationControllerDetent, UIStackView,
-    UIStackViewAlignment, UITabBarController, UITabBarControllerDelegate, UITabBarItem,
-    UITapGestureRecognizer, UIView, UIViewController,
+    UIStackViewAlignment, UITabBarController, UITabBarControllerDelegate, UITabBarItem, UIView,
+    UIViewController,
 };
 use rust_native_phone_core::{
     Action, ActionSide, Align, Backend, Common, Config, Detent, Effect, EffectKind, Element, Node,
@@ -28,10 +28,10 @@ use rust_native_phone_core::{
 
 use crate::{
     application::{runtime, send},
-    controls::{Control, Target, new_spacer, share_space},
+    controls::{Control, Target, fit_in_row, new_spacer, share_evenly},
     effects,
     list::{ListHost, RowHost},
-    page::{Edge, Page},
+    page::{Backdrop, Edge, Page},
     style,
 };
 
@@ -57,12 +57,12 @@ pub(crate) enum Mounted {
     },
     Stack {
         stack: Retained<UIStackView>,
-        tap: Tap,
+        gestures: Gestures,
     },
     Scroll {
         scroll: Retained<UIScrollView>,
         stack: Retained<UIStackView>,
-        tap: Tap,
+        gestures: Gestures,
     },
     List(ListHost),
     Section,
@@ -94,21 +94,37 @@ impl Mounted {
     }
 }
 
-/// Makes a stack tappable the first time it needs to be.
+/// Recognizes taps and long presses on views that aren't controls, once they are wanted.
 #[derive(Default)]
-pub(crate) struct Tap(RefCell<Option<(Retained<UITapGestureRecognizer>, Retained<Target>)>>);
+pub(crate) struct Gestures {
+    tap: RefCell<Option<Gesture>>,
+    hold: RefCell<Option<Gesture>>,
+}
 
-impl Tap {
-    fn set(&self, id: NodeId, view: &UIView, enabled: bool, mtm: MainThreadMarker) {
-        let mut tap = self.0.borrow_mut();
-        if tap.is_none() && enabled {
-            let target = Target::new(id, mtm);
-            let recognizer = target.tap_recognizer();
-            view.addGestureRecognizer(&recognizer);
-            *tap = Some((recognizer, target));
-        }
-        if let Some((recognizer, _)) = tap.as_ref() {
-            recognizer.setEnabled(enabled);
+struct Gesture {
+    recognizer: Retained<UIGestureRecognizer>,
+    _target: Retained<Target>,
+}
+
+impl Gestures {
+    pub(crate) fn set(&self, id: NodeId, view: &UIView, tap: bool, hold: bool) {
+        for (gesture, wanted, make) in [
+            (&self.tap, tap, Target::tap_recognizer as fn(&Target) -> _),
+            (&self.hold, hold, Target::hold_recognizer),
+        ] {
+            let mut gesture = gesture.borrow_mut();
+            if gesture.is_none() && wanted {
+                let target = Target::new(id, view.mtm());
+                let recognizer = make(&target);
+                view.addGestureRecognizer(&recognizer);
+                *gesture = Some(Gesture {
+                    recognizer,
+                    _target: target,
+                });
+            }
+            if let Some(gesture) = gesture.as_ref() {
+                gesture.recognizer.setEnabled(wanted);
+            }
         }
     }
 }
@@ -140,7 +156,7 @@ impl Uikit {
     pub(crate) fn new(mtm: MainThreadMarker) -> Self {
         Self {
             mtm,
-            root: Page::new(Tree::ROOT, mtm),
+            root: Page::new(Tree::ROOT, Backdrop::Page, mtm),
             begun: Cell::new(false),
             config: Cell::default(),
             mounted: RefCell::default(),
@@ -266,6 +282,23 @@ impl Uikit {
             .into_iter()
             .map(|(_, view)| view)
             .collect()
+    }
+
+    fn show_row(&self, stack: &UIStackView, id: NodeId, node: &Node, tree: &Tree, fills: bool) {
+        let mut views = self.stacked_views(node, tree);
+        let stretched = node.children.iter().find(|child| stretches(**child, tree));
+        if stretched.is_none() && fills {
+            views.push(self.filler(id));
+        }
+        arrange(stack, &views);
+        for child in &node.children {
+            if let Some(Element::Label(props)) = tree.get(*child).map(|node| &node.element)
+                && let Some(mounted) = self.get(*child)
+                && let Mounted::Control(Control::Label(label)) = &*mounted
+            {
+                fit_in_row(label, props, stretched == Some(child));
+            }
+        }
     }
 
     /// Empty space at the end of a row, so its buttons and icons keep their natural width.
@@ -457,9 +490,11 @@ impl Backend for Uikit {
         let mtm = self.mtm;
         let mounted = match &node.element {
             Element::Root(_) => Mounted::Page(self.root.clone()),
-            Element::Screen(_) | Element::Tab(_) => Mounted::Page(Page::new(id, mtm)),
+            Element::Screen(_) | Element::Tab(_) => {
+                Mounted::Page(Page::new(id, Backdrop::Page, mtm))
+            }
             Element::Sheet(_) => {
-                let page = Page::new(id, mtm);
+                let page = Page::new(id, Backdrop::Sheet, mtm);
                 if let Some(presentation) = page.presentationController() {
                     // SAFETY: The page outlives its own presentation.
                     unsafe { presentation.setDelegate(Some(ProtocolObject::from_ref(&*page))) };
@@ -477,7 +512,7 @@ impl Backend for Uikit {
             }
             Element::Column(_) | Element::Row(_) => Mounted::Stack {
                 stack: new_stack(&node.element, mtm),
-                tap: Tap::default(),
+                gestures: Gestures::default(),
             },
             Element::Scroll(_) => new_scroll(mtm),
             Element::List(_) => Mounted::List(ListHost::new(mtm)),
@@ -500,19 +535,26 @@ impl Backend for Uikit {
                 }
             }
             (Mounted::Action { item, .. }, Element::Action(action)) => apply_action(item, action),
-            (Mounted::Stack { stack, tap }, Element::Column(props) | Element::Row(props)) => {
+            (Mounted::Stack { stack, gestures }, Element::Column(props) | Element::Row(props)) => {
                 apply_stack(stack, props, matches!(node.element, Element::Row(_)));
                 apply_surface(stack, props);
-                tap.set(id, stack, props.tappable, self.mtm);
+                gestures.set(id, stack, props.tappable, props.holdable);
             }
-            (Mounted::Scroll { scroll, stack, tap }, Element::Scroll(props)) => {
+            (
+                Mounted::Scroll {
+                    scroll,
+                    stack,
+                    gestures,
+                },
+                Element::Scroll(props),
+            ) => {
                 apply_stack(stack, props, false);
                 apply_surface(scroll, props);
-                tap.set(id, scroll, props.tappable, self.mtm);
+                gestures.set(id, scroll, props.tappable, props.holdable);
             }
             (Mounted::List(list), Element::List(props)) => list.apply(id, props, self.mtm),
             (Mounted::Section, _) => self.mark_list(node.parent),
-            (Mounted::Row(row), Element::ListRow(props)) => row.apply(props),
+            (Mounted::Row(row), Element::ListRow(props)) => row.apply(id, props),
             (Mounted::Control(control), element) => control.apply(element),
             _ => {}
         }
@@ -565,23 +607,19 @@ impl Backend for Uikit {
             }
             Mounted::Stack { stack, .. } | Mounted::Scroll { stack, .. } => {
                 self.adopt_controllers(id, node, tree);
-                let mut views = self.stacked_views(node, tree);
                 let hugged = matches!(
                     tree.get(node.parent).map(|parent| &parent.element),
                     Some(Element::Row(_) | Element::ListRow(_))
                 );
-                if matches!(node.element, Element::Row(_)) && !hugged && !has_stretch(node, tree) {
-                    views.push(self.filler(id));
+                if matches!(node.element, Element::Row(_)) {
+                    self.show_row(stack, id, node, tree, !hugged);
+                } else {
+                    arrange(stack, &self.stacked_views(node, tree));
                 }
-                arrange(stack, &views);
             }
             Mounted::Row(row) => {
                 self.adopt_controllers(id, node, tree);
-                let mut views = self.stacked_views(node, tree);
-                if !has_stretch(node, tree) {
-                    views.push(self.filler(id));
-                }
-                arrange(row.stack(), &views);
+                self.show_row(row.stack(), id, node, tree, true);
             }
             Mounted::List(_) => self.mark_list(id),
             Mounted::Section => self.mark_list(node.parent),
@@ -640,21 +678,24 @@ impl Backend for Uikit {
     }
 }
 
-/// Whether something in a row can take up the width that is left.
-fn has_stretch(row: &Node, tree: &Tree) -> bool {
-    row.children
-        .iter()
-        .filter_map(|id| tree.get(*id))
-        .filter(|child| child.common.width.is_none())
-        .any(|child| match &child.element {
-            Element::Button(_) | Element::Icon(_) | Element::Image(_) | Element::Divider(_) => {
-                false
-            }
+/// Whether a child of a row can take up the width that is left.
+fn stretches(id: NodeId, tree: &Tree) -> bool {
+    let Some(node) = tree.get(id) else {
+        return false;
+    };
+    node.common.width.is_none()
+        && match &node.element {
+            Element::Button(_)
+            | Element::Icon(_)
+            | Element::Image(_)
+            | Element::Divider(_)
+            | Element::Action(_)
+            | Element::Sheet(_) => false,
             Element::Toggle(toggle) => !toggle.title.is_empty(),
             Element::Progress(progress) => progress.value.is_some(),
-            Element::Row(_) => has_stretch(child, tree),
+            Element::Row(_) => node.children.iter().any(|child| stretches(*child, tree)),
             _ => true,
-        })
+        }
 }
 
 /// Every described sheet, from the lowest to the topmost.
@@ -737,7 +778,7 @@ fn new_scroll(mtm: MainThreadMarker) -> Mounted {
     Mounted::Scroll {
         scroll,
         stack,
-        tap: Tap::default(),
+        gestures: Gestures::default(),
     }
 }
 
@@ -749,6 +790,7 @@ fn plain_stack() -> Stack {
         background: None,
         radius: 0.0,
         tappable: false,
+        holdable: false,
     }
 }
 
@@ -791,7 +833,7 @@ fn arrange(stack: &UIStackView, views: &[Retained<UIView>]) {
             stack.insertArrangedSubview_atIndex(view, index);
         }
     }
-    share_space(stack);
+    share_evenly(stack);
 }
 
 pub(crate) struct WatcherState {

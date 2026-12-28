@@ -1,7 +1,7 @@
 //! Small values that stay on the phone after the app closes.
 //!
 //! They go in the user defaults on iOS and the shared preferences on Android. Neither is
-//! encrypted, so don't put passwords here. In tests on a computer they live in memory, one
+//! encrypted, so use [`secrets`](crate::secrets) for passwords and tokens. In tests on a computer they live in memory, one
 //! store per thread.
 //!
 //! Call these from the main thread: in `main`, `view` or `update`.

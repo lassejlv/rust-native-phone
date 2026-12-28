@@ -123,7 +123,7 @@ impl<B: Backend> Runtime<B> {
     fn render(&self, outcome: Outcome, touched: Option<NodeId>) {
         let drafts = self.program.borrow_mut().view();
         let ids = self.renderer.apply(drafts, touched);
-        self.program.borrow_mut().bind(&ids);
+        self.program.borrow_mut().bind(ids);
         if let Some(id) = outcome
             .focus
             .and_then(|key| self.renderer.tree().find_key(&key))

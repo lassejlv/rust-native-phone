@@ -80,6 +80,16 @@ impl<S: 'static, M: 'static> Tester<S, M> {
         self.input(name, Slot::Press, Value::None);
     }
 
+    /// Hold down a row or stack.
+    ///
+    /// # Panics
+    ///
+    /// If there is no such element, or it doesn't listen for long presses.
+    #[track_caller]
+    pub fn long_press(&mut self, name: &str) {
+        self.input(name, Slot::LongPress, Value::None);
+    }
+
     /// Replace the text in a field.
     ///
     /// # Panics
@@ -254,6 +264,11 @@ fn accepts(element: &Element, slot: Slot) -> bool {
         (Element::Button(button), Slot::Press) => button.enabled,
         (Element::Action(action), Slot::Press) => action.enabled,
         (Element::ListRow(row), Slot::Press) => row.tappable,
+        (Element::ListRow(row), Slot::LongPress) => row.holdable,
+        (
+            Element::Column(stack) | Element::Row(stack) | Element::Scroll(stack),
+            Slot::LongPress,
+        ) => stack.holdable,
         (Element::Column(stack) | Element::Row(stack) | Element::Scroll(stack), Slot::Press) => {
             stack.tappable
         }

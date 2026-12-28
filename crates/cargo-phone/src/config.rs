@@ -87,7 +87,7 @@ pub(crate) struct Android {
     pub min_sdk: u32,
     /// The API level the app is tested with.
     pub target_sdk: u32,
-    /// Permissions besides internet access.
+    /// Permissions besides internet access and vibration.
     pub permissions: Vec<String>,
     /// Libraries from Google's or Maven's repositories, for use through JNI.
     pub dependencies: Vec<String>,

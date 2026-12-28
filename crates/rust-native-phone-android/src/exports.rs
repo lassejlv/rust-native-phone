@@ -156,6 +156,7 @@ fn slot_from(code: jint) -> Option<Slot> {
         3 => Slot::Dismiss,
         4 => Slot::Back,
         5 => Slot::Refresh,
+        6 => Slot::LongPress,
         _ => Slot::Swipe(u8::try_from(code.checked_sub(SWIPE)?).ok()?),
     })
 }

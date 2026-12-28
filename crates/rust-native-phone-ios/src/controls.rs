@@ -10,17 +10,18 @@ use objc2::{
 use objc2_foundation::{
     NSArray, NSAttributedString, NSAttributedStringKey, NSBundle, NSCalendar,
     NSCalendarIdentifierGregorian, NSCalendarUnit, NSDate, NSDateComponents, NSDictionary,
-    NSNumber, NSObject, NSString,
+    NSNumber, NSObject, NSString, ns_string,
 };
 use objc2_quartz_core::kCACornerCurveContinuous;
 use objc2_ui_kit::{
-    NSFontAttributeName, NSLayoutConstraint, NSObjectUIAccessibility,
+    NSFontAttributeName, NSLayoutConstraint, NSLineBreakMode, NSObjectUIAccessibility,
     NSStrikethroughStyleAttributeName, NSTextAlignment, NSUnderlineStyle, UIAction,
     UIActivityIndicatorView, UIActivityIndicatorViewStyle, UIBarButtonItem, UIBarButtonItemStyle,
     UIButton, UIButtonConfiguration, UIButtonConfigurationSize, UIColor,
     UIContentSizeCategoryAdjusting, UIControl, UIControlEvents, UIDatePicker, UIDatePickerMode,
-    UIDatePickerStyle, UIFont, UIImage, UIImageSymbolConfiguration, UIImageView, UIKeyboardType,
-    UILabel, UILayoutConstraintAxis, UIMenu, UIMenuElement, UIMenuElementState, UIProgressView,
+    UIDatePickerStyle, UIFont, UIGestureRecognizer, UIGestureRecognizerState, UIImage,
+    UIImageSymbolConfiguration, UIImageView, UIKeyboardType, UILabel, UILayoutConstraintAxis,
+    UILongPressGestureRecognizer, UIMenu, UIMenuElement, UIMenuElementState, UIProgressView,
     UIReturnKeyType, UIScrollViewDelegate, UISegmentedControl, UISlider, UIStackView,
     UIStackViewAlignment, UISwitch, UITapGestureRecognizer, UITextAutocapitalizationType,
     UITextAutocorrectionType, UITextField, UITextFieldDelegate, UITextFieldViewMode,
@@ -340,34 +341,24 @@ pub(crate) fn new_spacer(mtm: MainThreadMarker) -> Retained<UIView> {
 /// Marks spacers so stacks can share space between them.
 const SPACER_TAG: isize = 0x52_4E_50;
 
-/// Decide who gets the spare space in a stack: spacers share it, otherwise the first text in a
-/// row takes it.
-pub(crate) fn share_space(stack: &UIStackView) {
+/// Give all spacers in a stack the same share of the spare space.
+pub(crate) fn share_evenly(stack: &UIStackView) {
+    let name = ns_string!("rnp-equal-spacers");
+    for old in stack.constraints() {
+        if old
+            .identifier()
+            .is_some_and(|identifier| &*identifier == name)
+        {
+            old.setActive(false);
+        }
+    }
     let spacers: Vec<_> = stack
         .arrangedSubviews()
         .iter()
         .filter(|view| view.tag() == SPACER_TAG)
         .collect();
     let horizontal = stack.axis() == UILayoutConstraintAxis::Horizontal;
-    if horizontal {
-        let mut priority = 249.0;
-        for view in stack.arrangedSubviews() {
-            if view.downcast_ref::<UILabel>().is_some() {
-                view.setContentHuggingPriority_forAxis(
-                    priority,
-                    UILayoutConstraintAxis::Horizontal,
-                );
-                priority = 252.0;
-            } else if view.downcast_ref::<UIStackView>().is_some() {
-                priority = 252.0;
-            }
-        }
-    }
     for pair in spacers.windows(2) {
-        let linked = pair[1].constraints().count() > 0;
-        if linked {
-            continue;
-        }
         let same = if horizontal {
             pair[1]
                 .widthAnchor()
@@ -378,7 +369,36 @@ pub(crate) fn share_space(stack: &UIStackView) {
                 .constraintEqualToAnchor(&pair[0].heightAnchor())
         };
         same.setPriority(500.0);
+        same.setIdentifier(Some(name));
         same.setActive(true);
+    }
+}
+
+/// How firmly a label in a row keeps the width of its words. The one that stretches lets go
+/// before anything else does.
+const STRETCHED_LABEL: f32 = 249.0;
+const SNUG_LABEL: f32 = 252.0;
+
+/// Set whether a label in a row takes the spare width or stays as wide as its words.
+///
+/// Only the stretched label may wrap. With two labels that wrap, a stack view gives each of
+/// them half of the row, no matter how short they are.
+pub(crate) fn fit_in_row(label: &UILabel, props: &Label, stretched: bool) {
+    let priority = if stretched {
+        STRETCHED_LABEL
+    } else {
+        SNUG_LABEL
+    };
+    label.setContentHuggingPriority_forAxis(priority, UILayoutConstraintAxis::Horizontal);
+    label.setNumberOfLines(line_limit(label, props));
+}
+
+fn line_limit(label: &UILabel, props: &Label) -> isize {
+    let hugging = label.contentHuggingPriorityForAxis(UILayoutConstraintAxis::Horizontal);
+    if props.lines == 0 && hugging >= SNUG_LABEL {
+        1
+    } else {
+        isize::try_from(props.lines).unwrap_or(0)
     }
 }
 
@@ -424,6 +444,8 @@ fn new_text_field(id: NodeId, in_row: bool, mtm: MainThreadMarker) -> Control {
             .setActive(true);
         let inset = || {
             let view = UIView::new(mtm);
+            // Let taps through, so they reach the field.
+            view.setUserInteractionEnabled(false);
             view.widthAnchor()
                 .constraintEqualToConstant(FIELD_INSET)
                 .setActive(true);
@@ -530,7 +552,7 @@ fn apply_label(label: &UILabel, props: &Label) {
         label.setAttributedText(None);
         label.setText(Some(&text));
     }
-    label.setNumberOfLines(isize::try_from(props.lines).unwrap_or(0));
+    label.setNumberOfLines(line_limit(label, props));
     label.setTextAlignment(match props.align {
         TextAlign::Start => NSTextAlignment::Natural,
         TextAlign::Center => NSTextAlignment::Center,
@@ -587,6 +609,7 @@ fn apply_button(button: &UIButton, props: &Button) {
     }
     configuration.setImage(props.icon.and_then(style::symbol).as_deref());
     configuration.setImagePadding(8.0);
+    configuration.setTitleLineBreakMode(NSLineBreakMode::ByTruncatingTail);
     if props.style != ButtonStyle::Plain {
         configuration.setButtonSize(UIButtonConfigurationSize::Large);
     }
@@ -795,6 +818,14 @@ define_class!(
             send(*self.ivars(), Slot::Press, Value::None);
         }
 
+        /// UIKit also calls this while the finger moves and when it lifts.
+        #[unsafe(method(hold:))]
+        fn hold(&self, recognizer: &UIGestureRecognizer) {
+            if recognizer.state() == UIGestureRecognizerState::Began {
+                send(*self.ivars(), Slot::LongPress, Value::None);
+            }
+        }
+
         #[unsafe(method(refresh:))]
         fn refresh(&self, _sender: &AnyObject) {
             send(*self.ivars(), Slot::Refresh, Value::None);
@@ -851,11 +882,18 @@ impl Target {
         unsafe { control.addTarget_action_forControlEvents(Some(self), action, events) };
     }
 
-    pub(crate) fn tap_recognizer(&self) -> Retained<UITapGestureRecognizer> {
+    pub(crate) fn tap_recognizer(&self) -> Retained<UIGestureRecognizer> {
         let recognizer = UITapGestureRecognizer::new(self.mtm());
         // SAFETY: `Target` has a `press:` method with one object argument.
         unsafe { recognizer.addTarget_action(self, sel!(press:)) };
-        recognizer
+        Retained::into_super(recognizer)
+    }
+
+    pub(crate) fn hold_recognizer(&self) -> Retained<UIGestureRecognizer> {
+        let recognizer = UILongPressGestureRecognizer::new(self.mtm());
+        // SAFETY: `Target` has a `hold:` method that takes this recognizer.
+        unsafe { recognizer.addTarget_action(self, sel!(hold:)) };
+        Retained::into_super(recognizer)
     }
 
     pub(crate) fn bar_item(&self) -> Retained<UIBarButtonItem> {

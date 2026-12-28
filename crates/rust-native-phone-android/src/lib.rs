@@ -12,6 +12,9 @@ mod exports;
 mod host;
 mod output;
 
-pub use backend::{device, native_view, storage_get, storage_remove, storage_set};
+pub use backend::{
+    device, native_view, secret_get, secret_remove, secret_set, storage_get, storage_remove,
+    storage_set,
+};
 pub use exports::run;
 pub use host::with_activity;

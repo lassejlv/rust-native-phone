@@ -1,10 +1,16 @@
 #[cfg(target_os = "android")]
-pub(crate) use rust_native_phone_android::{storage_get, storage_remove, storage_set};
+pub(crate) use rust_native_phone_android::{
+    secret_get, secret_remove, secret_set, storage_get, storage_remove, storage_set,
+};
 #[cfg(target_os = "ios")]
-pub(crate) use rust_native_phone_ios::{storage_get, storage_remove, storage_set};
+pub(crate) use rust_native_phone_ios::{
+    secret_get, secret_remove, secret_set, storage_get, storage_remove, storage_set,
+};
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-pub(crate) use host::{storage_get, storage_remove, storage_set};
+pub(crate) use host::{
+    secret_get, secret_remove, secret_set, storage_get, storage_remove, storage_set,
+};
 
 use rust_native_phone_core::{App, Device};
 
@@ -44,9 +50,10 @@ pub fn device() -> Device {
 mod host {
     use std::{cell::RefCell, collections::HashMap, process};
 
-    use rust_native_phone_core::{App, Device};
+    use rust_native_phone_core::{App, Device, SecretError};
 
     thread_local! {
+        static SECRETS: RefCell<HashMap<String, String>> = RefCell::default();
         static STORAGE: RefCell<HashMap<String, String>> = RefCell::default();
     }
 
@@ -62,6 +69,23 @@ mod host {
         STORAGE.with_borrow_mut(|values| values.remove(key));
     }
 
+    #[expect(clippy::unnecessary_wraps, reason = "phones can refuse")]
+    pub(crate) fn secret_get(key: &str) -> Result<Option<String>, SecretError> {
+        Ok(SECRETS.with_borrow(|values| values.get(key).cloned()))
+    }
+
+    #[expect(clippy::unnecessary_wraps, reason = "phones can refuse")]
+    pub(crate) fn secret_set(key: &str, value: &str) -> Result<(), SecretError> {
+        SECRETS.with_borrow_mut(|values| values.insert(key.to_owned(), value.to_owned()));
+        Ok(())
+    }
+
+    #[expect(clippy::unnecessary_wraps, reason = "phones can refuse")]
+    pub(crate) fn secret_remove(key: &str) -> Result<(), SecretError> {
+        SECRETS.with_borrow_mut(|values| values.remove(key));
+        Ok(())
+    }
+
     pub(crate) fn run<S, M>(_: App<S, M>) {
         eprintln!("This app runs on phones. Start it with:\n");
         eprintln!("    cargo phone run ios");
@@ -75,6 +99,7 @@ mod host {
             version: String::new(),
             model: "Computer".to_owned(),
             language: "en".to_owned(),
+            has_haptics: true,
         }
     }
 }

@@ -12,6 +12,7 @@ mod element;
 mod icon;
 mod renderer;
 mod runtime;
+mod secret;
 mod style;
 mod tester;
 #[cfg(test)]
@@ -34,6 +35,7 @@ pub use element::{
 pub use icon::Icon;
 pub use renderer::{Backend, Renderer};
 pub use runtime::{Event, Runtime};
+pub use secret::SecretError;
 pub use style::{Align, Color, TextAlign, TextStyle, Weight};
 pub use tester::Tester;
 pub use tree::{ListChanges, ListSection, Node, NodeId, Tree, list_changes};
