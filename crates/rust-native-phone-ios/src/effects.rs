@@ -6,7 +6,7 @@ use objc2::{MainThreadMarker, MainThreadOnly, rc::Retained, runtime::AnyObject};
 use objc2_core_haptics::{CHHapticDeviceCapability, CHHapticEngine};
 use objc2_foundation::{
     NSArray, NSData, NSDictionary, NSError, NSHTTPURLResponse, NSLocale, NSMutableURLRequest,
-    NSString, NSURL, NSURLResponse, NSURLSession, NSUserDefaults,
+    NSString, NSURL, NSURLResponse, NSURLSession, NSURLSessionConfiguration, NSUserDefaults,
 };
 use objc2_ui_kit::{
     UIActivityViewController, UIAlertAction, UIAlertActionStyle, UIAlertController,
@@ -148,6 +148,18 @@ fn share(backend: &Uikit, text: &str, mtm: MainThreadMarker) {
     front.presentViewController_animated_completion(&sheet, true, None);
 }
 
+/// The app's own session. Unlike the shared one, it saves no answers or cookies, because those
+/// often belong to the user. Android does the same.
+fn session() -> &'static NSURLSession {
+    static SESSION: OnceLock<Retained<NSURLSession>> = OnceLock::new();
+    SESSION.get_or_init(|| {
+        let settings = NSURLSessionConfiguration::ephemeralSessionConfiguration();
+        settings.setURLCache(None);
+        settings.setHTTPCookieStorage(None);
+        NSURLSession::sessionWithConfiguration(&settings)
+    })
+}
+
 fn fetch(token: Token, request: &Request) {
     let fail = |message: &str| {
         reply_from_any_thread(token, Reply::Response(Err(FetchError::new(message))));
@@ -164,6 +176,7 @@ fn fetch(token: Token, request: &Request) {
             &NSString::from_str(name),
         );
     }
+    native.setTimeoutInterval(request.timeout.as_secs_f64());
     if !request.body.is_empty() {
         native.setHTTPBody(Some(&NSData::with_bytes(&request.body)));
     }
@@ -187,9 +200,7 @@ fn fetch(token: Token, request: &Request) {
         },
     );
     // SAFETY: The block only uses values that may move to another thread.
-    let task = unsafe {
-        NSURLSession::sharedSession().dataTaskWithRequest_completionHandler(&native, &finished)
-    };
+    let task = unsafe { session().dataTaskWithRequest_completionHandler(&native, &finished) };
     task.resume();
 }
 

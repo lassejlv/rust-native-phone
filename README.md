@@ -79,7 +79,7 @@ assert!(app.shows("Count: 1"));
 
 ## More
 
-- [Guide](docs/guide.md): controls, commands, settings, security and limits
+- [Guide](docs/guide.md): controls, screens and links, data from a server, commands, settings, security and limits
 - [Today](examples/today): a small tasks app with a router, tabs, sheets, swipe actions and saved data
 - [Gallery](examples/gallery): every control and phone feature
 

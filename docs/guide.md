@@ -104,6 +104,48 @@ Msg::Link(link) => { s.router.open(&link); }
 
 `open` puts home behind the new place, and returns `false` for links that don't match a route. Any app or website can send a link, so only open screens from one. Don't delete, send or buy anything until the user confirms. Web links that start with `https://` aren't supported yet.
 
+## Data from a server
+
+Keep a `Query` in the state for data that a screen shows. It decodes JSON into your own types:
+
+```rust,ignore
+#[derive(serde::Deserialize)]
+struct Post {
+    title: String,
+}
+
+struct State {
+    posts: Query<Vec<Post>>,
+}
+
+// in update
+Msg::Load => s.posts.fetch(Request::get(URL), commands, Msg::Posts),
+Msg::Posts(answer) => { s.posts.receive(answer); }
+
+// in view
+v.list(|list| {
+    list.query(&s.posts, Msg::Load, |posts, list| show(posts, list));
+})
+.on_refresh(s.posts.is_loading(), Msg::Load);
+```
+
+Load the first time with `App::on_start(Msg::Load)` or when the screen opens. `list.query` shows a spinner until there is data, or a row to try again. `v.query` does the same for a page without a list. The old data stays while newer data loads and when a refresh fails, which `s.posts.error()` tells you.
+
+Only the answer to the latest request counts, so a slow answer can't replace a newer one. Add `serde` with its `derive` feature to your app for the types.
+
+Requests can carry more:
+
+```rust,ignore
+Request::post("https://example.com/posts")
+    .bearer(&token)
+    .json(&NewPost { title })
+    .timeout(Duration::from_secs(10))
+```
+
+For a single answer that isn't kept, such as after saving a form, use `commands.fetch_json(request, Msg::Saved)`, or `commands.fetch` for the raw response. JSON is read on the UI thread. For very large answers, take the raw response and read it in `commands.run`.
+
+Answers and cookies aren't saved on the phone. To show something before the first answer arrives, save it with `storage` and start with `Query::with_data`. Apps that don't need JSON can leave it out with `default-features = false`.
+
 ## Commands
 
 `update` asks for effects through `commands`. Answers come back as messages.
@@ -111,7 +153,7 @@ Msg::Link(link) => { s.router.open(&link); }
 | Call | What it does |
 | --- | --- |
 | `alert`, `confirm` | Tell or ask the user |
-| `fetch(Request::get(url), Msg::Loaded)` | Send an HTTPS request with the platform's networking |
+| `fetch(request, Msg::Loaded)`, `fetch_json(…)` | Send an HTTPS request with the platform's networking |
 | `run(move \|\| Msg::Done(work()))` | Do slow work on another thread |
 | `sender()` | Get a handle for sending messages from any thread, for sockets and sync loops |
 | `after(delay, Msg::Tick)` | Wait |
@@ -120,7 +162,7 @@ Msg::Link(link) => { s.router.open(&link); }
 | `focus("name")`, `hide_keyboard()` | Move the keyboard to the field with that key, or close it |
 | `toast("Saved")` | Show a short message, only in Android builds |
 
-`App::on_start` asks for effects at launch. `App::on_lifecycle` sends a message when the app comes back or leaves the screen.
+`App::on_start` sends a message at launch, before the first screen shows. `App::on_lifecycle` sends a message when the app comes back or leaves the screen.
 
 `device()` describes the phone. `device().has_haptics` is false on iPads, some tablets and simulators, where `haptic` does nothing.
 
@@ -165,6 +207,7 @@ The key store's password comes from `PHONE_KEYSTORE_PASSWORD`, and the key's fro
 - Both platforms refuse unencrypted `http://` requests.
 - Requests use the phone's own certificate checks, so security updates arrive with the system.
 - Release builds for Android are shrunk, and Gradle's download is checked against a known checksum.
+- Requests leave header values and bodies out of `{:?}`, so tokens don't end up in logs.
 - `open_url` opens whatever app handles the link. Check links that come from other people first.
 
 ## Limits

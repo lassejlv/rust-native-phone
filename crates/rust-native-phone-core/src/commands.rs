@@ -129,6 +129,25 @@ impl<M: 'static> Commands<M> {
         });
     }
 
+    /// Send an HTTP request and read the answer as JSON. An error status is an error.
+    ///
+    /// Use a [`Query`](crate::Query) instead for data that a screen shows.
+    #[cfg(feature = "json")]
+    pub fn fetch_json<T: serde::de::DeserializeOwned>(
+        &mut self,
+        request: Request,
+        message: impl FnOnce(Result<T, FetchError>) -> M + 'static,
+    ) {
+        let request = request.header("Accept", "application/json");
+        self.fetch(request, |answer| {
+            message(
+                answer
+                    .and_then(Response::ok)
+                    .and_then(|response| response.json()),
+            )
+        });
+    }
+
     /// Send `message` once `delay` has passed.
     pub fn after(&mut self, delay: Duration, message: M) {
         self.ask(EffectKind::After(delay), |_| Some(message));

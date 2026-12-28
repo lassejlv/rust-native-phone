@@ -41,6 +41,19 @@ pub enum EffectKind {
     Toast(String),
 }
 
+impl EffectKind {
+    /// Whether the app waits for what comes back.
+    pub(crate) fn has_reply(&self) -> bool {
+        match self {
+            Self::Dialog(dialog) => !dialog.choices.is_empty(),
+            Self::Paste | Self::OpenUrl(_) | Self::Fetch(_) | Self::After(_) => true,
+            Self::Haptic(_) | Self::Copy(_) | Self::Share(_) | Self::HideKeyboard => false,
+            #[cfg(not(target_os = "ios"))]
+            Self::Toast(_) => false,
+        }
+    }
+}
+
 /// What came back from an effect.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Reply {
@@ -130,7 +143,7 @@ impl fmt::Display for Method {
 }
 
 /// An HTTP request sent with the platform's own networking.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Request {
     /// The kind of request.
     pub method: Method,
@@ -140,9 +153,28 @@ pub struct Request {
     pub headers: Vec<(String, String)>,
     /// The content to send, if any.
     pub body: Vec<u8>,
+    /// How long the server may stay silent before the request fails.
+    pub timeout: Duration,
+}
+
+impl fmt::Debug for Request {
+    /// Leaves out header values and the body, which can hold passwords and tokens.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names: Vec<&str> = self.headers.iter().map(|(name, _)| name.as_str()).collect();
+        f.debug_struct("Request")
+            .field("method", &self.method)
+            .field("url", &self.url)
+            .field("headers", &names)
+            .field("body_length", &self.body.len())
+            .field("timeout", &self.timeout)
+            .finish()
+    }
 }
 
 impl Request {
+    /// How long a server may stay silent unless the request says otherwise.
+    const PATIENCE: Duration = Duration::from_secs(30);
+
     /// Start a request.
     pub fn new(method: Method, url: impl Into<String>) -> Self {
         Self {
@@ -150,6 +182,7 @@ impl Request {
             url: url.into(),
             headers: Vec::new(),
             body: Vec::new(),
+            timeout: Self::PATIENCE,
         }
     }
 
@@ -158,18 +191,48 @@ impl Request {
         Self::new(Method::Get, url)
     }
 
-    /// Send `body` to `url`.
-    pub fn post(url: impl Into<String>, body: impl Into<Vec<u8>>) -> Self {
-        Self {
-            body: body.into(),
-            ..Self::new(Method::Post, url)
-        }
+    /// Send something to `url`. Add it with [`body`](Self::body) or [`json`](Self::json).
+    pub fn post(url: impl Into<String>) -> Self {
+        Self::new(Method::Post, url)
     }
 
     /// Add a header.
     #[must_use]
     pub fn header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
         self.headers.push((name.into(), value.into()));
+        self
+    }
+
+    /// Prove who the user is with a token. Keep the token in `secrets`.
+    #[must_use]
+    pub fn bearer(self, token: &str) -> Self {
+        self.header("Authorization", format!("Bearer {token}"))
+    }
+
+    /// Set the content to send.
+    #[must_use]
+    pub fn body(mut self, body: impl Into<Vec<u8>>) -> Self {
+        self.body = body.into();
+        self
+    }
+
+    /// Send a value as JSON.
+    ///
+    /// # Panics
+    ///
+    /// If the value can't be written as JSON, such as a map whose keys aren't text.
+    #[cfg(feature = "json")]
+    #[must_use]
+    pub fn json(self, value: &impl serde::Serialize) -> Self {
+        let body = serde_json::to_vec(value).expect("the value can be written as JSON");
+        self.header("Content-Type", "application/json").body(body)
+    }
+
+    /// Set how long the server may stay silent before the request fails. The default is 30
+    /// seconds.
+    #[must_use]
+    pub fn timeout(mut self, silence: Duration) -> Self {
+        self.timeout = silence;
         self
     }
 }
@@ -190,32 +253,124 @@ impl Response {
         (200..300).contains(&self.status)
     }
 
+    /// Turn an error status such as 404 into an error.
+    ///
+    /// # Errors
+    ///
+    /// If the status isn't in the 200s.
+    pub fn ok(self) -> Result<Self, FetchError> {
+        if self.is_success() {
+            Ok(self)
+        } else {
+            Err(FetchError {
+                kind: Problem::Status(self.status),
+            })
+        }
+    }
+
     /// Read the content as text, replacing anything that isn't UTF-8.
     #[must_use]
     pub fn text(&self) -> String {
         String::from_utf8_lossy(&self.body).into_owned()
     }
+
+    /// Read the content as JSON.
+    ///
+    /// # Errors
+    ///
+    /// If it isn't JSON or doesn't fit the type.
+    #[cfg(feature = "json")]
+    pub fn json<T: serde::de::DeserializeOwned>(&self) -> Result<T, FetchError> {
+        serde_json::from_slice(&self.body).map_err(|error| FetchError {
+            kind: Problem::Content(error.to_string()),
+        })
+    }
 }
 
-/// A request that never got an answer, such as when the phone is offline.
+/// A request that didn't bring back anything useful.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FetchError {
-    message: String,
+    kind: Problem,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Problem {
+    /// No answer, in the platform's words.
+    Connection(String),
+    /// An answer with an error status.
+    Status(u16),
+    /// An answer that didn't make sense.
+    Content(String),
 }
 
 impl FetchError {
-    /// Describe what went wrong. Platforms do this themselves; it's here for tests.
+    /// Describe why there was no answer. Platforms do this themselves; it's here for tests.
     pub fn new(message: impl Into<String>) -> Self {
         Self {
-            message: message.into(),
+            kind: Problem::Connection(message.into()),
         }
+    }
+
+    /// Describe why an answer didn't make sense, for formats you read yourself.
+    pub fn content(message: impl Into<String>) -> Self {
+        Self {
+            kind: Problem::Content(message.into()),
+        }
+    }
+
+    /// The error status the server answered with, such as 401 when the user has to sign in.
+    #[must_use]
+    pub fn status(&self) -> Option<u16> {
+        match self.kind {
+            Problem::Status(status) => Some(status),
+            _ => None,
+        }
+    }
+
+    /// Whether there was no answer at all, such as when the phone is offline.
+    #[must_use]
+    pub fn is_connection(&self) -> bool {
+        matches!(self.kind, Problem::Connection(_))
     }
 }
 
 impl fmt::Display for FetchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message)
+        match &self.kind {
+            Problem::Connection(message) => f.write_str(message),
+            Problem::Status(status) => write!(f, "the server answered with status {status}"),
+            Problem::Content(message) => write!(f, "couldn't read the answer: {message}"),
+        }
     }
 }
 
 impl Error for FetchError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tokens_and_bodies_stay_out_of_logs() {
+        let request = Request::post("https://example.com/login")
+            .bearer("s3cr3t")
+            .body("password=hunter2");
+        let logged = format!("{request:?} {:?}", EffectKind::Fetch(request.clone()));
+        assert!(logged.contains("Authorization"));
+        assert!(!logged.contains("s3cr3t"));
+        assert!(!logged.contains("hunter2"));
+    }
+
+    #[test]
+    fn error_statuses_become_errors() {
+        let response = |status| Response {
+            status,
+            body: Vec::new(),
+        };
+        assert!(response(204).ok().is_ok());
+        let error = response(401).ok().expect_err("401 is an error");
+        assert_eq!(error.status(), Some(401));
+        assert!(!error.is_connection());
+        assert!(FetchError::new("offline").is_connection());
+    }
+}

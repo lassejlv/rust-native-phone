@@ -42,7 +42,6 @@ final class Host {
   private static final Handler MAIN = new Handler(Looper.getMainLooper());
   private static final ExecutorService NETWORK = Executors.newCachedThreadPool();
   private static final int ROOT = 1;
-  private static final int TIMEOUT = 30_000;
 
   private final AppCompatActivity activity;
   private final android.util.SparseArray<Element> elements = new android.util.SparseArray<>();
@@ -371,13 +370,14 @@ final class Host {
     Toast.makeText(activity, text, Toast.LENGTH_SHORT).show();
   }
 
-  void fetch(int token, String method, String url, String[] headers, byte[] body) {
+  void fetch(
+      int token, String method, String url, String[] headers, byte[] body, int timeout) {
     NETWORK.execute(
         () -> {
           try {
             HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
-            connection.setConnectTimeout(TIMEOUT);
-            connection.setReadTimeout(TIMEOUT);
+            connection.setConnectTimeout(timeout);
+            connection.setReadTimeout(timeout);
             connection.setRequestMethod(method);
             for (int i = 0; i + 1 < headers.length; i += 2) {
               connection.setRequestProperty(headers[i], headers[i + 1]);
