@@ -129,8 +129,10 @@ final class ScreenElement extends Element {
       }
     } else {
       collapsing = null;
-      bar.addView(
-          toolbar, new AppBarLayout.LayoutParams(AppBarLayout.LayoutParams.MATCH_PARENT, height));
+      AppBarLayout.LayoutParams fixed =
+          new AppBarLayout.LayoutParams(AppBarLayout.LayoutParams.MATCH_PARENT, height);
+      fixed.setScrollFlags(AppBarLayout.LayoutParams.SCROLL_FLAG_NO_SCROLL);
+      bar.addView(toolbar, fixed);
     }
     toolbar.setNavigationOnClickListener(pressed -> goBack.run());
     showBack(hasBack, goBack);
@@ -145,7 +147,7 @@ final class ScreenElement extends Element {
         value.data, host.context().getResources().getDisplayMetrics());
   }
 
-  /** Give the bar the page's color, and let it scroll away only when the page can scroll. */
+  /** Give the bar the page's color, and let a large title shrink only when the page can scroll. */
   private void match() {
     bar.setLiftOnScroll(page.scrolls());
     bar.setBackgroundColor(page.background());
