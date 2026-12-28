@@ -1,5 +1,6 @@
 package dev.rustnative.phone;
 
+import android.content.Intent;
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;
 import androidx.appcompat.app.AppCompatActivity;
@@ -19,6 +20,23 @@ public final class PhoneActivity extends AppCompatActivity {
     super.onCreate(null);
     host = new Host(this);
     Native.start(host);
+    if (saved == null) {
+      openLink(getIntent());
+    }
+  }
+
+  @Override
+  protected void onNewIntent(Intent intent) {
+    super.onNewIntent(intent);
+    openLink(intent);
+  }
+
+  /** Android repeats the first intent when the app returns from the recents screen. */
+  private static void openLink(Intent intent) {
+    boolean repeated = (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
+    if (Intent.ACTION_VIEW.equals(intent.getAction()) && !repeated) {
+      Native.link(intent.getDataString());
+    }
   }
 
   @Override

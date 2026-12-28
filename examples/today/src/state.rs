@@ -1,7 +1,21 @@
-use rust_native_phone::{Commands, Confirm, Haptic, Role, android, storage};
+use rust_native_phone::{Commands, Confirm, Haptic, Role, Router, android, routes, storage};
 use serde::{Deserialize, Serialize};
 
 const STORAGE_KEY: &str = "state";
+/// The position of the tab with the tasks.
+const TASKS: usize = 0;
+
+routes! {
+    /// Screens in the tasks tab.
+    pub enum Route {
+        Tasks => "/",
+        Task { id: u64 } => "/tasks/{id}",
+    }
+}
+
+fn start() -> Router<Route> {
+    Router::new(Route::Tasks)
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Priority {
@@ -61,8 +75,8 @@ pub struct State {
     next_id: u64,
     #[serde(skip)]
     pub tab: usize,
-    #[serde(skip)]
-    pub open: Option<u64>,
+    #[serde(skip, default = "start")]
+    pub router: Router<Route>,
     #[serde(skip)]
     pub draft: Option<Draft>,
 }
@@ -86,7 +100,7 @@ impl Default for State {
             haptics: true,
             next_id: 4,
             tab: 0,
-            open: None,
+            router: start(),
             draft: None,
         }
     }
@@ -105,8 +119,8 @@ impl State {
         }
     }
 
-    pub fn opened(&self) -> Option<&Task> {
-        self.tasks.iter().find(|task| Some(task.id) == self.open)
+    pub fn find(&self, id: u64) -> Option<&Task> {
+        self.tasks.iter().find(|task| task.id == id)
     }
 
     pub fn with_status(&self, done: bool) -> impl Iterator<Item = &Task> {
@@ -117,8 +131,13 @@ impl State {
         self.tasks.iter_mut().find(|task| task.id == id)
     }
 
-    fn opened_mut(&mut self) -> Option<&mut Task> {
-        self.open.and_then(|id| self.task(id))
+    /// Close the screens of tasks that no longer exist.
+    fn close_missing(&mut self) {
+        let tasks = &self.tasks;
+        self.router.retain(|route| match route {
+            Route::Tasks => true,
+            Route::Task { id } => tasks.iter().any(|task| task.id == *id),
+        });
     }
 }
 
@@ -130,13 +149,14 @@ pub enum Msg {
     DraftPriority(usize),
     CancelDraft,
     SaveDraft,
+    Link(String),
     Open(u64),
-    Close,
+    Back,
     SetDone(u64, bool),
-    Rename(String),
-    Notes(String),
-    SetPriority(usize),
-    Share,
+    Rename(u64, String),
+    Notes(u64, String),
+    SetPriority(u64, usize),
+    Share(u64),
     Copy(u64),
     AskRemove(u64),
     Remove(u64),
@@ -180,8 +200,17 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
                 commands.haptic(Haptic::Success);
             }
         }
-        Msg::Open(id) => s.open = Some(id),
-        Msg::Close => s.open = None,
+        Msg::Link(link) => {
+            if s.router.open(&link) {
+                s.tab = TASKS;
+                s.draft = None;
+                s.close_missing();
+            }
+        }
+        Msg::Open(id) => s.router.push(Route::Task { id }),
+        Msg::Back => {
+            s.router.back();
+        }
         Msg::SetDone(id, done) => {
             if let Some(task) = s.task(id) {
                 task.done = done;
@@ -190,23 +219,23 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
                 commands.haptic(Haptic::Light);
             }
         }
-        Msg::Rename(title) => {
-            if let Some(task) = s.opened_mut() {
+        Msg::Rename(id, title) => {
+            if let Some(task) = s.task(id) {
                 task.title = title;
             }
         }
-        Msg::Notes(notes) => {
-            if let Some(task) = s.opened_mut() {
+        Msg::Notes(id, notes) => {
+            if let Some(task) = s.task(id) {
                 task.notes = notes;
             }
         }
-        Msg::SetPriority(position) => {
-            if let Some(task) = s.opened_mut() {
+        Msg::SetPriority(id, position) => {
+            if let Some(task) = s.task(id) {
                 task.priority = Priority::at(position);
             }
         }
-        Msg::Share => {
-            if let Some(task) = s.opened() {
+        Msg::Share(id) => {
+            if let Some(task) = s.find(id) {
                 commands.share(format!("{}\n{}", task.title, task.notes));
             }
         }
@@ -225,7 +254,7 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         ),
         Msg::Remove(id) => {
             s.tasks.retain(|task| task.id != id);
-            s.open = s.open.filter(|open| *open != id);
+            s.close_missing();
             android! {
                 commands.toast("Task deleted");
             }
@@ -237,7 +266,10 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
                 .message("You can't undo this.")
                 .choice("Delete", Role::Destructive, Msg::ClearDone),
         ),
-        Msg::ClearDone => s.tasks.retain(|task| !task.done),
+        Msg::ClearDone => {
+            s.tasks.retain(|task| !task.done);
+            s.close_missing();
+        }
     }
     s.save();
 }

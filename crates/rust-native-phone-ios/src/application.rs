@@ -11,11 +11,11 @@ use objc2::{
     rc::{Allocated, Retained},
     runtime::NSObjectProtocol,
 };
-use objc2_foundation::{NSDictionary, NSObject, NSString, ns_string};
+use objc2_foundation::{NSDictionary, NSObject, NSSet, NSString, ns_string};
 use objc2_ui_kit::{
-    UIApplication, UIApplicationDelegate, UIApplicationLaunchOptionsKey, UIResponder, UIScene,
-    UISceneConfiguration, UISceneConnectionOptions, UISceneDelegate, UISceneSession, UIWindow,
-    UIWindowScene, UIWindowSceneDelegate,
+    UIApplication, UIApplicationDelegate, UIApplicationLaunchOptionsKey, UIOpenURLContext,
+    UIResponder, UIScene, UISceneConfiguration, UISceneConnectionOptions, UISceneDelegate,
+    UISceneSession, UIWindow, UIWindowScene, UIWindowSceneDelegate,
 };
 use rust_native_phone_core::{App, Event, Lifecycle, NodeId, Runtime, Slot, Value};
 
@@ -107,6 +107,14 @@ define_class!(
     }
 );
 
+fn open_links(links: &NSSet<UIOpenURLContext>) {
+    for link in links {
+        if let Some(link) = link.URL().absoluteString() {
+            runtime().send(Event::Link(link.to_string()));
+        }
+    }
+}
+
 #[derive(Default)]
 struct SceneState {
     window: OnceCell<Retained<UIWindow>>,
@@ -140,7 +148,7 @@ define_class!(
             &self,
             scene: &UIScene,
             _session: &UISceneSession,
-            _options: &UISceneConnectionOptions,
+            options: &UISceneConnectionOptions,
         ) {
             let Some(scene) = scene.downcast_ref::<UIWindowScene>() else {
                 return;
@@ -157,6 +165,18 @@ define_class!(
                 runtime.start();
             }
             self.ivars().window.get_or_init(|| window);
+            // SAFETY: The method takes nothing. UIKit returns null when no link opened the app,
+            // although its header promises a set.
+            let links: Option<Retained<NSSet<UIOpenURLContext>>> =
+                unsafe { msg_send![options, URLContexts] };
+            if let Some(links) = links {
+                open_links(&links);
+            }
+        }
+
+        #[unsafe(method(scene:openURLContexts:))]
+        fn open_urls(&self, _scene: &UIScene, links: &NSSet<UIOpenURLContext>) {
+            open_links(links);
         }
 
         #[unsafe(method(sceneWillEnterForeground:))]

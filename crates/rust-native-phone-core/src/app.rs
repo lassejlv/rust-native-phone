@@ -25,6 +25,7 @@ pub struct Config {
 type ViewFn<S, M> = Box<dyn Fn(&S, &mut View<M>)>;
 type UpdateFn<S, M> = Box<dyn FnMut(&mut S, M, &mut Commands<M>)>;
 type LifecycleFn<M> = Box<dyn Fn(Lifecycle) -> M>;
+type LinkFn<M> = Box<dyn Fn(String) -> M>;
 type StartFn<M> = Box<dyn FnOnce(&mut Commands<M>)>;
 
 /// An app: its state, how to show it and how it changes.
@@ -34,6 +35,7 @@ pub struct App<S, M> {
     update: UpdateFn<S, M>,
     config: Config,
     lifecycle: Option<LifecycleFn<M>>,
+    link: Option<LinkFn<M>>,
     start: Option<StartFn<M>>,
 }
 
@@ -62,6 +64,7 @@ impl<S: 'static, M: 'static> App<S, M> {
             update: Box::new(update),
             config: Config::default(),
             lifecycle: None,
+            link: None,
             start: None,
         }
     }
@@ -70,6 +73,16 @@ impl<S: 'static, M: 'static> App<S, M> {
     #[must_use]
     pub fn on_lifecycle(mut self, message: impl Fn(Lifecycle) -> M + 'static) -> Self {
         self.lifecycle = Some(Box::new(message));
+        self
+    }
+
+    /// Send a message when a link opens the app, such as `notes://tasks/5`.
+    ///
+    /// Set the app's `scheme` under `[package.metadata.phone]` to receive links, and pass
+    /// them to [`Router::open`](crate::Router::open). Any app or website can send one.
+    #[must_use]
+    pub fn on_link(mut self, message: impl Fn(String) -> M + 'static) -> Self {
+        self.link = Some(Box::new(message));
         self
     }
 
@@ -171,6 +184,12 @@ impl<S: 'static, M: 'static> Running<S, M> {
                 .lifecycle
                 .iter()
                 .map(|message| message(change))
+                .collect(),
+            Event::Link(link) => self
+                .app
+                .link
+                .iter()
+                .map(|message| message(link.clone()))
                 .collect(),
             Event::Wake => self.inbox.try_iter().collect(),
         }

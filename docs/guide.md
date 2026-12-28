@@ -17,7 +17,7 @@
 | `v.date_picker("Due", s.due, Msg::Due)` | The platform's calendar |
 | `v.progress(0.4)`, `v.spinner()` | Progress |
 | `v.list(\|list\| …)` | Grouped rows with swipe actions and pull to refresh |
-| `v.navigation(Msg::Back, \|nav\| …)` | A stack of screens with a bar and a way back |
+| `v.router(&s.router, Msg::Back, \|route, nav\| …)` | A stack of screens with a bar and a way back |
 | `v.tabs(s.tab, Msg::Tab, \|tabs\| …)` | Pages with a tab bar |
 | `v.sheet(Msg::Close, \|v\| …)` | A page that slides over the app |
 | `v.native(view)` | A view you made with the platform's toolkit |
@@ -52,19 +52,57 @@ Give each row a key from the data, not its position, so it animates correctly. A
 
 ### Going between screens
 
-Describe a screen for as long as it should be open:
+List the places in your app and keep a `Router` in the state:
 
 ```rust,ignore
-v.navigation(Msg::Back, |nav| {
-    nav.screen("Tasks", |v| tasks(s, v)).large_title();
-    if let Some(task) = s.opened() {
-        nav.screen("Task", |v| details(task, v))
-            .action(Action::new("Share").icon(Icon::Share), Msg::Share);
+routes! {
+    enum Route {
+        Tasks => "/",
+        Task { id: u64 } => "/tasks/{id}",
+    }
+}
+
+struct State {
+    router: Router<Route>,      // Router::new(Route::Tasks)
+}
+```
+
+Show it with one screen for each route. A route without a screen is a compile error:
+
+```rust,ignore
+v.router(&s.router, Msg::Back, |route, nav| match route {
+    Route::Tasks => {
+        nav.screen("Tasks", |v| tasks(s, v)).large_title();
+    }
+    Route::Task { id } => {
+        nav.screen("Task", |v| details(s, *id, v))
+            .action(Action::new("Share").icon(Icon::Share), Msg::Share(*id));
     }
 });
 ```
 
-`Msg::Back` arrives after the back button or gesture. Remove the screen from the state there.
+Move around in `update`. `Msg::Back` arrives after the back button or gesture:
+
+```rust,ignore
+Msg::Open(id) => s.router.push(Route::Task { id }),
+Msg::Back => { s.router.back(); }
+```
+
+`replace` swaps the current place, `home` goes all the way back, and `retain` closes the places of something that was deleted. Give each tab that has screens of its own a router.
+
+`v.navigation(Msg::Back, |nav| …)` does the same without routes, for a couple of fixed screens.
+
+### Links
+
+Set `scheme = "notes"` under `[package.metadata.phone]`, and links such as `notes://tasks/5` open the app:
+
+```rust,ignore
+App::new(state, view, update).on_link(Msg::Link)
+
+Msg::Link(link) => { s.router.open(&link); }
+```
+
+`open` puts home behind the new place, and returns `false` for links that don't match a route. Any app or website can send a link, so only open screens from one. Don't delete, send or buy anything until the user confirms. Web links that start with `https://` aren't supported yet.
 
 ## Commands
 
@@ -96,6 +134,7 @@ v.navigation(Msg::Back, |nav| {
 [package.metadata.phone]
 id = "com.example.notes"          # required
 name = "Notes"
+scheme = "notes"                  # links such as notes://tasks/5
 build = 1                         # raise it for every store upload
 accent = { light = "#171717", dark = "#ededed" }   # or one color
 icon = "icon.png"                 # square, at least 1024 pixels

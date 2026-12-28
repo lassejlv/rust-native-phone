@@ -51,7 +51,7 @@ final class NavigationElement extends Element {
       return;
     }
     if (!screens.isEmpty() && frame.isLaidOut()) {
-      boolean forward = children.size() > screens.size();
+      boolean forward = children.size() >= screens.size();
       TransitionManager.beginDelayedTransition(
           frame, new MaterialSharedAxis(MaterialSharedAxis.X, forward));
     }

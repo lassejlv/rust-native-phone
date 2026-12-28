@@ -29,6 +29,8 @@ pub enum Event {
     },
     /// The app came to the front or left the screen.
     Lifecycle(Lifecycle),
+    /// A link opened the app.
+    Link(String),
     /// Another thread sent a message.
     Wake,
 }

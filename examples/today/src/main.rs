@@ -9,6 +9,8 @@ use rust_native_phone::{App, Weight};
 
 fn main() {
     rust_native_phone::run(
-        App::new(state::State::load(), view::app, state::update).title_weight(Weight::Medium),
+        App::new(state::State::load(), view::app, state::update)
+            .on_link(state::Msg::Link)
+            .title_weight(Weight::Medium),
     );
 }
