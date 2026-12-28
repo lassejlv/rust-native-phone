@@ -4,6 +4,7 @@ description = "Build and run Rust phone apps on iOS and Android without Xcode or
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 repository.workspace = true
 
 [dependencies]
