@@ -1,0 +1,266 @@
+use std::{
+    cell::OnceCell,
+    ffi::{c_char, c_int},
+    hint, ptr,
+    rc::Rc,
+    sync::Arc,
+};
+
+use jni::{
+    EnvUnowned,
+    errors::{Result, ThrowRuntimeExAndDefault},
+    jni_sig, jni_str,
+    objects::{JByteArray, JClass, JObject, JString},
+    sys::{jboolean, jdouble, jint},
+};
+use rust_native_phone_core::{
+    App, Date, Event, FetchError, Lifecycle, Reply, Response, Runtime, Slot, Value,
+};
+
+use crate::{
+    backend::Views,
+    host::{set_host, try_call},
+    output,
+};
+
+thread_local! {
+    static RUNTIME: OnceCell<Rc<Runtime<Views>>> = const { OnceCell::new() };
+}
+
+unsafe extern "C" {
+    /// The app's own entry point. The build tool links it into the same library.
+    fn main(argc: c_int, argv: *const *const c_char) -> c_int;
+}
+
+fn runtime() -> Option<Rc<Runtime<Views>>> {
+    RUNTIME.with(|cell| cell.get().cloned())
+}
+
+pub(crate) fn send(event: Event) {
+    if let Some(runtime) = runtime() {
+        runtime.send(event);
+    }
+}
+
+/// Launch the app. Call this from `main`. It returns once the app is ready to show.
+///
+/// # Panics
+///
+/// If called more than once.
+pub fn run<S: 'static, M: 'static>(app: App<S, M>) {
+    keep_exports();
+    let program = app.into_program(Arc::new(|| {
+        let posted = try_call(|env, host| {
+            env.call_method(host, jni_str!("wake"), jni_sig!("()V"), &[])?;
+            Ok(())
+        });
+        if let Err(error) = posted {
+            eprintln!("couldn't wake the app: {error:?}");
+        }
+    }));
+    let started = Rc::new(Runtime::new(Views::default(), program));
+    RUNTIME.with(|cell| {
+        assert!(cell.set(started).is_ok(), "the app is already running");
+    });
+}
+
+/// Refer to everything Java looks up by name, so the linker keeps it.
+fn keep_exports() {
+    hint::black_box([
+        Java_dev_rustnative_phone_Native_start as *const (),
+        Java_dev_rustnative_phone_Native_input as *const (),
+        Java_dev_rustnative_phone_Native_mount as *const (),
+        Java_dev_rustnative_phone_Native_reply as *const (),
+        Java_dev_rustnative_phone_Native_response as *const (),
+        Java_dev_rustnative_phone_Native_lifecycle as *const (),
+        Java_dev_rustnative_phone_Native_wake as *const (),
+    ]);
+}
+
+fn text(env: &jni::Env<'_>, value: &JString<'_>) -> Result<Option<String>> {
+    if value.is_null() {
+        return Ok(None);
+    }
+    value.try_to_string(env).map(Some)
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_rustnative_phone_Native_start<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    host: JObject<'local>,
+) {
+    env.with_env(|env| -> Result<()> {
+        set_host(env.new_global_ref(&host)?);
+        if let Some(runtime) = runtime() {
+            runtime.backend().reattach();
+            runtime.remount();
+            return Ok(());
+        }
+        output::redirect();
+        // SAFETY: Rust's entry point ignores its arguments on Android. This runs once,
+        // because the app is set from then on.
+        unsafe { main(0, ptr::null()) };
+        runtime()
+            .expect("the app's main function calls rust_native_phone::run")
+            .start();
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_rustnative_phone_Native_input<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    id: jint,
+    slot: jint,
+    kind: jint,
+    number: jdouble,
+    content: JString<'local>,
+) {
+    env.with_env(|env| -> Result<()> {
+        let Some(slot) = slot_from(slot) else {
+            return Ok(());
+        };
+        let value = match kind {
+            1 => Value::Text(text(env, &content)?.unwrap_or_default()),
+            2 => Value::Bool(number != 0.0),
+            3 => Value::Number(number),
+            4 => Value::Index(whole(number)),
+            5 => Value::Date(unpack_date(whole(number))),
+            _ => Value::None,
+        };
+        send(Event::input(id.cast_unsigned(), slot, value));
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "Java only sends small whole numbers here"
+)]
+fn whole(number: f64) -> usize {
+    number as usize
+}
+
+fn slot_from(code: jint) -> Option<Slot> {
+    /// Codes from here on are positions of swipe actions.
+    const SWIPE: jint = 16;
+    Some(match code {
+        0 => Slot::Press,
+        1 => Slot::Change,
+        2 => Slot::Submit,
+        3 => Slot::Dismiss,
+        4 => Slot::Back,
+        5 => Slot::Refresh,
+        _ => Slot::Swipe(u8::try_from(code.checked_sub(SWIPE)?).ok()?),
+    })
+}
+
+/// Java sends dates as `yyyymmdd`.
+fn unpack_date(packed: usize) -> Date {
+    Date {
+        year: i32::try_from(packed / 10_000).unwrap_or(1970),
+        month: u8::try_from(packed / 100 % 100).unwrap_or(1),
+        day: u8::try_from(packed % 100).unwrap_or(1),
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_rustnative_phone_Native_mount<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    id: jint,
+) {
+    env.with_env(|_| -> Result<()> {
+        if let Some(runtime) = runtime() {
+            runtime.mount(id.cast_unsigned());
+        }
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_rustnative_phone_Native_reply<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    token: jint,
+    kind: jint,
+    index: jint,
+    content: JString<'local>,
+) {
+    env.with_env(|env| -> Result<()> {
+        let reply = match kind {
+            1 => Reply::Cancelled,
+            2 => Reply::Index(usize::try_from(index).unwrap_or(0)),
+            3 => Reply::Text(text(env, &content)?),
+            4 => Reply::Flag(index != 0),
+            _ => Reply::Done,
+        };
+        send(Event::Reply {
+            token: token.cast_unsigned(),
+            reply,
+        });
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_rustnative_phone_Native_response<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    token: jint,
+    status: jint,
+    body: JByteArray<'local>,
+    error: JString<'local>,
+) {
+    env.with_env(|env| -> Result<()> {
+        let answer = match text(env, &error)? {
+            Some(message) => Err(FetchError::new(message)),
+            None => Ok(Response {
+                status: u16::try_from(status).unwrap_or(0),
+                body: env.convert_byte_array(&body)?,
+            }),
+        };
+        send(Event::Reply {
+            token: token.cast_unsigned(),
+            reply: Reply::Response(answer),
+        });
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_rustnative_phone_Native_lifecycle<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    foreground: jboolean,
+) {
+    env.with_env(|_| -> Result<()> {
+        send(Event::Lifecycle(if foreground {
+            Lifecycle::Foreground
+        } else {
+            Lifecycle::Background
+        }));
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_rustnative_phone_Native_wake<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+) {
+    env.with_env(|_| -> Result<()> {
+        send(Event::Wake);
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}

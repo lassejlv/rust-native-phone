@@ -1,0 +1,26 @@
+[package]
+name = "rust-native-phone"
+description = "Write iOS and Android apps once in Rust with the platforms' own controls"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["ios", "android", "mobile", "native", "ui"]
+categories = ["gui", "os::ios-apis"]
+
+[dependencies]
+rust-native-phone-core.workspace = true
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-ui-kit = "0.3"
+rust-native-phone-ios.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22"
+rust-native-phone-android.workspace = true
+
+[lints]
+workspace = true

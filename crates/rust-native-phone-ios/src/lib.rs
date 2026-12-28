@@ -1,0 +1,17 @@
+//! Draws `rust-native-phone` apps with UIKit.
+//!
+//! Apps use the `rust-native-phone` crate. Its `ios` module re-exports the parts of this
+//! crate that are useful in app code.
+#![cfg(target_os = "ios")]
+
+mod application;
+mod backend;
+mod controls;
+mod effects;
+mod list;
+mod page;
+mod style;
+
+pub use application::run;
+pub use controls::native_view;
+pub use effects::{device, storage_get, storage_remove, storage_set};

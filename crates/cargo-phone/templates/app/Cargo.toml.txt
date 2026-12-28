@@ -1,0 +1,16 @@
+[package]
+name = "{{name}}"
+version = "0.1.0"
+edition = "2024"
+
+[package.metadata.phone]
+id = "{{id}}"
+name = "{{title}}"
+
+[dependencies]
+rust-native-phone = { git = "{{repository}}" }
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = "symbols"

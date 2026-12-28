@@ -1,0 +1,260 @@
+use std::{collections::HashMap, fmt, mem, sync::mpsc};
+
+use crate::{
+    Commands, Effect, Event, NodeId, Sender, Slot, Token, Value, View, Waker, Weight,
+    commands::{Callback, Pending},
+    view::{Drafts, Handler, Handlers},
+};
+
+/// Whether the user is looking at the app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Lifecycle {
+    /// The app came to the front.
+    Foreground,
+    /// The app left the screen. Save anything that isn't saved yet.
+    Background,
+}
+
+/// Settings for the whole app.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Config {
+    /// Thickness of screen titles, or the platform's own when empty.
+    pub title_weight: Option<Weight>,
+}
+
+type ViewFn<S, M> = Box<dyn Fn(&S, &mut View<M>)>;
+type UpdateFn<S, M> = Box<dyn FnMut(&mut S, M, &mut Commands<M>)>;
+type LifecycleFn<M> = Box<dyn Fn(Lifecycle) -> M>;
+type StartFn<M> = Box<dyn FnOnce(&mut Commands<M>)>;
+
+/// An app: its state, how to show it and how it changes.
+pub struct App<S, M> {
+    pub(crate) state: S,
+    view: ViewFn<S, M>,
+    update: UpdateFn<S, M>,
+    config: Config,
+    lifecycle: Option<LifecycleFn<M>>,
+    start: Option<StartFn<M>>,
+}
+
+impl<S: fmt::Debug, M> fmt::Debug for App<S, M> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("App")
+            .field("state", &self.state)
+            .field("config", &self.config)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<S: 'static, M: 'static> App<S, M> {
+    /// Describe an app.
+    ///
+    /// `view` describes the screen for a state. `update` changes the state in response to one
+    /// message. Both run on the UI thread, so move slow work to [`Commands::run`].
+    pub fn new(
+        state: S,
+        view: impl Fn(&S, &mut View<M>) + 'static,
+        update: impl FnMut(&mut S, M, &mut Commands<M>) + 'static,
+    ) -> Self {
+        Self {
+            state,
+            view: Box::new(view),
+            update: Box::new(update),
+            config: Config::default(),
+            lifecycle: None,
+            start: None,
+        }
+    }
+
+    /// Send a message when the app comes to the front or leaves the screen.
+    #[must_use]
+    pub fn on_lifecycle(mut self, message: impl Fn(Lifecycle) -> M + 'static) -> Self {
+        self.lifecycle = Some(Box::new(message));
+        self
+    }
+
+    /// Request effects once at launch, such as loading data.
+    #[must_use]
+    pub fn on_start(mut self, start: impl FnOnce(&mut Commands<M>) + 'static) -> Self {
+        self.start = Some(Box::new(start));
+        self
+    }
+
+    /// Set the thickness of screen titles instead of using the platform's own.
+    #[must_use]
+    pub fn title_weight(mut self, weight: Weight) -> Self {
+        self.config.title_weight = Some(weight);
+        self
+    }
+
+    /// Erase the app's types so a platform can run it.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn into_program(self, wake: Waker) -> Box<dyn Program> {
+        Box::new(Running::new(self, wake))
+    }
+}
+
+/// An app with its types erased.
+#[doc(hidden)]
+pub trait Program {
+    /// Settings for the whole app.
+    fn config(&self) -> Config;
+    /// Run the launch hook.
+    fn start(&mut self) -> Outcome;
+    /// Describe the current screen.
+    fn view(&mut self) -> Drafts;
+    /// Connect the described elements' handlers to their ids.
+    fn bind(&mut self, ids: &[NodeId]);
+    /// Turn an event into state changes. Returns `None` if nothing listens for it.
+    fn handle(&mut self, event: Event) -> Option<Outcome>;
+}
+
+/// What an update asked for besides changing the state.
+#[doc(hidden)]
+#[derive(Debug, Default)]
+pub struct Outcome {
+    pub effects: Vec<Effect>,
+    pub focus: Option<String>,
+}
+
+pub(crate) struct Running<S, M> {
+    pub(crate) app: App<S, M>,
+    described: Handlers<M>,
+    handlers: HashMap<(NodeId, Slot), Handler<M>>,
+    replies: HashMap<Token, Callback<M>>,
+    last_token: Token,
+    inbox: mpsc::Receiver<M>,
+    sender: Sender<M>,
+}
+
+impl<S: 'static, M: 'static> Running<S, M> {
+    pub(crate) fn new(app: App<S, M>, wake: Waker) -> Self {
+        let (messages, inbox) = mpsc::channel();
+        Self {
+            app,
+            described: HashMap::new(),
+            handlers: HashMap::new(),
+            replies: HashMap::new(),
+            last_token: 0,
+            inbox,
+            sender: Sender::new(messages, wake),
+        }
+    }
+
+    fn messages(&mut self, event: Event) -> Vec<M> {
+        match event {
+            Event::Input { node, slot, value } => self
+                .handlers
+                .remove(&(node, slot))
+                .and_then(|handler| handler(value))
+                .into_iter()
+                .collect(),
+            Event::Reply { token, reply } => self
+                .replies
+                .remove(&token)
+                .and_then(|handler| handler(reply))
+                .into_iter()
+                .collect(),
+            Event::Lifecycle(change) => self
+                .app
+                .lifecycle
+                .iter()
+                .map(|message| message(change))
+                .collect(),
+            Event::Wake => self.inbox.try_iter().collect(),
+        }
+    }
+
+    fn collect(&mut self, commands: Commands<M>, outcome: &mut Outcome) {
+        if commands.focus.is_some() {
+            outcome.focus = commands.focus;
+        }
+        for Pending { kind, reply } in commands.pending {
+            self.last_token = self.last_token.wrapping_add(1);
+            if let Some(reply) = reply {
+                self.replies.insert(self.last_token, reply);
+            }
+            outcome.effects.push(Effect {
+                token: self.last_token,
+                kind,
+            });
+        }
+    }
+}
+
+impl<S: 'static, M: 'static> Program for Running<S, M> {
+    fn config(&self) -> Config {
+        self.app.config
+    }
+
+    fn start(&mut self) -> Outcome {
+        let mut outcome = Outcome::default();
+        if let Some(start) = self.app.start.take() {
+            let mut commands = Commands::new(self.sender.clone());
+            start(&mut commands);
+            self.collect(commands, &mut outcome);
+        }
+        outcome
+    }
+
+    fn view(&mut self) -> Drafts {
+        let mut view = View::new();
+        (self.app.view)(&self.app.state, &mut view);
+        let (drafts, handlers) = view.finish();
+        self.described = handlers;
+        drafts
+    }
+
+    fn bind(&mut self, ids: &[NodeId]) {
+        self.handlers = mem::take(&mut self.described)
+            .into_iter()
+            .map(|((index, slot), handler)| ((ids[index], slot), handler))
+            .collect();
+    }
+
+    fn handle(&mut self, event: Event) -> Option<Outcome> {
+        let messages = self.messages(event);
+        if messages.is_empty() {
+            return None;
+        }
+        let mut outcome = Outcome::default();
+        for message in messages {
+            let mut commands = Commands::new(self.sender.clone());
+            (self.app.update)(&mut self.app.state, message, &mut commands);
+            self.collect(commands, &mut outcome);
+        }
+        Some(outcome)
+    }
+}
+
+/// Lets a test keep looking at the state of a running app.
+impl<P: Program> Program for std::rc::Rc<std::cell::RefCell<P>> {
+    fn config(&self) -> Config {
+        self.borrow().config()
+    }
+
+    fn start(&mut self) -> Outcome {
+        self.borrow_mut().start()
+    }
+
+    fn view(&mut self) -> Drafts {
+        self.borrow_mut().view()
+    }
+
+    fn bind(&mut self, ids: &[NodeId]) {
+        self.borrow_mut().bind(ids);
+    }
+
+    fn handle(&mut self, event: Event) -> Option<Outcome> {
+        self.borrow_mut().handle(event)
+    }
+}
+
+impl Event {
+    /// Describe a user input.
+    #[must_use]
+    pub fn input(node: NodeId, slot: Slot, value: Value) -> Self {
+        Self::Input { node, slot, value }
+    }
+}

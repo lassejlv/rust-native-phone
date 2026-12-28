@@ -1,0 +1,16 @@
+[package]
+name = "rust-native-phone-core"
+description = "Platform-independent view tree, diffing and runtime behind rust-native-phone"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[features]
+serde = ["dep:serde"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"], optional = true }
+
+[lints]
+workspace = true

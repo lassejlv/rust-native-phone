@@ -1,0 +1,186 @@
+//! Builds and runs `rust-native-phone` apps.
+//!
+//! Compiles the app with Cargo, then wraps the result in an app bundle for iOS or an APK for
+//! Android. Everything it generates goes in `target/phone`, so apps stay plain Rust packages.
+
+mod android;
+mod config;
+mod create;
+mod doctor;
+mod icon;
+mod ios;
+mod project;
+mod shell;
+
+use std::{path::PathBuf, process::ExitCode};
+
+use anyhow::{Result, bail};
+use clap::{Args, Parser, Subcommand, ValueEnum};
+
+use crate::project::Project;
+
+#[derive(Debug, Parser)]
+#[command(name = "cargo", bin_name = "cargo")]
+enum Cargo {
+    /// Build and run Rust phone apps
+    #[command(version)]
+    Phone {
+        #[command(subcommand)]
+        command: Command,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Start a new app
+    New {
+        /// Folder to create
+        path: PathBuf,
+        /// Unique app id, such as com.example.notes
+        #[arg(long)]
+        id: Option<String>,
+    },
+    /// Build the app, open it on a phone and show what it prints
+    Run {
+        /// Defaults to the platform with a phone or simulator running
+        platform: Option<Platform>,
+        #[command(flatten)]
+        build: BuildArgs,
+        /// Name or id of the phone, simulator or emulator
+        #[arg(long)]
+        on: Option<String>,
+    },
+    /// Build the app for the platforms this computer can build for
+    Build {
+        /// Defaults to every platform this computer can build for
+        platform: Option<Platform>,
+        #[command(flatten)]
+        build: BuildArgs,
+        /// Make an Android App Bundle for Google Play instead of an APK
+        #[arg(long)]
+        bundle: bool,
+    },
+    /// Type-check the app for both platforms, which works on any computer
+    Check {
+        /// Defaults to both
+        platform: Option<Platform>,
+        /// Package to check
+        #[arg(short, long)]
+        package: Option<String>,
+    },
+    /// List phones, simulators and emulators
+    Devices,
+    /// Find out what is missing to build for each platform
+    Doctor,
+}
+
+#[derive(Debug, Clone, Args)]
+struct BuildArgs {
+    /// Build optimized code
+    #[arg(short, long)]
+    release: bool,
+    /// Build for a real iPhone instead of the simulator
+    #[arg(long)]
+    device: bool,
+    /// Package to build
+    #[arg(short, long)]
+    package: Option<String>,
+}
+
+impl BuildArgs {
+    fn profile(&self) -> &'static str {
+        if self.release { "release" } else { "debug" }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Platform {
+    Ios,
+    Android,
+}
+
+fn main() -> ExitCode {
+    let Cargo::Phone { command } = Cargo::parse();
+    match execute(command) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn execute(command: Command) -> Result<()> {
+    match command {
+        Command::New { path, id } => create::app(&path, id.as_deref()),
+        Command::Run {
+            platform,
+            build,
+            on,
+        } => {
+            let project = Project::load(build.package.as_deref())?;
+            match platform.map_or_else(running_platform, Ok)? {
+                Platform::Ios => ios::run(&project, &build, on.as_deref()),
+                Platform::Android => android::run(&project, &build, on.as_deref()),
+            }
+        }
+        Command::Build {
+            platform,
+            build,
+            bundle,
+        } => {
+            let project = Project::load(build.package.as_deref())?;
+            for platform in platform.map_or_else(buildable_platforms, |one| Ok(vec![one]))? {
+                let output = match platform {
+                    Platform::Ios => ios::build(&project, &build)?,
+                    Platform::Android => android::build(&project, &build, bundle)?,
+                };
+                println!("{}", output.display());
+            }
+            Ok(())
+        }
+        Command::Check { platform, package } => {
+            let project = Project::load(package.as_deref())?;
+            let platforms =
+                platform.map_or_else(|| vec![Platform::Ios, Platform::Android], |one| vec![one]);
+            for platform in platforms {
+                project.check(platform)?;
+            }
+            Ok(())
+        }
+        Command::Devices => {
+            doctor::print_devices();
+            Ok(())
+        }
+        Command::Doctor => {
+            doctor::report();
+            Ok(())
+        }
+    }
+}
+
+fn buildable_platforms() -> Result<Vec<Platform>> {
+    let mut platforms = Vec::new();
+    if ios::Xcode::find().is_ok() {
+        platforms.push(Platform::Ios);
+    }
+    if android::Toolchain::find().is_ok() {
+        platforms.push(Platform::Android);
+    }
+    if platforms.is_empty() {
+        bail!("this computer can't build for iOS or Android yet; run `cargo phone doctor`");
+    }
+    Ok(platforms)
+}
+
+fn running_platform() -> Result<Platform> {
+    let ios = ios::Xcode::find().is_ok_and(|xcode| xcode.has_running_simulator());
+    let android = android::Toolchain::find().is_ok_and(|tools| !tools.devices().is_empty());
+    match (ios, android) {
+        (true, false) => Ok(Platform::Ios),
+        (false, true) => Ok(Platform::Android),
+        (true, true) => bail!("both platforms have a phone running; say `ios` or `android`"),
+        (false, false) if ios::Xcode::find().is_ok() => Ok(Platform::Ios),
+        (false, false) => bail!("no phone is running; start one or say `ios` or `android`"),
+    }
+}

@@ -1,0 +1,399 @@
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeSet,
+    mem,
+};
+
+use jni::{
+    Env, JValue,
+    errors::Result,
+    jni_sig, jni_str,
+    objects::{JIntArray, JObject, JObjectArray, JString},
+};
+use rust_native_phone_core::{
+    Backend, Common, Config, Device, Effect, EffectKind, Element, Event, NativeView, Node, NodeId,
+    Reply, Request, Tree, Weight,
+};
+use serde::Serialize;
+
+use crate::host::{call, try_call};
+
+type NativeFactory =
+    Box<dyn for<'local> Fn(&mut Env<'local>, &JObject<'local>) -> Result<JObject<'local>>>;
+
+/// Show an Android view made through JNI in the app.
+///
+/// `make` gets the activity as its context and runs once each time the activity is made,
+/// which also happens when the user switches between light and dark mode.
+pub fn native_view(
+    make: impl for<'local> Fn(&mut Env<'local>, &JObject<'local>) -> Result<JObject<'local>> + 'static,
+) -> NativeView {
+    let factory: NativeFactory = Box::new(make);
+    NativeView::from_factory(factory)
+}
+
+/// Sends the view tree to the Java host as small JSON documents.
+#[derive(Debug, Default)]
+pub(crate) struct Views {
+    config: Cell<Config>,
+    changed_lists: RefCell<BTreeSet<NodeId>>,
+}
+
+#[derive(Serialize)]
+struct Props<'node> {
+    element: &'node Element,
+    common: &'node Common,
+}
+
+fn props(node: &Node) -> String {
+    json(&Props {
+        element: &node.element,
+        common: &node.common,
+    })
+}
+
+fn json(value: &impl Serialize) -> String {
+    serde_json::to_string(value).expect("elements only hold plain values")
+}
+
+fn java_id(id: NodeId) -> JValue<'static> {
+    JValue::Int(id.cast_signed())
+}
+
+impl Views {
+    /// Repeat the settings for a new activity.
+    pub(crate) fn reattach(&self) {
+        self.configure(self.config.get());
+    }
+}
+
+impl Backend for Views {
+    fn create(&self, id: NodeId, node: &Node, tree: &Tree) {
+        let props = props(node);
+        let in_row = tree.in_list_row(id);
+        call(|env, host| {
+            let props = env.new_string(&props)?;
+            env.call_method(
+                host,
+                jni_str!("create"),
+                jni_sig!("(ILjava/lang/String;Z)V"),
+                &[java_id(id), JValue::Object(&props), JValue::Bool(in_row)],
+            )?;
+            if let Element::Native(native) = &node.element
+                && let Some(make) = native.factory::<NativeFactory>()
+            {
+                let context = env
+                    .call_method(
+                        host,
+                        jni_str!("context"),
+                        jni_sig!("()Landroid/content/Context;"),
+                        &[],
+                    )?
+                    .l()?;
+                let view = make(env, &context)?;
+                env.call_method(
+                    host,
+                    jni_str!("attach"),
+                    jni_sig!("(ILandroid/view/View;)V"),
+                    &[java_id(id), JValue::Object(&view)],
+                )?;
+            }
+            Ok(())
+        });
+    }
+
+    fn update(&self, id: NodeId, node: &Node, _: &Tree) {
+        if matches!(node.element, Element::Section(_)) {
+            self.changed_lists.borrow_mut().insert(node.parent);
+        }
+        let props = props(node);
+        call(|env, host| {
+            let props = env.new_string(&props)?;
+            env.call_method(
+                host,
+                jni_str!("update"),
+                jni_sig!("(ILjava/lang/String;I)V"),
+                &[java_id(id), JValue::Object(&props), java_id(node.parent)],
+            )?;
+            Ok(())
+        });
+    }
+
+    fn set_children(&self, id: NodeId, node: &Node, _: &Tree) {
+        match node.element {
+            Element::List(_) => {
+                self.changed_lists.borrow_mut().insert(id);
+            }
+            Element::Section(_) => {
+                self.changed_lists.borrow_mut().insert(node.parent);
+            }
+            _ => {
+                let ids: Vec<i32> = node.children.iter().map(|id| id.cast_signed()).collect();
+                call(|env, host| send_ids(env, host, jni_str!("children"), id, &ids));
+            }
+        }
+    }
+
+    fn remove(&self, id: NodeId) {
+        call(|env, host| {
+            env.call_method(host, jni_str!("remove"), jni_sig!("(I)V"), &[java_id(id)])?;
+            Ok(())
+        });
+    }
+
+    fn commit(&self, tree: &Tree) {
+        for list in mem::take(&mut *self.changed_lists.borrow_mut()) {
+            let mut flat = Vec::new();
+            for section in tree.sections(list) {
+                flat.push(section.id.cast_signed());
+                flat.push(i32::try_from(section.rows.len()).unwrap_or(i32::MAX));
+                flat.extend(section.rows.iter().map(|id| id.cast_signed()));
+            }
+            call(|env, host| send_ids(env, host, jni_str!("sections"), list, &flat));
+        }
+        call(|env, host| {
+            env.call_method(host, jni_str!("commit"), jni_sig!("()V"), &[])?;
+            Ok(())
+        });
+    }
+
+    fn focus(&self, id: NodeId) {
+        call(|env, host| {
+            env.call_method(host, jni_str!("focus"), jni_sig!("(I)V"), &[java_id(id)])?;
+            Ok(())
+        });
+    }
+
+    fn perform(&self, effect: Effect) {
+        call(|env, host| perform(env, host, &effect));
+    }
+
+    fn configure(&self, config: Config) {
+        self.config.set(config);
+        let weight = config.title_weight.map(|weight| match weight {
+            Weight::Regular => "regular",
+            Weight::Medium => "medium",
+            Weight::Semibold => "semibold",
+            Weight::Bold => "bold",
+        });
+        if let Some(weight) = weight {
+            call(|env, host| send_text(env, host, jni_str!("configure"), weight));
+        }
+    }
+}
+
+fn send_ids(
+    env: &mut Env<'_>,
+    host: &JObject<'_>,
+    method: &jni::strings::JNIStr,
+    id: NodeId,
+    ids: &[i32],
+) -> Result<()> {
+    let array = JIntArray::new(env, ids.len())?;
+    array.set_region(env, 0, ids)?;
+    env.call_method(
+        host,
+        method,
+        jni_sig!("(I[I)V"),
+        &[java_id(id), JValue::Object(&array)],
+    )?;
+    Ok(())
+}
+
+fn send_text(
+    env: &mut Env<'_>,
+    host: &JObject<'_>,
+    method: &jni::strings::JNIStr,
+    text: &str,
+) -> Result<()> {
+    let text = env.new_string(text)?;
+    env.call_method(
+        host,
+        method,
+        jni_sig!("(Ljava/lang/String;)V"),
+        &[JValue::Object(&text)],
+    )?;
+    Ok(())
+}
+
+fn perform(env: &mut Env<'_>, host: &JObject<'_>, effect: &Effect) -> Result<()> {
+    let token = effect.token.cast_signed();
+    match &effect.kind {
+        EffectKind::Dialog(dialog) => {
+            let props = env.new_string(json(dialog))?;
+            env.call_method(
+                host,
+                jni_str!("dialog"),
+                jni_sig!("(ILjava/lang/String;)V"),
+                &[JValue::Int(token), JValue::Object(&props)],
+            )?;
+        }
+        EffectKind::Haptic(haptic) => {
+            let name = json(haptic);
+            send_text(env, host, jni_str!("haptic"), name.trim_matches('"'))?;
+        }
+        EffectKind::Copy(text) => send_text(env, host, jni_str!("copy"), text)?,
+        EffectKind::Share(text) => send_text(env, host, jni_str!("share"), text)?,
+        EffectKind::Toast(text) => send_text(env, host, jni_str!("toast"), text)?,
+        EffectKind::Paste => {
+            let text = read_text(
+                env,
+                host,
+                jni_str!("paste"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?;
+            reply(effect, Reply::Text(text));
+        }
+        EffectKind::OpenUrl(url) => {
+            let url = env.new_string(url)?;
+            let opened = env
+                .call_method(
+                    host,
+                    jni_str!("openUrl"),
+                    jni_sig!("(Ljava/lang/String;)Z"),
+                    &[JValue::Object(&url)],
+                )?
+                .z()?;
+            reply(effect, Reply::Flag(opened));
+        }
+        EffectKind::Fetch(request) => fetch(env, host, token, request)?,
+        EffectKind::After(delay) => {
+            let delay = i64::try_from(delay.as_millis()).unwrap_or(i64::MAX);
+            env.call_method(
+                host,
+                jni_str!("after"),
+                jni_sig!("(IJ)V"),
+                &[JValue::Int(token), JValue::Long(delay)],
+            )?;
+        }
+        EffectKind::HideKeyboard => {
+            env.call_method(host, jni_str!("hideKeyboard"), jni_sig!("()V"), &[])?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn reply(effect: &Effect, reply: Reply) {
+    crate::exports::send(Event::Reply {
+        token: effect.token,
+        reply,
+    });
+}
+
+fn fetch(env: &mut Env<'_>, host: &JObject<'_>, token: i32, request: &Request) -> Result<()> {
+    let method = env.new_string(request.method.to_string())?;
+    let url = env.new_string(&request.url)?;
+    let empty = env.new_string("")?;
+    let headers = JObjectArray::<JString>::new(env, request.headers.len() * 2, &empty)?;
+    let parts = request
+        .headers
+        .iter()
+        .flat_map(|(name, value)| [name, value]);
+    for (index, part) in parts.enumerate() {
+        let part = env.new_string(part)?;
+        headers.set_element(env, index, &part)?;
+    }
+    let body = env.byte_array_from_slice(&request.body)?;
+    env.call_method(
+        host,
+        jni_str!("fetch"),
+        jni_sig!("(ILjava/lang/String;Ljava/lang/String;[Ljava/lang/String;[B)V"),
+        &[
+            JValue::Int(token),
+            JValue::Object(&method),
+            JValue::Object(&url),
+            JValue::Object(&headers),
+            JValue::Object(&body),
+        ],
+    )?;
+    Ok(())
+}
+
+fn read_text(
+    env: &mut Env<'_>,
+    host: &JObject<'_>,
+    method: &jni::strings::JNIStr,
+    signature: jni::signature::MethodSignature<'_, '_>,
+    arguments: &[JValue<'_>],
+) -> Result<Option<String>> {
+    let value = env.call_method(host, method, signature, arguments)?.l()?;
+    if value.is_null() {
+        return Ok(None);
+    }
+    let text = env.cast_local::<JString>(value)?;
+    text.try_to_string(env).map(Some)
+}
+
+/// Read a value saved with [`storage_set`].
+///
+/// # Panics
+///
+/// If called before the app has launched.
+#[must_use]
+pub fn storage_get(key: &str) -> Option<String> {
+    call(|env, host| {
+        let key = env.new_string(key)?;
+        read_text(
+            env,
+            host,
+            jni_str!("load"),
+            jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"),
+            &[JValue::Object(&key)],
+        )
+    })
+}
+
+/// Save a value in the app's shared preferences.
+///
+/// # Panics
+///
+/// If called before the app has launched.
+pub fn storage_set(key: &str, value: &str) {
+    call(|env, host| {
+        let key = env.new_string(key)?;
+        let value = env.new_string(value)?;
+        env.call_method(
+            host,
+            jni_str!("save"),
+            jni_sig!("(Ljava/lang/String;Ljava/lang/String;)V"),
+            &[JValue::Object(&key), JValue::Object(&value)],
+        )?;
+        Ok(())
+    });
+}
+
+/// Remove a saved value.
+///
+/// # Panics
+///
+/// If called before the app has launched.
+pub fn storage_remove(key: &str) {
+    call(|env, host| send_text(env, host, jni_str!("forget"), key));
+}
+
+/// Describe the phone.
+#[must_use]
+pub fn device() -> Device {
+    let part = |index| {
+        try_call(|env, host| {
+            read_text(
+                env,
+                host,
+                jni_str!("device"),
+                jni_sig!("(I)Ljava/lang/String;"),
+                &[JValue::Int(index)],
+            )
+        })
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+    };
+    Device {
+        system: "Android".to_owned(),
+        version: part(0),
+        model: part(1),
+        language: part(2),
+    }
+}

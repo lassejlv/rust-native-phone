@@ -1,0 +1,253 @@
+use std::{thread, time::Duration};
+
+use rust_native_phone::{
+    Commands, Confirm, Date, FetchError, Haptic, Lifecycle, Request, Response, Role,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    Text,
+    Buttons,
+    Inputs,
+    Choices,
+    Progress,
+    LongList,
+    Dialogs,
+    Phone,
+    Network,
+    Native,
+}
+
+impl Page {
+    pub const ALL: [Self; 10] = [
+        Self::Text,
+        Self::Buttons,
+        Self::Inputs,
+        Self::Choices,
+        Self::Progress,
+        Self::LongList,
+        Self::Dialogs,
+        Self::Phone,
+        Self::Network,
+        Self::Native,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Text => "Text and images",
+            Self::Buttons => "Buttons",
+            Self::Inputs => "Text fields",
+            Self::Choices => "Switches and pickers",
+            Self::Progress => "Progress and timers",
+            Self::LongList => "Long list",
+            Self::Dialogs => "Dialogs and sheets",
+            Self::Phone => "Phone features",
+            Self::Network => "Network and threads",
+            Self::Native => "Your own native views",
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct State {
+    pub open: Option<Page>,
+    pub log: String,
+    pub presses: u32,
+    pub name: String,
+    pub email: String,
+    pub password: String,
+    pub amount: String,
+    pub notes: String,
+    pub airplane: bool,
+    pub volume: f64,
+    pub rating: f64,
+    pub size: usize,
+    pub theme: usize,
+    pub date: Date,
+    pub progress: f32,
+    pub rows: u32,
+    pub refreshing: bool,
+    pub sheet: bool,
+    pub second_sheet: bool,
+    pub times_opened: u32,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            open: None,
+            log: "Nothing yet".into(),
+            presses: 0,
+            name: String::new(),
+            email: String::new(),
+            password: String::new(),
+            amount: String::new(),
+            notes: String::new(),
+            airplane: false,
+            volume: 40.0,
+            rating: 3.0,
+            size: 1,
+            theme: 0,
+            date: Date {
+                year: 2026,
+                month: 12,
+                day: 24,
+            },
+            progress: 0.3,
+            rows: 5000,
+            refreshing: false,
+            sheet: false,
+            second_sheet: false,
+            times_opened: 1,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum Msg {
+    Open(Page),
+    Back,
+    Press,
+    Name(String),
+    Email(String),
+    Password(String),
+    Amount(String),
+    Notes(String),
+    Airplane(bool),
+    Volume(f64),
+    Rating(f64),
+    Size(usize),
+    Theme(usize),
+    Date(Date),
+    StartProgress,
+    Tick,
+    Refresh,
+    Refreshed,
+    AddRow,
+    Alert,
+    Ask,
+    AskMany,
+    Answer(&'static str),
+    Sheet(bool),
+    SecondSheet(bool),
+    Haptic(Haptic),
+    Copy,
+    Paste,
+    Pasted(Option<String>),
+    Share,
+    OpenUrl(&'static str),
+    Opened(bool),
+    Fetch(&'static str),
+    Fetched(Result<Response, FetchError>),
+    Compute,
+    Computed(u64),
+    Lifecycle(Lifecycle),
+}
+
+pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
+    match msg {
+        Msg::Open(page) => {
+            s.open = Some(page);
+            s.log = "Nothing yet".into();
+        }
+        Msg::Back => s.open = None,
+        Msg::Press => s.presses += 1,
+        Msg::Name(text) => s.name = text,
+        Msg::Email(text) => s.email = text,
+        Msg::Password(text) => s.password = text,
+        Msg::Amount(text) => {
+            if text.chars().all(|c| c.is_ascii_digit()) && text.len() <= 5 {
+                s.amount = text;
+            }
+        }
+        Msg::Notes(text) => s.notes = text,
+        Msg::Airplane(on) => s.airplane = on,
+        Msg::Volume(value) => s.volume = value,
+        Msg::Rating(value) => s.rating = value,
+        Msg::Size(index) => s.size = index,
+        Msg::Theme(index) => s.theme = index,
+        Msg::Date(date) => s.date = date,
+        Msg::StartProgress => {
+            s.progress = 0.0;
+            commands.after(Duration::from_millis(100), Msg::Tick);
+        }
+        Msg::Tick => {
+            s.progress = (s.progress + 0.05).min(1.0);
+            if s.progress < 1.0 {
+                commands.after(Duration::from_millis(100), Msg::Tick);
+            }
+        }
+        Msg::Refresh => {
+            s.refreshing = true;
+            commands.after(Duration::from_millis(1200), Msg::Refreshed);
+        }
+        Msg::Refreshed => {
+            s.refreshing = false;
+            s.rows += 1;
+        }
+        Msg::AddRow => s.rows += 1,
+        Msg::Alert => commands.alert("Saved", "Your changes are on this phone."),
+        Msg::Ask => commands.confirm(
+            Confirm::new("Delete the draft?")
+                .message("You can't undo this.")
+                .choice("Delete", Role::Destructive, Msg::Answer("Deleted"))
+                .on_cancel(Msg::Answer("Kept")),
+        ),
+        Msg::AskMany => commands.confirm(
+            Confirm::new("Move to")
+                .choice("Inbox", Role::Normal, Msg::Answer("Inbox"))
+                .choice("Archive", Role::Normal, Msg::Answer("Archive"))
+                .choice("Trash", Role::Destructive, Msg::Answer("Trash"))
+                .on_cancel(Msg::Answer("Stayed")),
+        ),
+        Msg::Answer(answer) => s.log = answer.into(),
+        Msg::Sheet(open) => {
+            s.sheet = open;
+            s.second_sheet &= open;
+        }
+        Msg::SecondSheet(open) => s.second_sheet = open,
+        Msg::Haptic(haptic) => {
+            commands.haptic(haptic);
+            s.log = format!("Played {haptic:?}");
+        }
+        Msg::Copy => {
+            commands.copy("Copied from Rust");
+            s.log = "Copied".into();
+        }
+        Msg::Paste => commands.paste(Msg::Pasted),
+        Msg::Pasted(text) => s.log = text.unwrap_or_else(|| "The clipboard is empty".into()),
+        Msg::Share => commands.share("Sent from a Rust app"),
+        Msg::OpenUrl(url) => commands.open_url(url, Msg::Opened),
+        Msg::Opened(opened) => {
+            s.log = if opened {
+                "Opened"
+            } else {
+                "Nothing can open that"
+            }
+            .into();
+        }
+        Msg::Fetch(url) => {
+            s.log = "Loading…".into();
+            commands.fetch(
+                Request::get(url).header("Accept", "application/json"),
+                Msg::Fetched,
+            );
+        }
+        Msg::Fetched(Ok(response)) => {
+            let text = response.text();
+            let start: String = text.chars().take(120).collect();
+            s.log = format!("{} · {start}", response.status);
+        }
+        Msg::Fetched(Err(error)) => s.log = format!("Failed: {error}"),
+        Msg::Compute => {
+            s.log = "Counting…".into();
+            commands.run(|| {
+                thread::sleep(Duration::from_millis(600));
+                Msg::Computed((1..=1_000_000_u64).sum())
+            });
+        }
+        Msg::Computed(sum) => s.log = format!("The sum is {sum}"),
+        Msg::Lifecycle(Lifecycle::Foreground) => s.times_opened += 1,
+        Msg::Lifecycle(Lifecycle::Background) => {}
+    }
+}

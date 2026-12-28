@@ -1,0 +1,29 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "examples/*"]
+default-members = ["crates/rust-native-phone", "crates/rust-native-phone-core", "crates/cargo-phone", "examples/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+repository = "https://github.com/lassejlv/rust-native-phone"
+
+[workspace.dependencies]
+rust-native-phone = { path = "crates/rust-native-phone", version = "0.1.0" }
+rust-native-phone-android = { path = "crates/rust-native-phone-android", version = "0.1.0" }
+rust-native-phone-core = { path = "crates/rust-native-phone-core", version = "0.1.0" }
+rust-native-phone-ios = { path = "crates/rust-native-phone-ios", version = "0.1.0" }
+
+[workspace.lints.rust]
+missing_debug_implementations = "warn"
+missing_docs = "warn"
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "warn"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = "symbols"

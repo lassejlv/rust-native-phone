@@ -1,0 +1,4 @@
+<resources>
+    <style name="Theme.RustNativePhone" parent="Theme.Material3Expressive.DayNight.NoActionBar">
+{{colors}}    </style>
+</resources>

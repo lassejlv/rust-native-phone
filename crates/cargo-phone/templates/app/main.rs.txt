@@ -1,0 +1,56 @@
+use rust_native_phone::{
+    App, ButtonStyle, Commands, Haptic, TextAlign, TextStyle, View, platform,
+};
+
+enum Msg {
+    Add,
+    Reset,
+}
+
+fn view(count: &u32, v: &mut View<Msg>) {
+    v.spacer();
+    v.label(count.to_string())
+        .style(TextStyle::Display)
+        .align(TextAlign::Center);
+    v.label(platform! {
+        ios => "Drawn by UIKit",
+        android => "Drawn by Material",
+    })
+    .align(TextAlign::Center);
+    v.spacer();
+    v.button("Add", Msg::Add);
+    v.button("Reset", Msg::Reset)
+        .style(ButtonStyle::Plain)
+        .enabled(*count > 0);
+}
+
+fn update(count: &mut u32, msg: Msg, commands: &mut Commands<Msg>) {
+    match msg {
+        Msg::Add => {
+            *count += 1;
+            commands.haptic(Haptic::Light);
+        }
+        Msg::Reset => *count = 0,
+    }
+}
+
+fn main() {
+    rust_native_phone::run(App::new(0, view, update));
+}
+
+#[cfg(test)]
+mod tests {
+    use rust_native_phone::Tester;
+
+    use super::*;
+
+    #[test]
+    fn counts_and_resets() {
+        let mut app = Tester::new(App::new(0, view, update));
+        app.tap("Add");
+        app.tap("Add");
+        assert!(app.shows("2"));
+        app.tap("Reset");
+        assert!(app.shows("0"));
+    }
+}

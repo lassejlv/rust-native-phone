@@ -1,0 +1,177 @@
+use std::{
+    cell::{Cell, OnceCell},
+    panic,
+    rc::Rc,
+    sync::Arc,
+};
+
+use dispatch2::DispatchQueue;
+use objc2::{
+    ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
+    rc::{Allocated, Retained},
+    runtime::NSObjectProtocol,
+};
+use objc2_foundation::{NSDictionary, NSObject, NSString, ns_string};
+use objc2_ui_kit::{
+    UIApplication, UIApplicationDelegate, UIApplicationLaunchOptionsKey, UIResponder, UIScene,
+    UISceneConfiguration, UISceneConnectionOptions, UISceneDelegate, UISceneSession, UIWindow,
+    UIWindowScene, UIWindowSceneDelegate,
+};
+use rust_native_phone_core::{App, Event, Lifecycle, NodeId, Runtime, Slot, Value};
+
+use crate::{backend::Uikit, style};
+
+thread_local! {
+    static RUNTIME: OnceCell<Rc<Runtime<Uikit>>> = const { OnceCell::new() };
+}
+
+/// The running app. UIKit only calls back after [`run`] has set it.
+pub(crate) fn runtime() -> Rc<Runtime<Uikit>> {
+    RUNTIME.with(|cell| Rc::clone(cell.get().expect("the app is running on this thread")))
+}
+
+pub(crate) fn send(node: NodeId, slot: Slot, value: Value) {
+    runtime().send(Event::input(node, slot, value));
+}
+
+unsafe extern "C" {
+    fn NSLog(format: &NSString, ...);
+}
+
+/// Write to the system log, which is visible even when nothing is attached to the app.
+fn log(message: &str) {
+    let message = NSString::from_str(message);
+    // SAFETY: The format takes exactly one object, and `message` is one.
+    unsafe { NSLog(ns_string!("%@"), &*message) };
+}
+
+/// Launch the app. Call this from `main`; it never returns.
+///
+/// # Panics
+///
+/// If called away from the main thread or more than once.
+pub fn run<S: 'static, M: 'static>(app: App<S, M>) -> ! {
+    let mtm = MainThreadMarker::new().expect("the app must launch on the main thread");
+    let print_panic = panic::take_hook();
+    panic::set_hook(Box::new(move |info| {
+        log(&info.to_string().replace('\n', " "));
+        print_panic(info);
+    }));
+    let program = app.into_program(Arc::new(|| {
+        DispatchQueue::main().exec_async(|| runtime().send(Event::Wake));
+    }));
+    let started = Rc::new(Runtime::new(Uikit::new(mtm), program));
+    RUNTIME.with(|cell| {
+        assert!(cell.set(started).is_ok(), "the app is already running");
+    });
+    UIApplication::main(None, Some(&NSString::from_class(AppDelegate::class())), mtm)
+}
+
+define_class!(
+    // SAFETY: `UIResponder` may be subclassed and `AppDelegate` doesn't implement `Drop`.
+    #[unsafe(super(UIResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "RNPAppDelegate"]
+    struct AppDelegate;
+
+    // SAFETY: `NSObjectProtocol` has no safety requirements.
+    unsafe impl NSObjectProtocol for AppDelegate {}
+
+    // SAFETY: The signatures match UIKit's.
+    unsafe impl UIApplicationDelegate for AppDelegate {
+        #[unsafe(method(application:didFinishLaunchingWithOptions:))]
+        fn did_finish_launching(
+            &self,
+            _application: &UIApplication,
+            _options: Option<&NSDictionary<UIApplicationLaunchOptionsKey>>,
+        ) -> bool {
+            true
+        }
+
+        #[unsafe(method_id(application:configurationForConnectingSceneSession:options:))]
+        fn scene_configuration(
+            &self,
+            _application: &UIApplication,
+            session: &UISceneSession,
+            _options: &UISceneConnectionOptions,
+        ) -> Retained<UISceneConfiguration> {
+            let configuration = UISceneConfiguration::configurationWithName_sessionRole(
+                None,
+                &session.role(),
+                self.mtm(),
+            );
+            // SAFETY: `SceneDelegate` implements `UIWindowSceneDelegate`.
+            unsafe { configuration.setDelegateClass(Some(SceneDelegate::class())) };
+            configuration
+        }
+    }
+);
+
+#[derive(Default)]
+struct SceneState {
+    window: OnceCell<Retained<UIWindow>>,
+    shown: Cell<bool>,
+}
+
+define_class!(
+    // SAFETY: `UIResponder` may be subclassed and `SceneDelegate` doesn't implement `Drop`.
+    #[unsafe(super(UIResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "RNPSceneDelegate"]
+    #[ivars = SceneState]
+    struct SceneDelegate;
+
+    impl SceneDelegate {
+        #[unsafe(method_id(init))]
+        fn init(this: Allocated<Self>) -> Retained<Self> {
+            let this = this.set_ivars(SceneState::default());
+            // SAFETY: `init` is the designated initializer of `UIResponder`.
+            unsafe { msg_send![super(this), init] }
+        }
+    }
+
+    // SAFETY: `NSObjectProtocol` has no safety requirements.
+    unsafe impl NSObjectProtocol for SceneDelegate {}
+
+    // SAFETY: The signatures match UIKit's.
+    unsafe impl UISceneDelegate for SceneDelegate {
+        #[unsafe(method(scene:willConnectToSession:options:))]
+        fn will_connect(
+            &self,
+            scene: &UIScene,
+            _session: &UISceneSession,
+            _options: &UISceneConnectionOptions,
+        ) {
+            let Some(scene) = scene.downcast_ref::<UIWindowScene>() else {
+                return;
+            };
+            let window = UIWindow::initWithWindowScene(UIWindow::alloc(self.mtm()), scene);
+            if let Some(accent) = style::custom_accent() {
+                // SAFETY: The color is a valid `UIColor`.
+                unsafe { window.setTintColor(Some(&accent)) };
+            }
+            let runtime = runtime();
+            window.setRootViewController(Some(runtime.backend().root()));
+            window.makeKeyAndVisible();
+            if runtime.backend().begin() {
+                runtime.start();
+            }
+            self.ivars().window.get_or_init(|| window);
+        }
+
+        #[unsafe(method(sceneWillEnterForeground:))]
+        fn will_enter_foreground(&self, _scene: &UIScene) {
+            if self.ivars().shown.replace(true) {
+                runtime().send(Event::Lifecycle(Lifecycle::Foreground));
+            }
+        }
+
+        #[unsafe(method(sceneDidEnterBackground:))]
+        fn did_enter_background(&self, _scene: &UIScene) {
+            runtime().send(Event::Lifecycle(Lifecycle::Background));
+        }
+    }
+
+    // SAFETY: The protocol's only required methods are inherited.
+    unsafe impl UIWindowSceneDelegate for SceneDelegate {}
+);

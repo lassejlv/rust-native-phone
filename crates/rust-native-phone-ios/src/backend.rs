@@ -1,0 +1,855 @@
+use std::{
+    cell::{Cell, RefCell},
+    collections::{BTreeSet, HashMap},
+    mem,
+    rc::Rc,
+};
+
+use block2::RcBlock;
+use objc2::{
+    DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
+    rc::Retained,
+    runtime::{NSObjectProtocol, ProtocolObject},
+};
+use objc2_foundation::{NSArray, NSObject, NSString};
+use objc2_ui_kit::{
+    NSDirectionalEdgeInsets, NSLayoutConstraint, NSObjectUIAccessibility,
+    UIAccessibilityTraitButton, UIBarButtonItem, UIFontTextStyleHeadline,
+    UIFontTextStyleLargeTitle, UILayoutConstraintAxis, UINavigationController,
+    UINavigationControllerDelegate, UINavigationItemLargeTitleDisplayMode, UIScrollView,
+    UIScrollViewKeyboardDismissMode, UISheetPresentationControllerDetent, UIStackView,
+    UIStackViewAlignment, UITabBarController, UITabBarControllerDelegate, UITabBarItem,
+    UITapGestureRecognizer, UIView, UIViewController,
+};
+use rust_native_phone_core::{
+    Action, ActionSide, Align, Backend, Common, Config, Detent, Effect, EffectKind, Element, Node,
+    NodeId, Slot, Stack, Tree, Value,
+};
+
+use crate::{
+    application::{runtime, send},
+    controls::{Control, Target, new_spacer, share_space},
+    effects,
+    list::{ListHost, RowHost},
+    page::{Edge, Page},
+    style,
+};
+
+/// Stretches a page's content to the bottom, but only if something in it can grow.
+pub(crate) const FILL_PRIORITY: f32 = 200.0;
+/// Keeps rows as low as their content. Stronger than filling the page.
+const ROW_PRIORITY: f32 = 240.0;
+
+/// The native side of one element.
+pub(crate) enum Mounted {
+    Page(Retained<Page>),
+    Navigation {
+        controller: Retained<UINavigationController>,
+        delegate: Retained<Watcher>,
+    },
+    Tabs {
+        controller: Retained<UITabBarController>,
+        _delegate: Retained<Watcher>,
+    },
+    Action {
+        item: Retained<UIBarButtonItem>,
+        _target: Retained<Target>,
+    },
+    Stack {
+        stack: Retained<UIStackView>,
+        tap: Tap,
+    },
+    Scroll {
+        scroll: Retained<UIScrollView>,
+        stack: Retained<UIStackView>,
+        tap: Tap,
+    },
+    List(ListHost),
+    Section,
+    Row(RowHost),
+    Control(Control),
+}
+
+impl Mounted {
+    pub(crate) fn controller(&self) -> Option<&UIViewController> {
+        match self {
+            Self::Page(page) => Some(page),
+            Self::Navigation { controller, .. } => Some(controller),
+            Self::Tabs { controller, .. } => Some(controller),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn view(&self) -> Option<Retained<UIView>> {
+        match self {
+            Self::Page(_) | Self::Navigation { .. } | Self::Tabs { .. } => {
+                self.controller().and_then(UIViewController::view)
+            }
+            Self::Stack { stack, .. } => Some(Retained::into_super(stack.clone())),
+            Self::Scroll { scroll, .. } => Some(Retained::into_super(scroll.clone())),
+            Self::List(list) => Some(list.view()),
+            Self::Control(control) => Some(control.view()),
+            Self::Action { .. } | Self::Section | Self::Row(_) => None,
+        }
+    }
+}
+
+/// Makes a stack tappable the first time it needs to be.
+#[derive(Default)]
+pub(crate) struct Tap(RefCell<Option<(Retained<UITapGestureRecognizer>, Retained<Target>)>>);
+
+impl Tap {
+    fn set(&self, id: NodeId, view: &UIView, enabled: bool, mtm: MainThreadMarker) {
+        let mut tap = self.0.borrow_mut();
+        if tap.is_none() && enabled {
+            let target = Target::new(id, mtm);
+            let recognizer = target.tap_recognizer();
+            view.addGestureRecognizer(&recognizer);
+            *tap = Some((recognizer, target));
+        }
+        if let Some((recognizer, _)) = tap.as_ref() {
+            recognizer.setEnabled(enabled);
+        }
+    }
+}
+
+/// Sheets and dialogs, which UIKit can only change one at a time.
+#[derive(Default)]
+struct Overlays {
+    open: Vec<NodeId>,
+    wanted: Vec<NodeId>,
+    waiting: Vec<Effect>,
+    moving: bool,
+}
+
+/// Draws the app with UIKit.
+pub(crate) struct Uikit {
+    mtm: MainThreadMarker,
+    root: Retained<Page>,
+    begun: Cell<bool>,
+    config: Cell<Config>,
+    mounted: RefCell<HashMap<NodeId, Rc<Mounted>>>,
+    frames: RefCell<HashMap<NodeId, Vec<Retained<NSLayoutConstraint>>>>,
+    fillers: RefCell<HashMap<NodeId, Retained<UIView>>>,
+    changed_lists: RefCell<BTreeSet<NodeId>>,
+    overlays: RefCell<Overlays>,
+    focus: Cell<Option<NodeId>>,
+}
+
+impl Uikit {
+    pub(crate) fn new(mtm: MainThreadMarker) -> Self {
+        Self {
+            mtm,
+            root: Page::new(Tree::ROOT, mtm),
+            begun: Cell::new(false),
+            config: Cell::default(),
+            mounted: RefCell::default(),
+            frames: RefCell::default(),
+            fillers: RefCell::default(),
+            changed_lists: RefCell::default(),
+            overlays: RefCell::default(),
+            focus: Cell::new(None),
+        }
+    }
+
+    pub(crate) fn root(&self) -> &UIViewController {
+        &self.root
+    }
+
+    /// Whether this is the first window, so the app still has to start.
+    pub(crate) fn begin(&self) -> bool {
+        !self.begun.replace(true)
+    }
+
+    pub(crate) fn get(&self, id: NodeId) -> Option<Rc<Mounted>> {
+        self.mounted.borrow().get(&id).cloned()
+    }
+
+    pub(crate) fn mark_list(&self, id: NodeId) {
+        self.changed_lists.borrow_mut().insert(id);
+    }
+
+    /// The controller in front of everything else, which is the only one that can present.
+    pub(crate) fn front(&self) -> Retained<UIViewController> {
+        let mut front: Retained<UIViewController> = Retained::into_super(self.root.clone());
+        while let Some(next) = front.presentedViewController() {
+            if next.isBeingDismissed() {
+                break;
+            }
+            front = next;
+        }
+        front
+    }
+
+    /// Put the keyboard on the field the app asked for, once its page is on screen.
+    pub(crate) fn flush_focus(&self) {
+        let Some(id) = self.focus.get() else { return };
+        let Some(mounted) = self.get(id) else { return };
+        let Mounted::Control(control) = &*mounted else {
+            return;
+        };
+        if control.view().window().is_some() {
+            self.focus.set(None);
+            control.focus();
+        }
+    }
+
+    pub(crate) fn sheet_dismissed(&self, id: NodeId) {
+        self.overlays.borrow_mut().open.retain(|open| *open != id);
+    }
+
+    /// Take one step towards showing the wanted sheets, then continue when it has finished.
+    fn move_overlays(&self) {
+        let mut overlays = self.overlays.borrow_mut();
+        if overlays.moving {
+            return;
+        }
+        let shared = overlays
+            .open
+            .iter()
+            .zip(&overlays.wanted)
+            .take_while(|(open, wanted)| open == wanted)
+            .count();
+        let done = RcBlock::new(|| {
+            let runtime = runtime();
+            let backend = runtime.backend();
+            backend.overlays.borrow_mut().moving = false;
+            backend.move_overlays();
+        });
+
+        if overlays.open.len() > shared {
+            let below = shared.checked_sub(1).map(|index| overlays.open[index]);
+            overlays.open.truncate(shared);
+            overlays.moving = true;
+            drop(overlays);
+            let presenter = below
+                .and_then(|id| self.get(id))
+                .and_then(|sheet| sheet.controller().map(Message::retain))
+                .unwrap_or_else(|| Retained::into_super(self.root.clone()));
+            presenter.dismissViewControllerAnimated_completion(true, Some(&done));
+            return;
+        }
+
+        if let Some(&next) = overlays.wanted.get(shared) {
+            let Some(sheet) = self.get(next) else { return };
+            let Some(controller) = sheet.controller() else {
+                return;
+            };
+            overlays.open.push(next);
+            overlays.moving = true;
+            drop(overlays);
+            self.front()
+                .presentViewController_animated_completion(controller, true, Some(&done));
+            return;
+        }
+
+        let waiting = mem::take(&mut overlays.waiting);
+        drop(overlays);
+        for effect in waiting {
+            effects::perform(self, effect, self.mtm);
+        }
+    }
+
+    fn child_views(&self, node: &Node, tree: &Tree) -> Vec<(Edge, Retained<UIView>)> {
+        let visible = |id: &NodeId| {
+            let element = &tree.get(*id)?.element;
+            if matches!(element, Element::Sheet(_) | Element::Action(_)) {
+                return None;
+            }
+            Some((Edge::of(element), self.get(*id)?.view()?))
+        };
+        node.children.iter().filter_map(visible).collect()
+    }
+
+    fn stacked_views(&self, node: &Node, tree: &Tree) -> Vec<Retained<UIView>> {
+        self.child_views(node, tree)
+            .into_iter()
+            .map(|(_, view)| view)
+            .collect()
+    }
+
+    /// Empty space at the end of a row, so its buttons and icons keep their natural width.
+    fn filler(&self, row: NodeId) -> Retained<UIView> {
+        self.fillers
+            .borrow_mut()
+            .entry(row)
+            .or_insert_with(|| new_spacer(self.mtm))
+            .clone()
+    }
+
+    /// Tell UIKit which page owns the controllers inside `node`.
+    fn adopt_controllers(&self, id: NodeId, node: &Node, tree: &Tree) {
+        let owner = std::iter::once(id)
+            .chain(tree.ancestors(id).map(|(ancestor, _)| ancestor))
+            .find_map(|id| match self.get(id).as_deref() {
+                Some(Mounted::Page(page)) => Some(page.clone()),
+                _ => None,
+            });
+        let Some(owner) = owner else { return };
+        for child in &node.children {
+            let is_sheet = matches!(
+                tree.get(*child).map(|node| &node.element),
+                Some(Element::Sheet(_))
+            );
+            let mounted = self.get(*child);
+            let Some(controller) = mounted.as_deref().and_then(Mounted::controller) else {
+                continue;
+            };
+            if !is_sheet && controller.parentViewController().is_none() {
+                owner.addChildViewController(controller);
+                controller.didMoveToParentViewController(Some(&owner));
+            }
+        }
+    }
+
+    fn show_page(&self, page: &Page, id: NodeId, node: &Node, tree: &Tree) {
+        let children = self.child_views(node, tree);
+        self.adopt_controllers(id, node, tree);
+        let views: Vec<_> = children.iter().map(|(_, view)| view.clone()).collect();
+        arrange(page.stack(), &views);
+        page.lay_out(&children);
+        if matches!(node.element, Element::Screen(_)) {
+            self.show_actions(page, node, tree);
+        }
+    }
+
+    fn show_actions(&self, page: &Page, node: &Node, tree: &Tree) {
+        let side = |wanted: ActionSide| -> Vec<Retained<UIBarButtonItem>> {
+            node.children
+                .iter()
+                .filter(|id| {
+                    matches!(
+                        tree.get(**id).map(|node| &node.element),
+                        Some(Element::Action(action)) if action.side == wanted
+                    )
+                })
+                .filter_map(|id| match self.get(*id).as_deref() {
+                    Some(Mounted::Action { item, .. }) => Some(item.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        let item = page.navigationItem();
+        let leading = side(ActionSide::Start);
+        item.setLeftItemsSupplementBackButton(true);
+        item.setLeftBarButtonItems(Some(&NSArray::from_retained_slice(&leading)));
+        let mut trailing = side(ActionSide::End);
+        trailing.reverse();
+        item.setRightBarButtonItems(Some(&NSArray::from_retained_slice(&trailing)));
+    }
+
+    fn apply_page(&self, page: &Page, node: &Node) {
+        match &node.element {
+            Element::Screen(screen) => {
+                let item = page.navigationItem();
+                item.setTitle(Some(&NSString::from_str(&screen.title)));
+                item.setLargeTitleDisplayMode(if screen.large_title {
+                    UINavigationItemLargeTitleDisplayMode::Always
+                } else {
+                    UINavigationItemLargeTitleDisplayMode::Never
+                });
+            }
+            Element::Tab(tab) => {
+                let item = page
+                    .tabBarItem()
+                    .unwrap_or_else(|| UITabBarItem::new(self.mtm));
+                item.setImage(style::symbol(tab.icon).as_deref());
+                item.setAccessibilityLabel(Some(&NSString::from_str(&tab.title)), self.mtm);
+                let badge = (!tab.badge.is_empty()).then(|| NSString::from_str(&tab.badge));
+                item.setBadgeValue(badge.as_deref());
+                // SAFETY: `item` is a valid tab bar item.
+                unsafe { page.setTabBarItem(Some(&item)) };
+            }
+            Element::Sheet(sheet) => {
+                if let Some(presentation) = page.sheetPresentationController() {
+                    let large = UISheetPresentationControllerDetent::largeDetent(self.mtm);
+                    let medium = UISheetPresentationControllerDetent::mediumDetent(self.mtm);
+                    let detents = match sheet.detent {
+                        Detent::Medium => NSArray::from_retained_slice(&[medium, large]),
+                        Detent::Large => NSArray::from_retained_slice(&[large]),
+                    };
+                    presentation.setDetents(&detents);
+                    presentation.setPrefersGrabberVisible(sheet.detent == Detent::Medium);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn create_navigation(&self, id: NodeId) -> Mounted {
+        let controller = UINavigationController::new(self.mtm);
+        let delegate = Watcher::new(id, self.mtm);
+        // SAFETY: The delegate is kept alive next to the controller.
+        unsafe { controller.setDelegate(Some(ProtocolObject::from_ref(&*delegate))) };
+        let bar = controller.navigationBar();
+        bar.setPrefersLargeTitles(true);
+        if let Some(weight) = self.config.get().title_weight {
+            // SAFETY: The text styles are constants that UIKit sets before the app launches.
+            let (large, small) = unsafe {
+                (
+                    style::weighted_font(UIFontTextStyleLargeTitle, weight),
+                    style::weighted_font(UIFontTextStyleHeadline, weight),
+                )
+            };
+            let attributes = |font| crate::controls::font_attributes(font);
+            // SAFETY: The dictionaries map the font attribute to a font.
+            unsafe {
+                bar.setLargeTitleTextAttributes(Some(&attributes(&large)));
+                bar.setTitleTextAttributes(Some(&attributes(&small)));
+            }
+        }
+        Mounted::Navigation {
+            controller,
+            delegate,
+        }
+    }
+
+    fn create_tabs(&self, id: NodeId) -> Mounted {
+        let controller = UITabBarController::new(self.mtm);
+        let delegate = Watcher::new(id, self.mtm);
+        controller.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        Mounted::Tabs {
+            controller,
+            _delegate: delegate,
+        }
+    }
+
+    fn controllers(&self, node: &Node, tree: &Tree) -> Vec<Retained<UIViewController>> {
+        node.children
+            .iter()
+            .filter(|id| {
+                !matches!(
+                    tree.get(**id).map(|node| &node.element),
+                    Some(Element::Sheet(_))
+                )
+            })
+            .filter_map(|id| self.get(*id)?.controller().map(Message::retain))
+            .collect()
+    }
+
+    fn apply_frame(&self, id: NodeId, view: &UIView, common: &Common) {
+        let mut constraints = Vec::new();
+        if let Some(width) = common.width {
+            constraints.push(view.widthAnchor().constraintEqualToConstant(width.into()));
+        }
+        if let Some(height) = common.height {
+            constraints.push(view.heightAnchor().constraintEqualToConstant(height.into()));
+        }
+        let mut frames = self.frames.borrow_mut();
+        if let Some(old) = frames.remove(&id) {
+            NSLayoutConstraint::deactivateConstraints(
+                &NSArray::from_retained_slice(&old),
+                self.mtm,
+            );
+        }
+        if !constraints.is_empty() {
+            NSLayoutConstraint::activateConstraints(
+                &NSArray::from_retained_slice(&constraints),
+                self.mtm,
+            );
+            frames.insert(id, constraints);
+        }
+    }
+}
+
+impl Backend for Uikit {
+    fn create(&self, id: NodeId, node: &Node, tree: &Tree) {
+        let mtm = self.mtm;
+        let mounted = match &node.element {
+            Element::Root(_) => Mounted::Page(self.root.clone()),
+            Element::Screen(_) | Element::Tab(_) => Mounted::Page(Page::new(id, mtm)),
+            Element::Sheet(_) => {
+                let page = Page::new(id, mtm);
+                if let Some(presentation) = page.presentationController() {
+                    // SAFETY: The page outlives its own presentation.
+                    unsafe { presentation.setDelegate(Some(ProtocolObject::from_ref(&*page))) };
+                }
+                Mounted::Page(page)
+            }
+            Element::Navigation(_) => self.create_navigation(id),
+            Element::Tabs(_) => self.create_tabs(id),
+            Element::Action(_) => {
+                let target = Target::new(id, mtm);
+                Mounted::Action {
+                    item: target.bar_item(),
+                    _target: target,
+                }
+            }
+            Element::Column(_) | Element::Row(_) => Mounted::Stack {
+                stack: new_stack(&node.element, mtm),
+                tap: Tap::default(),
+            },
+            Element::Scroll(_) => new_scroll(mtm),
+            Element::List(_) => Mounted::List(ListHost::new(mtm)),
+            Element::Section(_) => Mounted::Section,
+            Element::ListRow(_) => Mounted::Row(RowHost::new(mtm)),
+            _ => Mounted::Control(Control::new(id, node, tree, mtm)),
+        };
+        self.mounted.borrow_mut().insert(id, Rc::new(mounted));
+        self.update(id, node, tree);
+    }
+
+    fn update(&self, id: NodeId, node: &Node, tree: &Tree) {
+        let Some(mounted) = self.get(id) else { return };
+        match (&*mounted, &node.element) {
+            (Mounted::Page(page), _) => self.apply_page(page, node),
+            (Mounted::Tabs { controller, .. }, Element::Tabs(tabs)) => {
+                let count = controller.viewControllers().map_or(0, |all| all.count());
+                if tabs.selected < count && controller.selectedIndex() != tabs.selected {
+                    controller.setSelectedIndex(tabs.selected);
+                }
+            }
+            (Mounted::Action { item, .. }, Element::Action(action)) => apply_action(item, action),
+            (Mounted::Stack { stack, tap }, Element::Column(props) | Element::Row(props)) => {
+                apply_stack(stack, props, matches!(node.element, Element::Row(_)));
+                apply_surface(stack, props);
+                tap.set(id, stack, props.tappable, self.mtm);
+            }
+            (Mounted::Scroll { scroll, stack, tap }, Element::Scroll(props)) => {
+                apply_stack(stack, props, false);
+                apply_surface(scroll, props);
+                tap.set(id, scroll, props.tappable, self.mtm);
+            }
+            (Mounted::List(list), Element::List(props)) => list.apply(id, props, self.mtm),
+            (Mounted::Section, _) => self.mark_list(node.parent),
+            (Mounted::Row(row), Element::ListRow(props)) => row.apply(props),
+            (Mounted::Control(control), element) => control.apply(element),
+            _ => {}
+        }
+        if let Some(view) = mounted.view().filter(|_| mounted.controller().is_none()) {
+            self.apply_frame(id, &view, &node.common);
+            if let Some(text) = &node.common.accessibility {
+                view.setAccessibilityLabel(Some(&NSString::from_str(text)), self.mtm);
+                if is_tappable(&node.element) {
+                    view.setIsAccessibilityElement(true, self.mtm);
+                    // SAFETY: The trait is a constant that UIKit sets before the app launches.
+                    view.setAccessibilityTraits(unsafe { UIAccessibilityTraitButton }, self.mtm);
+                }
+            }
+        }
+        if let (Mounted::Row(row), Some(text)) = (&*mounted, &node.common.accessibility) {
+            row.cell()
+                .setAccessibilityLabel(Some(&NSString::from_str(text)), self.mtm);
+        }
+        let _ = tree;
+    }
+
+    fn set_children(&self, id: NodeId, node: &Node, tree: &Tree) {
+        let Some(mounted) = self.get(id) else { return };
+        match &*mounted {
+            Mounted::Page(page) => self.show_page(page, id, node, tree),
+            Mounted::Navigation {
+                controller,
+                delegate,
+            } => {
+                let screens = self.controllers(node, tree);
+                delegate.ivars().screens.set(screens.len());
+                let screens = NSArray::from_retained_slice(&screens);
+                if !controller.viewControllers().isEqualToArray(&screens) {
+                    let animated = controller.viewControllers().count() > 0
+                        && controller
+                            .view()
+                            .is_some_and(|view| view.window().is_some());
+                    controller.setViewControllers_animated(&screens, animated);
+                }
+            }
+            Mounted::Tabs { controller, .. } => {
+                let pages = NSArray::from_retained_slice(&self.controllers(node, tree));
+                let same = controller
+                    .viewControllers()
+                    .is_some_and(|current| current.isEqualToArray(&pages));
+                if !same {
+                    controller.setViewControllers(Some(&pages));
+                }
+                self.update(id, node, tree);
+            }
+            Mounted::Stack { stack, .. } | Mounted::Scroll { stack, .. } => {
+                self.adopt_controllers(id, node, tree);
+                let mut views = self.stacked_views(node, tree);
+                let hugged = matches!(
+                    tree.get(node.parent).map(|parent| &parent.element),
+                    Some(Element::Row(_) | Element::ListRow(_))
+                );
+                if matches!(node.element, Element::Row(_)) && !hugged && !has_stretch(node, tree) {
+                    views.push(self.filler(id));
+                }
+                arrange(stack, &views);
+            }
+            Mounted::Row(row) => {
+                self.adopt_controllers(id, node, tree);
+                let mut views = self.stacked_views(node, tree);
+                if !has_stretch(node, tree) {
+                    views.push(self.filler(id));
+                }
+                arrange(row.stack(), &views);
+            }
+            Mounted::List(_) => self.mark_list(id),
+            Mounted::Section => self.mark_list(node.parent),
+            Mounted::Action { .. } | Mounted::Control(_) => {}
+        }
+    }
+
+    fn remove(&self, id: NodeId) {
+        let removed = self.mounted.borrow_mut().remove(&id);
+        self.frames.borrow_mut().remove(&id);
+        self.fillers.borrow_mut().remove(&id);
+        self.changed_lists.borrow_mut().remove(&id);
+        if self.focus.get() == Some(id) {
+            self.focus.set(None);
+        }
+        let Some(controller) = removed.as_deref().and_then(Mounted::controller) else {
+            return;
+        };
+        let parent = controller.parentViewController();
+        if parent.is_some_and(|parent| parent.downcast_ref::<Page>().is_some()) {
+            controller.willMoveToParentViewController(None);
+            if let Some(view) = controller.view() {
+                view.removeFromSuperview();
+            }
+            controller.removeFromParentViewController();
+        }
+    }
+
+    fn commit(&self, tree: &Tree) {
+        for id in mem::take(&mut *self.changed_lists.borrow_mut()) {
+            if let Some(Mounted::List(list)) = self.get(id).as_deref() {
+                list.show(id, tree);
+            }
+        }
+        self.overlays.borrow_mut().wanted = sheets(tree);
+        self.move_overlays();
+    }
+
+    fn focus(&self, id: NodeId) {
+        self.focus.set(Some(id));
+        self.flush_focus();
+    }
+
+    fn perform(&self, effect: Effect) {
+        let presents = matches!(effect.kind, EffectKind::Dialog(_) | EffectKind::Share(_));
+        if presents {
+            self.overlays.borrow_mut().waiting.push(effect);
+            self.move_overlays();
+        } else {
+            effects::perform(self, effect, self.mtm);
+        }
+    }
+
+    fn configure(&self, config: Config) {
+        self.config.set(config);
+    }
+}
+
+/// Whether something in a row can take up the width that is left.
+fn has_stretch(row: &Node, tree: &Tree) -> bool {
+    row.children
+        .iter()
+        .filter_map(|id| tree.get(*id))
+        .filter(|child| child.common.width.is_none())
+        .any(|child| match &child.element {
+            Element::Button(_) | Element::Icon(_) | Element::Image(_) | Element::Divider(_) => {
+                false
+            }
+            Element::Toggle(toggle) => !toggle.title.is_empty(),
+            Element::Progress(progress) => progress.value.is_some(),
+            Element::Row(_) => has_stretch(child, tree),
+            _ => true,
+        })
+}
+
+/// Every described sheet, from the lowest to the topmost.
+fn sheets(tree: &Tree) -> Vec<NodeId> {
+    fn visit(id: NodeId, tree: &Tree, found: &mut Vec<NodeId>) {
+        let Some(node) = tree.get(id) else { return };
+        if matches!(node.element, Element::Sheet(_)) {
+            found.push(id);
+        }
+        if !matches!(node.element, Element::List(_)) {
+            for child in &node.children {
+                visit(*child, tree, found);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    visit(Tree::ROOT, tree, &mut found);
+    found
+}
+
+fn is_tappable(element: &Element) -> bool {
+    matches!(
+        element,
+        Element::Column(stack) | Element::Row(stack) | Element::Scroll(stack) if stack.tappable
+    )
+}
+
+fn apply_action(item: &UIBarButtonItem, action: &Action) {
+    let image = action.icon.and_then(style::symbol);
+    let title = NSString::from_str(&action.title);
+    item.setTitle(image.is_none().then_some(&*title));
+    item.setImage(image.as_deref());
+    item.setEnabled(action.enabled);
+    item.setAccessibilityLabel(Some(&title), item.mtm());
+}
+
+fn new_stack(element: &Element, mtm: MainThreadMarker) -> Retained<UIStackView> {
+    let stack = UIStackView::new(mtm);
+    stack.setTranslatesAutoresizingMaskIntoConstraints(false);
+    stack.setLayoutMarginsRelativeArrangement(true);
+    stack.setInsetsLayoutMarginsFromSafeArea(false);
+    if matches!(element, Element::Row(_)) {
+        stack.setAxis(UILayoutConstraintAxis::Horizontal);
+        let low = stack.heightAnchor().constraintEqualToConstant(0.0);
+        low.setPriority(ROW_PRIORITY);
+        low.setActive(true);
+    } else {
+        stack.setAxis(UILayoutConstraintAxis::Vertical);
+    }
+    stack
+}
+
+fn new_scroll(mtm: MainThreadMarker) -> Mounted {
+    let scroll = UIScrollView::new(mtm);
+    scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
+    scroll.setAlwaysBounceVertical(true);
+    scroll.setKeyboardDismissMode(UIScrollViewKeyboardDismissMode::Interactive);
+    let stack = new_stack(&Element::Column(plain_stack()), mtm);
+    scroll.addSubview(&stack);
+    let content = scroll.contentLayoutGuide();
+    let frame = scroll.frameLayoutGuide();
+    let constraints = [
+        stack
+            .topAnchor()
+            .constraintEqualToAnchor(&content.topAnchor()),
+        stack
+            .bottomAnchor()
+            .constraintEqualToAnchor(&content.bottomAnchor()),
+        stack
+            .leadingAnchor()
+            .constraintEqualToAnchor(&content.leadingAnchor()),
+        stack
+            .trailingAnchor()
+            .constraintEqualToAnchor(&content.trailingAnchor()),
+        stack
+            .widthAnchor()
+            .constraintEqualToAnchor(&frame.widthAnchor()),
+    ];
+    NSLayoutConstraint::activateConstraints(&NSArray::from_retained_slice(&constraints), mtm);
+    Mounted::Scroll {
+        scroll,
+        stack,
+        tap: Tap::default(),
+    }
+}
+
+fn plain_stack() -> Stack {
+    Stack {
+        spacing: 0.0,
+        padding: rust_native_phone_core::Insets::default(),
+        align: Align::Fill,
+        background: None,
+        radius: 0.0,
+        tappable: false,
+    }
+}
+
+fn apply_stack(stack: &UIStackView, props: &Stack, horizontal: bool) {
+    stack.setSpacing(props.spacing.into());
+    stack.setAlignment(match props.align {
+        Align::Fill => UIStackViewAlignment::Fill,
+        Align::Start if horizontal => UIStackViewAlignment::Top,
+        Align::Start => UIStackViewAlignment::Leading,
+        Align::Center => UIStackViewAlignment::Center,
+        Align::End if horizontal => UIStackViewAlignment::Bottom,
+        Align::End => UIStackViewAlignment::Trailing,
+    });
+    stack.setDirectionalLayoutMargins(NSDirectionalEdgeInsets {
+        top: props.padding.top.into(),
+        leading: props.padding.start.into(),
+        bottom: props.padding.bottom.into(),
+        trailing: props.padding.end.into(),
+    });
+}
+
+fn apply_surface(view: &UIView, props: &Stack) {
+    let background = props.background.map(style::color);
+    view.setBackgroundColor(background.as_deref());
+    crate::controls::round(view, props.radius.into());
+}
+
+/// Show exactly `views` in order, touching only what differs.
+fn arrange(stack: &UIStackView, views: &[Retained<UIView>]) {
+    for old in stack.arrangedSubviews() {
+        if !views.contains(&old) {
+            stack.removeArrangedSubview(&old);
+            old.removeFromSuperview();
+        }
+    }
+    for (index, view) in views.iter().enumerate() {
+        let current = stack.arrangedSubviews();
+        let in_place = index < current.count() && current.objectAtIndex(index) == *view;
+        if !in_place {
+            stack.insertArrangedSubview_atIndex(view, index);
+        }
+    }
+    share_space(stack);
+}
+
+pub(crate) struct WatcherState {
+    id: NodeId,
+    screens: Cell<usize>,
+}
+
+define_class!(
+    // SAFETY: `NSObject` may be subclassed and `Watcher` doesn't implement `Drop`.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "RNPWatcher"]
+    #[ivars = WatcherState]
+    pub(crate) struct Watcher;
+
+    // SAFETY: `NSObjectProtocol` has no safety requirements.
+    unsafe impl NSObjectProtocol for Watcher {}
+
+    // SAFETY: The signature matches UIKit's.
+    unsafe impl UINavigationControllerDelegate for Watcher {
+        #[unsafe(method(navigationController:didShowViewController:animated:))]
+        fn did_show(
+            &self,
+            controller: &UINavigationController,
+            _shown: &UIViewController,
+            _animated: bool,
+        ) {
+            let state = self.ivars();
+            loop {
+                let described = state.screens.get();
+                if controller.viewControllers().count() >= described {
+                    break;
+                }
+                send(state.id, Slot::Back, Value::None);
+                if state.screens.get() >= described {
+                    break;
+                }
+            }
+        }
+    }
+
+    // SAFETY: The signature matches UIKit's.
+    unsafe impl UITabBarControllerDelegate for Watcher {
+        #[unsafe(method(tabBarController:didSelectViewController:))]
+        fn did_select(&self, controller: &UITabBarController, _shown: &UIViewController) {
+            let index = controller.selectedIndex();
+            send(self.ivars().id, Slot::Change, Value::Index(index));
+        }
+    }
+);
+
+impl Watcher {
+    fn new(id: NodeId, mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(WatcherState {
+            id,
+            screens: Cell::new(0),
+        });
+        // SAFETY: `init` is the designated initializer of `NSObject`.
+        unsafe { msg_send![super(this), init] }
+    }
+}

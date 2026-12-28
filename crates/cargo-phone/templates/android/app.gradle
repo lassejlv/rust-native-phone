@@ -1,0 +1,42 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'dev.rustnative.phone'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId {{id}}
+        minSdk {{min_sdk}}
+        targetSdk {{target_sdk}}
+        versionCode {{build}}
+        versionName {{version}}
+    }
+{{signing}}
+    buildTypes {
+        release {
+            signingConfig signingConfigs.{{release_signing}}
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs = [{{java}}]
+            res.srcDirs = [{{resources}}]
+            assets.srcDirs = [{{assets}}]
+        }
+    }
+}
+
+dependencies {
+    implementation 'com.google.android.material:material:1.14.0'
+    implementation 'androidx.activity:activity:1.13.1'
+    implementation 'androidx.recyclerview:recyclerview:1.4.0'
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.2.0'
+{{dependencies}}}

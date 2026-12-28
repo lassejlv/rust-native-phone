@@ -1,0 +1,20 @@
+[package]
+name = "today"
+description = "A tasks app that runs on iOS and Android"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+
+[package.metadata.phone]
+id = "dev.rustnative.today"
+name = "Today"
+accent = { light = "#171717", dark = "#ededed" }
+icon = "icon.png"
+
+[dependencies]
+rust-native-phone.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lints]
+workspace = true

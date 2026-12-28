@@ -1,0 +1,20 @@
+[package]
+name = "gallery"
+description = "Every control and phone API of rust-native-phone"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+
+[package.metadata.phone]
+id = "dev.rustnative.gallery"
+name = "Gallery"
+assets = "assets"
+
+[dependencies]
+rust-native-phone.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22"
+
+[lints]
+workspace = true

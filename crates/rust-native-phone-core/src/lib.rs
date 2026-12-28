@@ -1,0 +1,40 @@
+//! The platform-independent half of `rust-native-phone`.
+//!
+//! Apps use the `rust-native-phone` crate, which re-exports what they need. This crate
+//! turns a view function into a tree of elements, finds what changed since the last one
+//! and tells a [`Backend`] which native views to create, update and remove.
+
+mod app;
+mod commands;
+mod device;
+mod effect;
+mod element;
+mod icon;
+mod renderer;
+mod runtime;
+mod style;
+mod tester;
+#[cfg(test)]
+mod tests;
+mod tree;
+mod view;
+
+pub use app::{App, Config, Lifecycle, Program};
+pub use commands::{Commands, Confirm, Sender, Waker};
+pub use device::Device;
+pub use effect::{
+    Choice, Dialog, Effect, EffectKind, FetchError, Haptic, Method, Reply, Request, Response, Token,
+};
+pub use element::{
+    Action, ActionSide, Button, ButtonStyle, Common, Date, DatePicker, Detent, Divider, Element,
+    Fit, IconView, Image, Insets, Keyboard, Label, List, NativeView, Navigation, Picker,
+    PickerStyle, Progress, Role, Row, Screen, Section, Sheet, Slider, Spacer, Stack, SwipeAction,
+    Tab, Tabs, TextArea, TextField, Toggle,
+};
+pub use icon::Icon;
+pub use renderer::{Backend, Renderer};
+pub use runtime::{Event, Runtime};
+pub use style::{Align, Color, TextAlign, TextStyle, Weight};
+pub use tester::Tester;
+pub use tree::{ListChanges, ListSection, Node, NodeId, Tree, list_changes};
+pub use view::{Handle, ListBuilder, NavigationBuilder, Rows, Slot, TabsBuilder, Value, View};
