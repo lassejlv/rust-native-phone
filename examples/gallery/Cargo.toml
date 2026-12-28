@@ -11,6 +11,9 @@ id = "dev.rustnative.gallery"
 name = "Gallery"
 assets = "assets"
 
+[package.metadata.phone.ios.info-plist]
+NSCameraUsageDescription = "To show the photo you take on the Photos page."
+
 [dependencies]
 rust-native-phone.workspace = true
 serde = { version = "1", features = ["derive"] }

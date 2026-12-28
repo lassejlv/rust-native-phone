@@ -40,6 +40,13 @@ public final class PhoneActivity extends AppCompatActivity {
   }
 
   @Override
+  @SuppressWarnings("deprecation") // See Photos.open.
+  protected void onActivityResult(int request, int code, Intent data) {
+    super.onActivityResult(request, code, data);
+    Photos.result(this, request, code, data);
+  }
+
+  @Override
   protected void onStart() {
     super.onStart();
     if (shown) {

@@ -4,6 +4,8 @@
 use std::{
     cell::RefCell,
     collections::HashMap,
+    fs,
+    path::PathBuf,
     rc::{Rc, Weak},
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -43,7 +45,8 @@ thread_local! {
 struct Loading {
     /// Tells it apart from a cancelled request for the same picture.
     number: u64,
-    task: Retained<NSURLSessionDataTask>,
+    /// The request to cancel when nobody waits any more. Files have none.
+    task: Option<Retained<NSURLSessionDataTask>>,
     views: Vec<Weak<Picture>>,
 }
 
@@ -110,7 +113,19 @@ impl Picture {
                 self.stop_waiting();
                 self.show(asset(path).as_deref());
             }
-            ImageSource::Web(address) => self.load(address, self.frame(props.fit, common)),
+            ImageSource::Web(address) => {
+                self.load(address, self.frame(props.fit, common), |name, frame| {
+                    request(address, name, frame)
+                });
+            }
+            ImageSource::File(path) => {
+                // A file can change while its name stays the same.
+                let changed = fs::metadata(path).and_then(|about| about.modified());
+                let label = format!("{changed:?} {}", path.display());
+                self.load(&label, self.frame(props.fit, common), |name, frame| {
+                    Some(open(path.clone(), name, frame))
+                });
+            }
         }
     }
 
@@ -130,9 +145,15 @@ impl Picture {
         }
     }
 
-    fn load(self: &Rc<Self>, address: &str, frame: Frame) {
+    /// Show a picture from memory, or wait for `start` to bring it.
+    fn load(
+        self: &Rc<Self>,
+        label: &str,
+        frame: Frame,
+        start: impl FnOnce(String, Frame) -> Option<Loading>,
+    ) {
         let name = format!(
-            "{:?} {:?} {:?} {address}",
+            "{:?} {:?} {:?} {label}",
             frame.width, frame.height, frame.fit
         );
         if self.wanted.borrow().as_ref() == Some(&name) {
@@ -151,7 +172,7 @@ impl Picture {
         LOADING.with_borrow_mut(|loading| {
             if let Some(same) = loading.get_mut(&name) {
                 same.views.push(Rc::downgrade(self));
-            } else if let Some(mut new) = request(address, name.clone(), frame) {
+            } else if let Some(mut new) = start(name.clone(), frame) {
                 new.views.push(Rc::downgrade(self));
                 loading.insert(name, new);
             }
@@ -194,7 +215,9 @@ impl Picture {
                     .is_some_and(|view| !std::ptr::eq(&raw const *view, self))
             });
             if entry.views.is_empty() {
-                entry.task.cancel();
+                if let Some(task) = &entry.task {
+                    task.cancel();
+                }
                 loading.remove(&name);
             }
         });
@@ -206,9 +229,37 @@ fn asset(path: &str) -> Option<Retained<UIImage>> {
     UIImage::imageWithContentsOfFile(&NSString::from_str(&format!("{folder}/assets/{path}")))
 }
 
-fn request(address: &str, name: String, frame: Frame) -> Option<Loading> {
+fn next_number() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    let number = NEXT.fetch_add(1, Ordering::Relaxed);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Decode a picture and hand it over without holding up the main thread.
+fn decode_later(
+    content: impl FnOnce() -> Option<Vec<u8>> + Send + 'static,
+    name: String,
+    number: u64,
+    frame: Frame,
+) {
+    let workers = GlobalQueueIdentifier::Priority(DispatchQueueGlobalPriority::Default);
+    DispatchQueue::global_queue(workers).exec_async(move || {
+        let picture = content().and_then(|bytes| decode(&NSData::from_vec(bytes), frame));
+        DispatchQueue::main().exec_async(move || finish(&name, number, picture.as_deref()));
+    });
+}
+
+fn open(path: PathBuf, name: String, frame: Frame) -> Loading {
+    let number = next_number();
+    decode_later(move || fs::read(path).ok(), name, number, frame);
+    Loading {
+        number,
+        task: None,
+        views: Vec::new(),
+    }
+}
+
+fn request(address: &str, name: String, frame: Frame) -> Option<Loading> {
+    let number = next_number();
     let url = NSURL::URLWithString(&NSString::from_str(address))?;
     let finished = RcBlock::new(
         move |data: *mut NSData, response: *mut NSURLResponse, _error: *mut NSError| {
@@ -219,13 +270,8 @@ fn request(address: &str, name: String, frame: Frame) -> Option<Loading> {
                 .map(NSHTTPURLResponse::statusCode);
             let bytes = data.filter(|_| status.is_some_and(|status| (200..300).contains(&status)));
             let bytes = bytes.map(NSData::to_vec);
-            let name = name.clone();
             // The session calls back on one thread, which other requests need too.
-            let workers = GlobalQueueIdentifier::Priority(DispatchQueueGlobalPriority::Default);
-            DispatchQueue::global_queue(workers).exec_async(move || {
-                let picture = bytes.and_then(|bytes| decode(&NSData::from_vec(bytes), frame));
-                DispatchQueue::main().exec_async(move || finish(&name, number, picture.as_deref()));
-            });
+            decode_later(move || bytes, name.clone(), number, frame);
         },
     );
     let request = NSMutableURLRequest::requestWithURL(&url);
@@ -234,7 +280,7 @@ fn request(address: &str, name: String, frame: Frame) -> Option<Loading> {
     task.resume();
     Some(Loading {
         number,
-        task,
+        task: Some(task),
         views: Vec::new(),
     })
 }

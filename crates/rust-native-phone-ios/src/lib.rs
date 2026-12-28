@@ -11,10 +11,11 @@ mod effects;
 mod images;
 mod list;
 mod page;
+mod photos;
 mod secrets;
 mod style;
 
 pub use application::run;
 pub use controls::native_view;
-pub use effects::{device, storage_get, storage_remove, storage_set};
+pub use effects::{device, folder, storage_get, storage_remove, storage_set};
 pub use secrets::{secret_get, secret_remove, secret_set};

@@ -682,7 +682,13 @@ impl Backend for Uikit {
     }
 
     fn perform(&self, effect: Effect) {
-        let presents = matches!(effect.kind, EffectKind::Dialog(_) | EffectKind::Share(_));
+        let presents = matches!(
+            effect.kind,
+            EffectKind::Dialog(_)
+                | EffectKind::Share(_)
+                | EffectKind::PickPhoto
+                | EffectKind::TakePhoto
+        );
         if presents {
             self.overlays.borrow_mut().waiting.push(effect);
             self.move_overlays();

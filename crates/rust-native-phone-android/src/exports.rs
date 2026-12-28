@@ -14,7 +14,8 @@ use jni::{
     sys::{jboolean, jdouble, jint},
 };
 use rust_native_phone_core::{
-    App, Date, Event, FetchError, Lifecycle, Reply, Response, Runtime, Slot, Value,
+    App, Date, Event, FetchError, Lifecycle, Photo, PhotoError, Reply, Response, Runtime, Slot,
+    Value,
 };
 
 use crate::{
@@ -201,6 +202,16 @@ extern "system" fn Java_dev_rustnative_phone_Native_reply<'local>(
             2 => Reply::Index(usize::try_from(index).unwrap_or(0)),
             3 => Reply::Text(text(env, &content)?),
             4 => Reply::Flag(index != 0),
+            5 => {
+                let text = text(env, &content)?.unwrap_or_default();
+                Reply::Photo(match index {
+                    0 => Ok(Photo::new(text)),
+                    1 => Err(PhotoError::Cancelled),
+                    2 => Err(PhotoError::NotAllowed),
+                    3 => Err(PhotoError::NoCamera),
+                    _ => Err(PhotoError::Failed(text)),
+                })
+            }
             _ => Reply::Done,
         };
         send(Event::Reply {

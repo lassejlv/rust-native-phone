@@ -10,6 +10,7 @@ mod device;
 mod effect;
 mod element;
 mod icon;
+mod photo;
 mod query;
 mod renderer;
 mod router;
@@ -35,6 +36,7 @@ pub use element::{
     SwipeAction, Tab, Tabs, TextArea, TextField, Toggle,
 };
 pub use icon::Icon;
+pub use photo::{Photo, PhotoError};
 pub use query::{Answer, Query};
 pub use renderer::{Backend, Renderer};
 pub use router::{Route, Router, fill_path, is_valid_pattern, match_path};

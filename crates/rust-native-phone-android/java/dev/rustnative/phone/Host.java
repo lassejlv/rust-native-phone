@@ -40,7 +40,7 @@ import org.json.JSONObject;
 /** Carries out what the Rust code asks for. Rust calls every method on the main thread. */
 final class Host {
   private static final Handler MAIN = new Handler(Looper.getMainLooper());
-  private static final ExecutorService NETWORK = Executors.newCachedThreadPool();
+  static final ExecutorService NETWORK = Executors.newCachedThreadPool();
   private static final int ROOT = 1;
 
   private final AppCompatActivity activity;
@@ -350,6 +350,19 @@ final class Host {
     send.setType("text/plain");
     send.putExtra(Intent.EXTRA_TEXT, text);
     activity.startActivity(Intent.createChooser(send, null));
+  }
+
+  void pickPhoto(int token) {
+    Photos.pick(activity, token);
+  }
+
+  void takePhoto(int token) {
+    Photos.take(activity, token);
+  }
+
+  /** The app's own folder, which stays when the app closes. */
+  String folder() {
+    return activity.getFilesDir().getPath();
   }
 
   void after(int token, long delay) {

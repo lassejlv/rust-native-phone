@@ -1,6 +1,6 @@
 use std::{error::Error, fmt, time::Duration};
 
-use crate::Role;
+use crate::{Photo, PhotoError, Role};
 
 /// Pairs a finished effect with the message it should send.
 pub type Token = u32;
@@ -36,6 +36,10 @@ pub enum EffectKind {
     After(Duration),
     /// Close the keyboard.
     HideKeyboard,
+    /// Let the user pick a photo. Replies with [`Reply::Photo`].
+    PickPhoto,
+    /// Let the user take a photo. Replies with [`Reply::Photo`].
+    TakePhoto,
     /// Show a short message at the bottom of the screen. Doesn't exist in iOS builds.
     #[cfg(not(target_os = "ios"))]
     Toast(String),
@@ -46,7 +50,12 @@ impl EffectKind {
     pub(crate) fn has_reply(&self) -> bool {
         match self {
             Self::Dialog(dialog) => !dialog.choices.is_empty(),
-            Self::Paste | Self::OpenUrl(_) | Self::Fetch(_) | Self::After(_) => true,
+            Self::Paste
+            | Self::OpenUrl(_)
+            | Self::Fetch(_)
+            | Self::After(_)
+            | Self::PickPhoto
+            | Self::TakePhoto => true,
             Self::Haptic(_) | Self::Copy(_) | Self::Share(_) | Self::HideKeyboard => false,
             #[cfg(not(target_os = "ios"))]
             Self::Toast(_) => false,
@@ -69,6 +78,8 @@ pub enum Reply {
     Flag(bool),
     /// The answer to an HTTP request.
     Response(Result<Response, FetchError>),
+    /// The photo the user picked or took.
+    Photo(Result<Photo, PhotoError>),
 }
 
 /// A button in a dialog.

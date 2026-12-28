@@ -1,6 +1,11 @@
-use std::{any::Any, fmt, rc::Rc};
+use std::{
+    any::Any,
+    fmt,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
-use crate::{Align, Color, Icon, TextAlign, TextStyle, Weight};
+use crate::{Align, Color, Icon, Photo, TextAlign, TextStyle, Weight};
 
 /// One native control or container and everything needed to draw it.
 #[derive(Debug, Clone, PartialEq)]
@@ -239,7 +244,7 @@ pub enum Fit {
 /// Where a picture comes from.
 ///
 /// Text turns into one by itself: a web address if it starts with `https://`, and otherwise a
-/// path inside the app's assets folder.
+/// path inside the app's assets folder. A [`Photo`] or a [`Path`] is a file on the phone.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
@@ -248,6 +253,26 @@ pub enum ImageSource {
     Asset(String),
     /// An address on the web.
     Web(String),
+    /// A file on the phone.
+    File(PathBuf),
+}
+
+impl From<&Photo> for ImageSource {
+    fn from(photo: &Photo) -> Self {
+        photo.path().into()
+    }
+}
+
+impl From<&Path> for ImageSource {
+    fn from(path: &Path) -> Self {
+        Self::File(path.to_owned())
+    }
+}
+
+impl From<PathBuf> for ImageSource {
+    fn from(path: PathBuf) -> Self {
+        Self::File(path)
+    }
 }
 
 impl From<String> for ImageSource {

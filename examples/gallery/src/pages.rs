@@ -73,6 +73,7 @@ fn content(page: Page, s: &State, v: &mut View<Msg>) {
         Page::Phone => phone(s, v),
         Page::Haptics => haptics(s, v),
         Page::Network => network(s, v),
+        Page::Camera => camera(s, v),
         Page::Native => native_views(v),
         Page::LongList | Page::Search | Page::Photos => {}
     }
@@ -340,6 +341,21 @@ fn photos(s: &State, v: &mut View<Msg>) {
         });
     })
     .on_refresh(s.photos.is_loading(), Msg::LoadPhotos);
+}
+
+fn camera(s: &State, v: &mut View<Msg>) {
+    v.label(&s.log);
+    if let Some(photo) = &s.photo {
+        v.image(photo)
+            .radius(16.0)
+            .accessibility("The photo you chose");
+    }
+    v.button("Choose a photo", Msg::PickPhoto)
+        .icon(Icon::Photo)
+        .style(ButtonStyle::Tonal);
+    v.button("Take a photo", Msg::TakePhoto)
+        .icon(Icon::Camera)
+        .style(ButtonStyle::Tonal);
 }
 
 fn short(count: u64) -> String {

@@ -2,6 +2,8 @@ use std::{
     cell::{Cell, RefCell},
     collections::BTreeSet,
     mem,
+    path::PathBuf,
+    sync::OnceLock,
 };
 
 use jni::{
@@ -267,6 +269,13 @@ fn perform(env: &mut Env<'_>, host: &JObject<'_>, effect: &Effect) -> Result<()>
                 &[JValue::Int(token), JValue::Long(delay)],
             )?;
         }
+        EffectKind::PickPhoto | EffectKind::TakePhoto => {
+            let method = match effect.kind {
+                EffectKind::PickPhoto => jni_str!("pickPhoto"),
+                _ => jni_str!("takePhoto"),
+            };
+            env.call_method(host, method, jni_sig!("(I)V"), &[JValue::Int(token)])?;
+        }
         EffectKind::HideKeyboard => {
             env.call_method(host, jni_str!("hideKeyboard"), jni_sig!("()V"), &[])?;
         }
@@ -348,6 +357,28 @@ pub fn storage_get(key: &str) -> Option<String> {
             &[JValue::Object(&key)],
         )
     })
+}
+
+/// The app's own folder, which stays when the app closes.
+///
+/// # Panics
+///
+/// If the app hasn't started, or the first time if called away from the main thread.
+pub fn folder() -> PathBuf {
+    static FOLDER: OnceLock<PathBuf> = OnceLock::new();
+    let find = || {
+        let path = call(|env, host| {
+            read_text(
+                env,
+                host,
+                jni_str!("folder"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )
+        });
+        PathBuf::from(path.expect("every app has a folder"))
+    };
+    FOLDER.get_or_init(find).clone()
 }
 
 /// Save a value in the app's shared preferences.
