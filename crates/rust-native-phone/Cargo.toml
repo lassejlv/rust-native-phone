@@ -9,6 +9,11 @@ readme = "../../README.md"
 keywords = ["ios", "android", "mobile", "native", "ui"]
 categories = ["gui", "os::ios-apis"]
 
+[features]
+default = ["json"]
+# Reads and writes JSON in requests, through serde.
+json = ["rust-native-phone-core/json"]
+
 [dependencies]
 rust-native-phone-core.workspace = true
 

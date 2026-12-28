@@ -217,6 +217,21 @@ impl<S: 'static, M: 'static> Tester<S, M> {
         self.runtime.send(Event::Reply { token, reply });
     }
 
+    /// Take the requests sent since the last call, to answer them in any order with
+    /// [`answer`](Self::answer). Leaves other effects alone.
+    pub fn take_requests(&mut self) -> Vec<Effect> {
+        let mut effects = self.runtime.backend().effects.borrow_mut();
+        effects
+            .extract_if(.., |effect| matches!(effect.kind, EffectKind::Fetch(_)))
+            .collect()
+    }
+
+    /// Answer one of the [requests](Self::take_requests).
+    pub fn answer(&mut self, request: &Effect, reply: Reply) {
+        let token = request.token;
+        self.runtime.send(Event::Reply { token, reply });
+    }
+
     /// Handle messages that other threads have sent so far.
     pub fn receive(&mut self) {
         self.runtime.send(Event::Wake);
@@ -224,7 +239,8 @@ impl<S: 'static, M: 'static> Tester<S, M> {
 
     fn next_token(&self) -> Option<Token> {
         let mut effects = self.runtime.backend().effects.borrow_mut();
-        (!effects.is_empty()).then(|| effects.remove(0).token)
+        let next = effects.iter().position(|effect| effect.kind.has_reply())?;
+        Some(effects.remove(next).token)
     }
 
     #[track_caller]

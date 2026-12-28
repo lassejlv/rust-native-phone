@@ -1,4 +1,4 @@
-use rust_native_phone::{App, EffectKind, FetchError, Reply, Tester};
+use rust_native_phone::{App, EffectKind, FetchError, Reply, Response, Tester};
 
 use crate::{
     pages,
@@ -71,4 +71,18 @@ fn a_secret_can_be_kept_read_and_forgotten() {
     app.tap("Forget");
     app.tap("Read");
     assert!(app.shows("There is no secret"));
+}
+
+#[test]
+fn search_shows_what_the_server_found() {
+    let mut app = launch();
+    app.tap(Page::Search.title());
+    app.reply(Reply::Response(Err(FetchError::new("offline"))));
+    app.tap("Try again");
+    app.reply(Reply::Response(Ok(Response {
+        status: 200,
+        body: r#"{"crates": [{"name": "serde", "description": null, "downloads": 5, "id": "x"}]}"#
+            .into(),
+    })));
+    assert!(app.shows("No description"));
 }

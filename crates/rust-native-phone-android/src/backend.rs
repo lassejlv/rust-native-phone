@@ -296,16 +296,21 @@ fn fetch(env: &mut Env<'_>, host: &JObject<'_>, token: i32, request: &Request) -
         headers.set_element(env, index, &part)?;
     }
     let body = env.byte_array_from_slice(&request.body)?;
+    // Java takes zero for no limit at all.
+    let timeout = i32::try_from(request.timeout.as_millis())
+        .unwrap_or(i32::MAX)
+        .max(1);
     env.call_method(
         host,
         jni_str!("fetch"),
-        jni_sig!("(ILjava/lang/String;Ljava/lang/String;[Ljava/lang/String;[B)V"),
+        jni_sig!("(ILjava/lang/String;Ljava/lang/String;[Ljava/lang/String;[BI)V"),
         &[
             JValue::Int(token),
             JValue::Object(&method),
             JValue::Object(&url),
             JValue::Object(&headers),
             JValue::Object(&body),
+            JValue::Int(timeout),
         ],
     )?;
     Ok(())

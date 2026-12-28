@@ -1,11 +1,11 @@
 use rust_native_phone::{
-    Action, Align, ButtonStyle, Color, Detent, Fit, Haptic, Icon, Keyboard, Role, TextAlign,
+    Action, Align, ButtonStyle, Color, Detent, Fit, Haptic, Icon, Keyboard, Role, Rows, TextAlign,
     TextStyle, View, Weight, android, device, ios, platform,
 };
 
 use crate::{
     native,
-    state::{Msg, Page, State},
+    state::{Crate, Msg, Page, State},
 };
 
 pub fn app(s: &State, v: &mut View<Msg>) {
@@ -29,6 +29,7 @@ pub fn app(s: &State, v: &mut View<Msg>) {
         let Some(page) = s.open else { return };
         let screen = nav.screen(page.title(), |v| match page {
             Page::LongList => long_list(s, v),
+            Page::Search => search(s, v),
             _ => {
                 v.scroll(|v| content(page, s, v))
                     .padding(16.0)
@@ -72,7 +73,7 @@ fn content(page: Page, s: &State, v: &mut View<Msg>) {
         Page::Haptics => haptics(s, v),
         Page::Network => network(s, v),
         Page::Native => native_views(v),
-        Page::LongList => {}
+        Page::LongList | Page::Search => {}
     }
 }
 
@@ -272,6 +273,50 @@ fn network(s: &State, v: &mut View<Msg>) {
         .style(ButtonStyle::Tonal);
     v.button("Work on another thread", Msg::Compute)
         .style(ButtonStyle::Tonal);
+}
+
+fn search(s: &State, v: &mut View<Msg>) {
+    v.column(|v| {
+        v.text_field(&s.word, Msg::Word)
+            .placeholder("Look for a crate")
+            .on_submit(Msg::Search);
+    })
+    .padding_xy(16.0, 8.0);
+    v.list(|list| {
+        list.query(&s.found, Msg::Search, |found, list| {
+            list.section("crates.io", |rows| {
+                for found in &found.crates {
+                    result(found, rows);
+                }
+            });
+        });
+    })
+    .on_refresh(s.found.is_loading(), Msg::Search);
+}
+
+fn result(found: &Crate, rows: &mut Rows<'_, Msg>) {
+    let description = found.description.as_deref().unwrap_or("No description");
+    rows.row(&found.name, |v| {
+        v.column(|v| {
+            v.label(&found.name).weight(Weight::Medium);
+            v.label(description.trim())
+                .style(TextStyle::Callout)
+                .color(Color::Secondary)
+                .lines(2);
+        })
+        .spacing(2.0);
+        v.label(short(found.downloads))
+            .style(TextStyle::Callout)
+            .color(Color::Secondary);
+    });
+}
+
+fn short(count: u64) -> String {
+    match count {
+        1_000_000.. => format!("{} M", count / 1_000_000),
+        1_000.. => format!("{} K", count / 1_000),
+        _ => count.to_string(),
+    }
 }
 
 fn native_views(v: &mut View<Msg>) {

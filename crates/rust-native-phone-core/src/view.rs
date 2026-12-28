@@ -3,9 +3,9 @@ use std::{fmt, marker::PhantomData, ops::RangeInclusive};
 use crate::{
     Action, ActionSide, Align, Button, ButtonStyle, Color, Common, Date, DatePicker, Detent,
     Divider, Element, Fit, Icon, IconView, Image, Insets, Keyboard, Label, List, NativeView,
-    Navigation, Picker, PickerStyle, Progress, Role, Route, Router, Row, Screen, Section, Sheet,
-    Slider, Spacer, Stack, SwipeAction, Tab, Tabs, TextAlign, TextArea, TextField, TextStyle,
-    Toggle, Weight,
+    Navigation, Picker, PickerStyle, Progress, Query, Role, Route, Router, Row, Screen, Section,
+    Sheet, Slider, Spacer, Stack, SwipeAction, Tab, Tabs, TextAlign, TextArea, TextField,
+    TextStyle, Toggle, Weight,
     element::{Props, Root},
     tree::Draft,
 };
@@ -386,6 +386,35 @@ impl<M: 'static> View<M> {
     pub fn sheet(&mut self, dismiss: M, body: impl FnOnce(&mut Self)) -> Handle<'_, M, Sheet> {
         self.group(Element::Sheet(Sheet::default()), body)
             .send(Slot::Dismiss, dismiss)
+    }
+
+    /// Show data from a [`Query`] once it is there.
+    ///
+    /// Until then it shows a spinner, or a short message with a button that sends `retry` if
+    /// the request failed. When a refresh fails the old data stays, so check
+    /// [`Query::error`] if the user should know.
+    ///
+    /// Data for a list belongs in [`ListBuilder::query`], so the page looks the same before and
+    /// after it arrives.
+    pub fn query<T>(&mut self, query: &Query<T>, retry: M, content: impl FnOnce(&T, &mut Self)) {
+        if let Some(data) = query.data() {
+            content(data, self);
+        } else if query.is_loading() {
+            self.spacer();
+            self.row(|v| {
+                v.spacer();
+                v.spinner();
+                v.spacer();
+            });
+            self.spacer();
+        } else if query.error().is_some() {
+            self.spacer();
+            self.label("Couldn't load this")
+                .align(TextAlign::Center)
+                .color(Color::Secondary);
+            self.button("Try again", retry).style(ButtonStyle::Plain);
+            self.spacer();
+        }
     }
 
     /// Show a view you made with the platform's own toolkit.
@@ -799,6 +828,34 @@ impl<M: 'static> ListBuilder<'_, M> {
         self.view.group(Element::Section(section), |view| {
             body(&mut Rows { view });
         })
+    }
+
+    /// Add sections with data from a [`Query`] once it is there.
+    ///
+    /// Until then there is a row with a spinner, or one that sends `retry` if the request
+    /// failed. When a refresh fails the old data stays, so check [`Query::error`] if the user
+    /// should know.
+    pub fn query<T>(&mut self, query: &Query<T>, retry: M, content: impl FnOnce(&T, &mut Self)) {
+        if let Some(data) = query.data() {
+            content(data, self);
+        } else if query.is_loading() {
+            self.section("", |rows| {
+                rows.row("loading", |v| {
+                    v.spacer();
+                    v.spinner();
+                    v.spacer();
+                });
+            });
+        } else if query.error().is_some() {
+            self.section("", |rows| {
+                rows.row("Try again", |v| {
+                    v.label("Couldn't load this").color(Color::Secondary);
+                    v.spacer();
+                    v.label("Try again").color(Color::Accent);
+                })
+                .on_tap(retry);
+            });
+        }
     }
 }
 

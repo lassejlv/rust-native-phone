@@ -293,6 +293,7 @@ version = "0.1.0"
 dependencies = [
  "jni",
  "rust-native-phone",
+ "serde",
 ]
 
 [[package]]
@@ -807,6 +808,7 @@ name = "rust-native-phone-core"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -7,10 +7,14 @@ rust-version.workspace = true
 repository.workspace = true
 
 [features]
+# Reads and writes JSON in requests.
+json = ["dep:serde", "dep:serde_json"]
+# Lets backends send elements to another language.
 serde = ["dep:serde"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
 
 [lints]
 workspace = true

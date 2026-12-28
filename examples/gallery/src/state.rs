@@ -4,9 +4,10 @@ use std::{
 };
 
 use rust_native_phone::{
-    Commands, Confirm, Date, FetchError, Haptic, Lifecycle, Request, Response, Role, SecretError,
-    secrets,
+    Answer, Commands, Confirm, Date, FetchError, Haptic, Lifecycle, Query, Request, Response, Role,
+    SecretError, secrets,
 };
+use serde::Deserialize;
 
 /// How many updates the speed test runs.
 const ROUNDS: u32 = 100;
@@ -24,11 +25,12 @@ pub enum Page {
     Phone,
     Haptics,
     Network,
+    Search,
     Native,
 }
 
 impl Page {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Text,
         Self::Buttons,
         Self::Inputs,
@@ -39,6 +41,7 @@ impl Page {
         Self::Phone,
         Self::Haptics,
         Self::Network,
+        Self::Search,
         Self::Native,
     ];
 
@@ -54,9 +57,33 @@ impl Page {
             Self::Phone => "Phone features",
             Self::Haptics => "Haptics",
             Self::Network => "Network and threads",
+            Self::Search => "Data from a server",
             Self::Native => "Your own native views",
         }
     }
+}
+
+/// The part of crates.io's answer that the app shows.
+#[derive(Debug, Deserialize)]
+pub struct Crates {
+    pub crates: Vec<Crate>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Crate {
+    pub name: String,
+    pub description: Option<String>,
+    pub downloads: u64,
+}
+
+/// Look for crates by a word.
+fn search(word: &str) -> Request {
+    let word: String = word.chars().filter(char::is_ascii_alphanumeric).collect();
+    Request::get(format!(
+        "https://crates.io/api/v1/crates?per_page=20&q={word}"
+    ))
+    .header("User-Agent", "rust-native-phone gallery")
+    .timeout(Duration::from_secs(10))
 }
 
 #[derive(Debug)]
@@ -82,6 +109,8 @@ pub struct State {
     pub second_sheet: bool,
     pub times_opened: u32,
     pub measuring: Option<Measure>,
+    pub word: String,
+    pub found: Query<Crates>,
 }
 
 /// A speed test that is under way.
@@ -119,6 +148,8 @@ impl Default for State {
             second_sheet: false,
             times_opened: 1,
             measuring: None,
+            word: "serde".into(),
+            found: Query::new(),
         }
     }
 }
@@ -164,6 +195,9 @@ pub enum Msg {
     Opened(bool),
     Fetch(&'static str),
     Fetched(Result<Response, FetchError>),
+    Word(String),
+    Search,
+    Found(Answer<Crates>),
     Compute,
     Computed(u64),
     Lifecycle(Lifecycle),
@@ -174,6 +208,9 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Open(page) => {
             s.open = Some(page);
             s.log = "Nothing yet".into();
+            if page == Page::Search && s.found.data().is_none() {
+                s.found.fetch(search(&s.word), commands, Msg::Found);
+            }
         }
         Msg::Back => s.open = None,
         Msg::Press => s.presses += 1,
@@ -297,6 +334,14 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
             s.log = format!("{} · {start}", response.status);
         }
         Msg::Fetched(Err(error)) => s.log = format!("Failed: {error}"),
+        Msg::Word(word) => s.word = word,
+        Msg::Search => {
+            commands.hide_keyboard();
+            s.found.fetch(search(&s.word), commands, Msg::Found);
+        }
+        Msg::Found(answer) => {
+            s.found.receive(answer);
+        }
         Msg::Compute => {
             s.log = "Counting…".into();
             commands.run(|| {

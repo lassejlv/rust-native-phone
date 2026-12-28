@@ -19,6 +19,7 @@ enum Msg {
     AskRemove(u32),
     Remove(u32),
     Loud(bool),
+    Load,
     Loaded(String),
 }
 
@@ -82,6 +83,7 @@ fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         )),
         Msg::Remove(id) => s.tasks.retain(|task| task.0 != id),
         Msg::Loud(on) => s.loud = on,
+        Msg::Load => commands.run(|| Msg::Loaded("From a thread".into())),
         Msg::Loaded(title) => s.tasks.push((99, title)),
     }
 }
@@ -158,8 +160,7 @@ fn holding_a_row_down_is_not_a_tap() {
 
 #[test]
 fn work_on_another_thread_reports_back() {
-    let start = |commands: &mut Commands<Msg>| commands.run(|| Msg::Loaded("From a thread".into()));
-    let mut app = Tester::new(App::new(State::default(), view, update).on_start(start));
+    let mut app = Tester::new(App::new(State::default(), view, update).on_start(Msg::Load));
     for _ in 0..200 {
         app.receive();
         if app.shows("From a thread") {

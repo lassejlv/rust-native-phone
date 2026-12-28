@@ -26,7 +26,6 @@ type ViewFn<S, M> = Box<dyn Fn(&S, &mut View<M>)>;
 type UpdateFn<S, M> = Box<dyn FnMut(&mut S, M, &mut Commands<M>)>;
 type LifecycleFn<M> = Box<dyn Fn(Lifecycle) -> M>;
 type LinkFn<M> = Box<dyn Fn(String) -> M>;
-type StartFn<M> = Box<dyn FnOnce(&mut Commands<M>)>;
 
 /// An app: its state, how to show it and how it changes.
 pub struct App<S, M> {
@@ -36,7 +35,7 @@ pub struct App<S, M> {
     config: Config,
     lifecycle: Option<LifecycleFn<M>>,
     link: Option<LinkFn<M>>,
-    start: Option<StartFn<M>>,
+    start: Option<M>,
 }
 
 impl<S: fmt::Debug, M> fmt::Debug for App<S, M> {
@@ -86,10 +85,10 @@ impl<S: 'static, M: 'static> App<S, M> {
         self
     }
 
-    /// Request effects once at launch, such as loading data.
+    /// Send a message at launch, before the first screen shows. Use it to load data.
     #[must_use]
-    pub fn on_start(mut self, start: impl FnOnce(&mut Commands<M>) + 'static) -> Self {
-        self.start = Some(Box::new(start));
+    pub fn on_start(mut self, message: M) -> Self {
+        self.start = Some(message);
         self
     }
 
@@ -195,6 +194,16 @@ impl<S: 'static, M: 'static> Running<S, M> {
         }
     }
 
+    fn update(&mut self, messages: impl IntoIterator<Item = M>) -> Outcome {
+        let mut outcome = Outcome::default();
+        for message in messages {
+            let mut commands = Commands::new(self.sender.clone());
+            (self.app.update)(&mut self.app.state, message, &mut commands);
+            self.collect(commands, &mut outcome);
+        }
+        outcome
+    }
+
     fn collect(&mut self, commands: Commands<M>, outcome: &mut Outcome) {
         if commands.focus.is_some() {
             outcome.focus = commands.focus;
@@ -218,13 +227,8 @@ impl<S: 'static, M: 'static> Program for Running<S, M> {
     }
 
     fn start(&mut self) -> Outcome {
-        let mut outcome = Outcome::default();
-        if let Some(start) = self.app.start.take() {
-            let mut commands = Commands::new(self.sender.clone());
-            start(&mut commands);
-            self.collect(commands, &mut outcome);
-        }
-        outcome
+        let message = self.app.start.take();
+        self.update(message)
     }
 
     fn view(&mut self) -> Drafts {
@@ -241,16 +245,7 @@ impl<S: 'static, M: 'static> Program for Running<S, M> {
 
     fn handle(&mut self, event: Event) -> Option<Outcome> {
         let messages = self.messages(event);
-        if messages.is_empty() {
-            return None;
-        }
-        let mut outcome = Outcome::default();
-        for message in messages {
-            let mut commands = Commands::new(self.sender.clone());
-            (self.app.update)(&mut self.app.state, message, &mut commands);
-            self.collect(commands, &mut outcome);
-        }
-        Some(outcome)
+        (!messages.is_empty()).then(|| self.update(messages))
     }
 }
 
