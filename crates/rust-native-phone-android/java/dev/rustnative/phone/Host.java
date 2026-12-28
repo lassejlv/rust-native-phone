@@ -80,6 +80,23 @@ final class Host {
     return elements.get(id);
   }
 
+  /**
+   * Whether a view is on the open page of every tab around it. Unlike {@link View#isShown}, this
+   * also works while the activity is being made and nothing is on the screen yet.
+   */
+  boolean isOpen(View view) {
+    View root = elements.get(ROOT).view();
+    for (View part = view; part.getVisibility() == View.VISIBLE; part = (View) part.getParent()) {
+      if (part == root) {
+        return true;
+      }
+      if (!(part.getParent() instanceof View)) {
+        return false;
+      }
+    }
+    return false;
+  }
+
   private NavigationElement backTarget() {
     for (int i = elements.size() - 1; i >= 0; i--) {
       Element element = elements.valueAt(i);

@@ -30,7 +30,7 @@ final class NavigationElement extends Element {
   }
 
   boolean canGoBack() {
-    return frame.isShown() && screens.size() > 1;
+    return screens.size() > 1 && host.isOpen(frame);
   }
 
   void goBack() {
