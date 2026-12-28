@@ -11,6 +11,7 @@ mod icon;
 mod ios;
 mod project;
 mod shell;
+mod watch;
 
 use std::{path::PathBuf, process::ExitCode};
 
@@ -49,6 +50,9 @@ enum Command {
         /// Name or id of the phone, simulator or emulator
         #[arg(long)]
         on: Option<String>,
+        /// Build and open it again whenever a file changes
+        #[arg(short, long)]
+        watch: bool,
     },
     /// Build the app for the platforms this computer can build for
     Build {
@@ -117,11 +121,19 @@ fn execute(command: Command) -> Result<()> {
             platform,
             build,
             on,
+            watch,
         } => {
-            let project = Project::load(build.package.as_deref())?;
-            match platform.map_or_else(running_platform, Ok)? {
-                Platform::Ios => ios::run(&project, &build, on.as_deref()),
-                Platform::Android => android::run(&project, &build, on.as_deref()),
+            let package = build.package.as_deref();
+            let on = on.as_deref();
+            let platform = platform.map_or_else(running_platform, Ok)?;
+            let open = |project: &Project, again| match platform {
+                Platform::Ios => ios::open(project, &build, on, again),
+                Platform::Android => android::open(project, &build, on),
+            };
+            if watch {
+                watch::run(package, open)
+            } else {
+                shell::run(&mut open(&Project::load(package)?, false)?)
             }
         }
         Command::Build {

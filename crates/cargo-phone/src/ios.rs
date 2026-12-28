@@ -461,9 +461,18 @@ fn sign_for_device(project: &Project, bundle: &Path) -> Result<()> {
 }
 
 /// Build the app, open it and show what it prints until it closes.
-pub(crate) fn run(project: &Project, args: &BuildArgs, on: Option<&str>) -> Result<()> {
+/// Build the app. The command that comes back opens it and shows what it prints.
+///
+/// The simulator only comes to the front if the app wasn't opened before, so it doesn't cover the
+/// editor after every change.
+pub(crate) fn open(
+    project: &Project,
+    args: &BuildArgs,
+    on: Option<&str>,
+    again: bool,
+) -> Result<Command> {
     if args.device {
-        return run_on_device(project, args, on);
+        return open_on_device(project, args, on);
     }
     let xcode = Xcode::find()?;
     let simulator = choose(xcode.simulators()?, on)?;
@@ -471,14 +480,16 @@ pub(crate) fn run(project: &Project, args: &BuildArgs, on: Option<&str>) -> Resu
     if simulator.state != "Booted" {
         shell::run(&mut xcode.xcrun(["simctl", "boot", &simulator.udid]))?;
     }
-    let mut open = shell::command("open", ["-a", "Simulator"]);
-    xcode.select(&mut open);
-    shell::run(&mut open)?;
+    if !again {
+        let mut show = shell::command("open", ["-a", "Simulator"]);
+        xcode.select(&mut show);
+        shell::run(&mut show)?;
+    }
     shell::run(&mut xcode.xcrun(["simctl", "bootstatus", &simulator.udid]))?;
     let mut install = xcode.xcrun(["simctl", "install", &simulator.udid]);
     shell::run(install.arg(&bundle))?;
     println!("Opening {} on {}", project.name(), simulator.name);
-    shell::run(&mut xcode.xcrun([
+    Ok(xcode.xcrun([
         "simctl",
         "launch",
         "--console-pty",
@@ -510,13 +521,13 @@ fn choose(simulators: Vec<Simulator>, on: Option<&str>) -> Result<Simulator> {
         .context("there is no simulator yet; run `xcodebuild -downloadPlatform iOS`")
 }
 
-fn run_on_device(project: &Project, args: &BuildArgs, on: Option<&str>) -> Result<()> {
+fn open_on_device(project: &Project, args: &BuildArgs, on: Option<&str>) -> Result<Command> {
     let xcode = Xcode::find()?;
     let device = on.context("say which iPhone with `--on`; `cargo phone devices` lists them")?;
     let bundle = build(project, args)?;
     let mut install = xcode.xcrun(["devicectl", "device", "install", "app", "--device", device]);
     shell::run(install.arg(&bundle))?;
-    shell::run(&mut xcode.xcrun([
+    Ok(xcode.xcrun([
         "devicectl",
         "device",
         "process",

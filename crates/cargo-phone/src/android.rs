@@ -594,7 +594,8 @@ fn escape(text: &str) -> String {
 }
 
 /// Build the app, open it and show what it prints until it closes.
-pub(crate) fn run(project: &Project, args: &BuildArgs, on: Option<&str>) -> Result<()> {
+/// Build the app and open it. The command that comes back shows what the app prints.
+pub(crate) fn open(project: &Project, args: &BuildArgs, on: Option<&str>) -> Result<Command> {
     let tools = Toolchain::find()?;
     let devices = tools.devices();
     let device = match on {
@@ -640,7 +641,7 @@ pub(crate) fn run(project: &Project, args: &BuildArgs, on: Option<&str>) -> Resu
         })
         .context("the app closed right after it opened; see `adb logcat`")?;
     let only_this = format!("--pid={process}");
-    shell::run(&mut adb(&[
+    Ok(adb(&[
         "logcat",
         &only_this,
         "-v",
