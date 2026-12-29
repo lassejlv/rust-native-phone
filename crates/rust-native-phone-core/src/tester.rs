@@ -88,6 +88,17 @@ impl<S: 'static, M: 'static> Tester<S, M> {
         self.runtime.remount();
     }
 
+    /// Deliver the first layout or resize the window without restarting the app.
+    pub fn resize(&mut self, metrics: crate::WindowMetrics) {
+        self.runtime.send(Event::Window(metrics));
+    }
+
+    /// Whether the current view describes a side-by-side split.
+    pub fn is_split(&self) -> bool {
+        self.find(|node, _, _| matches!(node.element, Element::Split))
+            .is_some()
+    }
+
     /// Look at the app's state.
     pub fn state(&self) -> Ref<'_, S> {
         Ref::map(self.app.borrow(), |app| &app.app.state)

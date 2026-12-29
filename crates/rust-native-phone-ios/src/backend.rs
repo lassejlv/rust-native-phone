@@ -48,6 +48,7 @@ const ROW_PRIORITY: f32 = 240.0;
 /// The native side of one element.
 pub(crate) enum Mounted {
     Page(Retained<Page>),
+    Split(Retained<objc2_ui_kit::UISplitViewController>),
     Layers(Retained<LayersView>),
     DragSheet(Retained<Panel>),
     Navigation {
@@ -82,6 +83,7 @@ impl Mounted {
     pub(crate) fn controller(&self) -> Option<&UIViewController> {
         match self {
             Self::Page(page) => Some(page),
+            Self::Split(controller) => Some(controller),
             Self::Navigation { controller, .. } => Some(controller),
             Self::Tabs { controller, .. } => Some(controller),
             _ => None,
@@ -90,7 +92,7 @@ impl Mounted {
 
     pub(crate) fn view(&self) -> Option<Retained<UIView>> {
         match self {
-            Self::Page(_) | Self::Navigation { .. } | Self::Tabs { .. } => {
+            Self::Page(_) | Self::Split(_) | Self::Navigation { .. } | Self::Tabs { .. } => {
                 self.controller().and_then(UIViewController::view)
             }
             Self::Stack { stack, .. } => Some(Retained::into_super(stack.clone())),
@@ -556,6 +558,7 @@ impl Backend for Uikit {
         let mtm = self.mtm;
         let mounted = match &node.element {
             Element::Root(_) => Mounted::Page(self.root.clone()),
+            Element::Split => Mounted::Split(crate::adaptive::split(mtm)),
             Element::Screen(_) | Element::Tab(_) => {
                 Mounted::Page(Page::new(id, Backdrop::Page, mtm))
             }
@@ -673,6 +676,9 @@ impl Backend for Uikit {
         let Some(mounted) = self.get(id) else { return };
         match &*mounted {
             Mounted::Page(page) => self.show_page(page, id, node, tree),
+            Mounted::Split(controller) => {
+                crate::adaptive::columns(controller, &self.controllers(node, tree));
+            }
             Mounted::Layers(layers) => {
                 self.adopt_controllers(id, node, tree);
                 layers.show(self, node, tree);

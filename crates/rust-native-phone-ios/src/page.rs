@@ -38,7 +38,7 @@ impl Edge {
         match element {
             Element::List(_) => Self::Groups,
             Element::Scroll(_) | Element::Layers(_) => Self::Scrolls,
-            Element::Navigation(_) | Element::Tabs(_) => Self::Fills,
+            Element::Navigation(_) | Element::Tabs(_) | Element::Split => Self::Fills,
             _ => Self::Plain,
         }
     }

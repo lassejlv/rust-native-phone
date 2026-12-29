@@ -2,6 +2,7 @@
 
 mod account;
 mod activities;
+mod adaptive;
 mod controls;
 mod layers;
 mod maps;

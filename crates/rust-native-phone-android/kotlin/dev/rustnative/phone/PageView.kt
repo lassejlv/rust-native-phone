@@ -1,6 +1,7 @@
 package dev.rustnative.phone
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.drawable.ColorDrawable
 import android.view.WindowInsets
 import android.widget.FrameLayout
@@ -17,6 +18,7 @@ internal class PageView(context: Context) : FrameLayout(context) {
     private var last: Element? = null
     private var padding = 0
     private var insets: WindowInsets? = null
+    var windowObserver: WindowObserver? = null
 
     /** Whether a drag handle above the page already leaves some space. */
     var hasHandle = false
@@ -50,8 +52,19 @@ internal class PageView(context: Context) : FrameLayout(context) {
 
     override fun dispatchApplyWindowInsets(insets: WindowInsets): WindowInsets {
         this.insets = insets
+        windowObserver?.changed()
         inset()
         return insets
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        windowObserver?.changed()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        windowObserver?.changed()
     }
 
     private fun inset() {
@@ -94,7 +107,8 @@ internal class PageView(context: Context) : FrameLayout(context) {
             element is ListElement || (element is ScrollElement && !element.horizontal)
 
         private fun fills(element: Element?): Boolean =
-            element is NavigationElement || element is TabsElement || element is LayersElement
+            element is NavigationElement || element is TabsElement || element is LayersElement ||
+                element is SplitElement
 
         private fun insetScroll(element: Element?, top: Int, bottom: Int) {
             when (element) {

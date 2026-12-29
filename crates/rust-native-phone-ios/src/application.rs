@@ -16,12 +16,13 @@ use objc2_foundation::{NSData, NSDictionary, NSError, NSObject, NSSet, NSString,
 use objc2_ui_kit::{
     UIApplication, UIApplicationDelegate, UIApplicationLaunchOptionsKey, UIApplicationState,
     UIBackgroundFetchResult, UIOpenURLContext, UIResponder, UIScene, UISceneConfiguration,
-    UISceneConnectionOptions, UISceneDelegate, UISceneSession, UIWindow, UIWindowScene,
+    UISceneConnectionOptions, UISceneDelegate, UISceneSession, UIWindowScene,
     UIWindowSceneDelegate,
 };
 use rust_native_phone_core::{App, Event, Lifecycle, NodeId, PushError, Runtime, Slot, Value};
 
 use crate::{
+    adaptive::Window,
     backend::Uikit,
     notifications::{self, NotificationListener},
     push, style,
@@ -158,7 +159,7 @@ pub(crate) fn send_when_ready(event: Event) {
 
 #[derive(Default)]
 struct SceneState {
-    window: OnceCell<Retained<UIWindow>>,
+    window: OnceCell<Retained<Window>>,
     shown: Cell<bool>,
 }
 
@@ -194,7 +195,7 @@ define_class!(
             let Some(scene) = scene.downcast_ref::<UIWindowScene>() else {
                 return;
             };
-            let window = UIWindow::initWithWindowScene(UIWindow::alloc(self.mtm()), scene);
+            let window = Window::for_scene(scene);
             if let Some(accent) = style::custom_accent() {
                 // SAFETY: The color is a valid `UIColor`.
                 unsafe { window.setTintColor(Some(&accent)) };
@@ -202,6 +203,7 @@ define_class!(
             let runtime = runtime();
             window.setRootViewController(Some(runtime.backend().root()));
             window.makeKeyAndVisible();
+            window.measure();
             if runtime.backend().begin() {
                 crate::activity::observe();
                 runtime.start();

@@ -6,6 +6,7 @@
 
 mod account;
 mod activity;
+mod adaptive;
 mod animation;
 mod application;
 mod backend;

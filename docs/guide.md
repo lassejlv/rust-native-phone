@@ -43,6 +43,39 @@ A page without a list or scroll view gets padding and spacing by itself. With on
 
 In a row, spacers take the spare width, then fields and sliders, then the first text.
 
+### Window size and split views
+
+`v.window()` returns `None` until the first layout, then a `WindowMetrics`. The view updates when the window resizes, rotates, changes size class or gets new safe area insets. Use `app.on_window(Msg::Resized)` if `update` also needs those measurements.
+
+- `screen` is the display size. `window` is the space the app actually occupies, which can be smaller during multitasking.
+- `available()` subtracts `safe_area` from the window. All measurements use points on iOS and dp on Android. `start` and `end` follow the reading direction.
+- `width_class` and `height_class` use UIKit traits on iOS and Android window size breakpoints on Android. Both have `SizeClass::Compact`. `Regular` is iOS-only. `Medium`, `Expanded`, `Large` and `ExtraLarge` are Android-only.
+
+Use `v.adaptive_stack(480.0, |v| …)` for a column that becomes a row at 480 points of safe window width. For a list and its selection, use a split view at the root or inside a tab:
+
+```rust,ignore
+v.split_view(
+    s.pane,
+    Msg::Back,
+    |nav| {
+        nav.screen("Notes", |v| {
+            for note in &s.notes {
+                v.button(&note.title, Msg::Select(note.id));
+            }
+        });
+    },
+    |nav| {
+        nav.screen("Note", |v| {
+            v.label(s.selected_text().unwrap_or("Select a note"));
+        });
+    },
+);
+```
+
+On selection, save the ID and set `s.pane = SplitPane::Detail`. On `Msg::Back(SplitPane::Detail)`, set it to `SplitPane::Primary` when leaving the first detail screen. A compact window pushes the detail onto the primary stack. With at least 600 safe points across and neither axis compact or unspecified, both stacks appear side by side in `UISplitViewController` or AndroidX `SlidingPaneLayout`. Resizing doesn't change the selection.
+
+Try **Adaptive layout** in Gallery. Select **Safe area**, narrow the window, then widen it again. In tests, call `app.resize(metrics)` and check `app.is_split()`. `WindowMetrics::android(screen, window, insets)` calculates Android classes on Android and in host tests.
+
 ### Layers and pinned bars
 
 Draw the background first. Children fill the safe area unless you place them with `.layer(horizontal, vertical)` or let them reach behind system bars with `.ignore_safe_area()`. Both settings go on the direct children of `v.layers`.
@@ -900,6 +933,8 @@ Browser sign-in supports custom-scheme redirects with a query, not HTTPS redirec
 The phone may combine repeated response headers. Streaming is for UTF-8 text with lines up to 1 MiB. The app handles SSE fields, event boundaries and reconnection. A stream can time out when the server goes quiet or stop when the phone suspends the app.
 
 Grids create all their cells up front. Use lists for thousands of items. Calendar bounds are whole days, not times of day. Menus are flat lists of commands.
+
+Window measurements describe the app window, not a sheet, pane or individual view. Safe area excludes the keyboard and app bars. Android reports the maximum window bounds as the screen size; the OS can restrict that area. Split views rebuild their native stacks when switching layouts. Keep selection and edits in Rust, not in native scroll position or focus.
 
 Motion applies to individual stack children, not entire navigation, sheet or list transitions. Resizing scales the view’s contents while it moves. Animated numbers are signed 32-bit integers; use a separate label for units.
 
