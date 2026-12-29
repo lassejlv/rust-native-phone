@@ -47,6 +47,12 @@ public final class PhoneActivity extends AppCompatActivity {
   }
 
   @Override
+  public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+    super.onRequestPermissionsResult(request, permissions, results);
+    Notifications.decided(this, request);
+  }
+
+  @Override
   protected void onStart() {
     super.onStart();
     if (shown) {

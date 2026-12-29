@@ -118,6 +118,10 @@ fn details(task: &Task, v: &mut View<Msg>) {
         )
         .segmented();
         v.toggle("Done", task.done, move |done| Msg::SetDone(id, done));
+        v.button("Remind me in an hour", Msg::Remind(id))
+            .icon(Icon::Bell)
+            .style(ButtonStyle::Tonal)
+            .enabled(!task.done);
         v.button("Delete task", Msg::AskRemove(id))
             .style(ButtonStyle::Plain)
             .destructive();

@@ -20,7 +20,7 @@ use rust_native_phone_core::{
     Token,
 };
 
-use crate::{application::runtime, backend::Uikit, photos};
+use crate::{application::runtime, backend::Uikit, notifications, photos};
 
 pub(crate) fn reply(token: Token, reply: Reply) {
     runtime().send(Event::Reply { token, reply });
@@ -49,6 +49,8 @@ pub(crate) fn perform(backend: &Uikit, effect: Effect, mtm: MainThreadMarker) {
         EffectKind::OpenUrl(url) => open_url(token, &url, mtm),
         EffectKind::Share(text) => share(backend, &text, mtm),
         EffectKind::Fetch(request) => fetch(token, &request),
+        EffectKind::Notify(notification) => notifications::show(token, notification),
+        EffectKind::CancelNotification(id) => notifications::cancel(&id),
         EffectKind::PickPhoto => photos::pick(token, mtm),
         EffectKind::TakePhoto => photos::take(token, mtm),
         EffectKind::After(delay) => {

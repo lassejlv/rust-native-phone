@@ -10,6 +10,7 @@ publish = false
 id = "dev.rustnative.gallery"
 name = "Gallery"
 assets = "assets"
+notifications = true
 
 [package.metadata.phone.ios.info-plist]
 NSCameraUsageDescription = "To show the photo you take on the Photos page."

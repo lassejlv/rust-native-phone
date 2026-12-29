@@ -87,3 +87,22 @@ fn a_link_to_a_missing_task_shows_the_list() {
     app.open_link("today://delete/everything");
     assert_eq!(app.state().tasks.len(), 3);
 }
+
+#[test]
+fn a_reminder_opens_its_task_and_goes_away_when_it_is_done() {
+    let mut app = launch();
+    app.tap("Water the plants");
+    app.tap("Remind me in an hour");
+    let effects = app.take_effects();
+    let [EffectKind::Notify(reminder)] = effects.as_slice() else {
+        panic!("expected one notification, got {effects:?}");
+    };
+    assert_eq!(reminder.title, "Water the plants");
+    let link = reminder.link.clone().expect("a tap opens the task");
+    app.go_back();
+    app.open_link(&link);
+    assert!(app.shows("Delete task"));
+    app.set_toggle("Done", true);
+    let cancelled = EffectKind::CancelNotification(reminder.id.clone());
+    assert!(app.take_effects().contains(&cancelled));
+}

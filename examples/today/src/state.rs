@@ -1,9 +1,14 @@
-use rust_native_phone::{Commands, Confirm, Haptic, Role, Router, android, routes, storage};
+use std::time::Duration;
+
+use rust_native_phone::{
+    Commands, Confirm, Haptic, Notification, Role, Route as _, Router, android, routes, storage,
+};
 use serde::{Deserialize, Serialize};
 
 const STORAGE_KEY: &str = "state";
 /// The position of the tab with the tasks.
 const TASKS: usize = 0;
+const HOUR: Duration = Duration::from_secs(60 * 60);
 
 routes! {
     /// Screens in the tasks tab.
@@ -11,6 +16,11 @@ routes! {
         Tasks => "/",
         Task { id: u64 } => "/tasks/{id}",
     }
+}
+
+/// The name of a task's notification.
+fn reminder(id: u64) -> String {
+    format!("task-{id}")
 }
 
 fn start() -> Router<Route> {
@@ -158,6 +168,8 @@ pub enum Msg {
     SetPriority(u64, usize),
     Share(u64),
     Copy(u64),
+    Remind(u64),
+    Reminded(bool),
     AskRemove(u64),
     Remove(u64),
     ShowDone(bool),
@@ -215,6 +227,9 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
             if let Some(task) = s.task(id) {
                 task.done = done;
             }
+            if done {
+                commands.cancel_notification(reminder(id));
+            }
             if s.haptics {
                 commands.haptic(Haptic::Light);
             }
@@ -247,6 +262,22 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
                 commands.haptic(Haptic::Success);
             }
         }
+        Msg::Remind(id) => {
+            if let Some(task) = s.find(id) {
+                commands.notify(
+                    Notification::new(reminder(id), &task.title)
+                        .body(&task.notes)
+                        .after(HOUR)
+                        .link(Route::Task { id }.path()),
+                    Msg::Reminded,
+                );
+            }
+        }
+        Msg::Reminded(true) => commands.alert("Reminder set", "You'll get it in an hour."),
+        Msg::Reminded(false) => commands.alert(
+            "Notifications are off",
+            "Allow them for Today in the phone's settings to get reminders.",
+        ),
         Msg::AskRemove(id) => commands.confirm(
             Confirm::new("Delete this task?")
                 .message("You can't undo this.")
@@ -255,6 +286,7 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Remove(id) => {
             s.tasks.retain(|task| task.id != id);
             s.close_missing();
+            commands.cancel_notification(reminder(id));
             android! {
                 commands.toast("Task deleted");
             }

@@ -151,6 +151,30 @@ fs::copy(photo.path(), files::folder().join("avatar.jpg"))?;
 
 To upload it, send `fs::read(photo.path())?` as the `body` of a request.
 
+## Notifications
+
+An app can remind the user of something later, even when it is closed:
+
+```rust,ignore
+let reminder = Notification::new("task-5", "Water the plants")
+    .after(Duration::from_secs(60 * 60))
+    .link("/tasks/5");
+commands.notify(reminder, Msg::Allowed)
+```
+
+`Msg::Allowed` says whether the user lets the app show notifications. The phone asks the first time, so wait until they do something that needs one. A tap opens the app and sends the link through `App::on_link`, where a router can open it.
+
+The name, `task-5` here, lets a newer notification replace this one, and `commands.cancel_notification("task-5")` take it back. Use `.at(time)` with a `SystemTime` for an exact time. Android may be some minutes late to save power.
+
+Android needs this setting:
+
+```toml
+[package.metadata.phone]
+notifications = true
+```
+
+These come from the app itself. Push notifications from a server aren't supported yet.
+
 ## Data from a server
 
 Keep a `Query` in the state for data that a screen shows. It decodes JSON into your own types:
@@ -205,6 +229,7 @@ Answers and cookies aren't saved on the phone. To show something before the firs
 | `sender()` | Get a handle for sending messages from any thread, for sockets and sync loops |
 | `after(delay, Msg::Tick)` | Wait |
 | `haptic(Haptic::Success)` | Tap the user's finger |
+| `notify(notification, Msg::Allowed)`, `cancel_notification("id")` | Show a notification now or later, or take it back |
 | `pick_photo(Msg::Photo)`, `take_photo(Msg::Photo)` | Get a photo from the user's library or camera |
 | `copy`, `paste`, `share`, `open_url` | Work with other apps |
 | `focus("name")`, `hide_keyboard()` | Move the keyboard to the field with that key, or close it |
@@ -241,6 +266,7 @@ The app gets about 1.7 MB larger for each processor type. `cargo phone check ios
 id = "com.example.notes"          # required
 name = "Notes"
 scheme = "notes"                  # links such as notes://tasks/5
+notifications = true              # lets Android show them
 build = 1                         # raise it for every store upload
 accent = { light = "#171717", dark = "#ededed" }   # or one color
 icon = "icon.png"                 # square, at least 1024 pixels
@@ -276,7 +302,7 @@ The key store's password comes from `PHONE_KEYSTORE_PASSWORD`, and the key's fro
 
 ## Limits
 
-There is no location, notification or video support yet, and no way to upload to the App Store: `cargo phone` signs iOS apps for development only. Rows can't be reordered by dragging. There is no help for translating an app, and the default OK and Cancel buttons are in English.
+There is no location, push notification or video support yet, and no way to upload to the App Store: `cargo phone` signs iOS apps for development only. Rows can't be reordered by dragging. There is no help for translating an app, and the default OK and Cancel buttons are in English.
 
 ## How it works
 

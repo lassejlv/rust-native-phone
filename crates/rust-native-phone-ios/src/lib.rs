@@ -10,6 +10,7 @@ mod controls;
 mod effects;
 mod images;
 mod list;
+mod notifications;
 mod page;
 mod photos;
 mod secrets;

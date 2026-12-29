@@ -334,19 +334,20 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
         ),
     )?;
 
-    let permissions =
-        config
-            .android
-            .permissions
-            .iter()
-            .fold(String::new(), |mut lines, permission| {
-                let _ = writeln!(
-                    lines,
-                    "    <uses-permission android:name=\"{}\" />",
-                    escape(permission)
-                );
-                lines
-            });
+    let needed = config.notifications.then_some(NOTIFICATION_PERMISSIONS);
+    let permissions = needed
+        .iter()
+        .flatten()
+        .copied()
+        .chain(config.android.permissions.iter().map(String::as_str))
+        .fold(String::new(), |mut lines, permission| {
+            let _ = writeln!(
+                lines,
+                "    <uses-permission android:name=\"{}\" />",
+                escape(permission)
+            );
+            lines
+        });
     write(
         &main.join("AndroidManifest.xml"),
         fill(
@@ -354,6 +355,14 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
             &[
                 ("permissions", permissions),
                 ("links", link_filter(config.scheme.as_deref())),
+                (
+                    "notifications",
+                    if config.notifications {
+                        NOTIFICATION_RECEIVER.to_owned()
+                    } else {
+                        String::new()
+                    },
+                ),
                 (
                     "icon",
                     if icon.is_some() {
@@ -367,6 +376,21 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
     )?;
     write_resources(project, &main.join("res"), icon.as_ref())
 }
+
+const NOTIFICATION_PERMISSIONS: [&str; 2] = [
+    "android.permission.POST_NOTIFICATIONS",
+    "android.permission.RECEIVE_BOOT_COMPLETED",
+];
+
+/// Shows notifications at their time, and plans them again after the phone restarts.
+const NOTIFICATION_RECEIVER: &str = r#"        <receiver
+            android:name="dev.rustnative.phone.Notifications"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+"#;
 
 /// Lets other apps and websites open this one through its scheme.
 fn link_filter(scheme: Option<&str>) -> String {

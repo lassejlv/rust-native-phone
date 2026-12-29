@@ -10,6 +10,7 @@ publish = false
 id = "dev.rustnative.today"
 name = "Today"
 scheme = "today"
+notifications = true
 accent = { light = "#171717", dark = "#ededed" }
 icon = "icon.png"
 

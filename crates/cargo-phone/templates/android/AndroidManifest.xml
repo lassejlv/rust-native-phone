@@ -31,5 +31,5 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/rnp_camera" />
         </provider>
-    </application>
+{{notifications}}    </application>
 </manifest>

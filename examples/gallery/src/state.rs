@@ -4,8 +4,8 @@ use std::{
 };
 
 use rust_native_phone::{
-    Answer, Commands, Confirm, Date, FetchError, Haptic, Lifecycle, Photo, PhotoError, Query,
-    Request, Response, Role, SecretError, secrets,
+    Answer, Commands, Confirm, Date, FetchError, Haptic, Lifecycle, Notification, Photo,
+    PhotoError, Query, Request, Response, Role, SecretError, secrets,
 };
 use serde::Deserialize;
 
@@ -217,6 +217,9 @@ pub enum Msg {
     Paste,
     Pasted(Option<String>),
     Share,
+    Notify,
+    Notified(bool),
+    CancelNotification,
     OpenUrl(&'static str),
     Opened(bool),
     Fetch(&'static str),
@@ -346,6 +349,18 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Paste => commands.paste(Msg::Pasted),
         Msg::Pasted(text) => s.log = text.unwrap_or_else(|| "The clipboard is empty".into()),
         Msg::Share => commands.share("Sent from a Rust app"),
+        Msg::Notify => {
+            let soon = Notification::new("gallery", "Hello from Rust")
+                .body("This also shows when the app is closed.")
+                .after(Duration::from_secs(5));
+            commands.notify(soon, Msg::Notified);
+        }
+        Msg::Notified(true) => s.log = "It shows in 5 seconds".into(),
+        Msg::Notified(false) => s.log = "Notifications are off".into(),
+        Msg::CancelNotification => {
+            commands.cancel_notification("gallery");
+            s.log = "Taken back".into();
+        }
         Msg::OpenUrl(url) => commands.open_url(url, Msg::Opened),
         Msg::Opened(opened) => {
             s.log = if opened {
