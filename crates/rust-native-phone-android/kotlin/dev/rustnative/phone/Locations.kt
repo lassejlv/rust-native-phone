@@ -61,14 +61,14 @@ internal class Locations(private val activity: AppCompatActivity) : LocationList
             permissions.getBoolean("location", false) -> REFUSED
             else -> UNDETERMINED
         }
-        Native.position(token, false, status, 0.0, 0.0)
+        Native.position(token, false, status, 0.0, 0.0, Double.NaN)
     }
 
     fun once(token: Int, timeout: Long) {
         val expire = Runnable {
             if (pending.remove(token) != null) {
                 if (pending.isEmpty() && !watching) stop()
-                Native.position(token, false, TIMEOUT, 0.0, 0.0)
+                Native.position(token, false, TIMEOUT, 0.0, 0.0, Double.NaN)
             }
         }
         pending[token] = expire
@@ -141,12 +141,13 @@ internal class Locations(private val activity: AppCompatActivity) : LocationList
     private fun deliver(status: Int, location: Location? = null) {
         val latitude = location?.latitude ?: 0.0
         val longitude = location?.longitude ?: 0.0
+        val accuracy = if (location != null && location.hasAccuracy()) location.accuracy.toDouble() else Double.NaN
         val tokens = takePending()
         val sendWatch = watching
         if (status != FIX) watching = false
         if (!watching) stop()
-        if (sendWatch) Native.position(0, true, status, latitude, longitude)
-        tokens.forEach { Native.position(it, false, status, latitude, longitude) }
+        if (sendWatch) Native.position(0, true, status, latitude, longitude, accuracy)
+        tokens.forEach { Native.position(it, false, status, latitude, longitude, accuracy) }
     }
 
     private fun takePending(): List<Int> {
@@ -166,7 +167,7 @@ internal class Locations(private val activity: AppCompatActivity) : LocationList
     fun close() {
         stop()
         takePending().forEach { token ->
-            main.post { Native.position(token, false, UNAVAILABLE, 0.0, 0.0) }
+            main.post { Native.position(token, false, UNAVAILABLE, 0.0, 0.0, Double.NaN) }
         }
     }
 }

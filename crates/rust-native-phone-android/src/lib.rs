@@ -19,6 +19,7 @@ mod documents;
 mod exports;
 mod gestures;
 mod host;
+mod location;
 #[cfg(feature = "media")]
 mod media;
 mod native;

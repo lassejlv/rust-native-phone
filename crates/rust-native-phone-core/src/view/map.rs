@@ -32,15 +32,67 @@ impl Coordinate {
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum MapStyle {
+    /// Standard Apple street map.
+    #[cfg(not(target_os = "android"))]
+    Standard,
     /// Apple Maps with quieter roads and labels.
     #[cfg(not(target_os = "android"))]
     Muted,
     /// Apple satellite imagery.
     #[cfg(not(target_os = "android"))]
     Satellite,
+    /// Apple satellite imagery with roads and labels.
+    #[cfg(not(target_os = "android"))]
+    Hybrid,
     /// A MapLibre style document at `https://…` or `asset://…`.
     #[cfg(not(target_os = "ios"))]
     Url(String),
+}
+
+/// Which part of a marker row sits on its coordinate.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize),
+    serde(rename_all = "snake_case")
+)]
+pub enum MarkerAnchor {
+    /// Center of the row.
+    #[default]
+    Center,
+    /// Middle of the bottom edge, for a pin with a tip.
+    Bottom,
+}
+
+/// Enabled map gestures. All four are on by default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+pub struct MapGestures {
+    /// Drag to move the map.
+    pub pan: bool,
+    /// Pinch or tap to zoom.
+    pub zoom: bool,
+    /// Turn with two fingers.
+    pub rotate: bool,
+    /// Tilt with two fingers.
+    pub pitch: bool,
+}
+
+impl From<bool> for MapGestures {
+    fn from(enabled: bool) -> Self {
+        Self {
+            pan: enabled,
+            zoom: enabled,
+            rotate: enabled,
+            pitch: enabled,
+        }
+    }
+}
+
+impl Default for MapGestures {
+    fn default() -> Self {
+        true.into()
+    }
 }
 
 /// A path drawn in points above the base map.
@@ -93,6 +145,16 @@ pub enum MapCamera {
     },
     /// Center on each new position passed to [`MapBuilder::user_position`].
     Follow,
+    /// Follow the native user dot. A pan can interrupt tracking.
+    ///
+    /// MapKit requires foreground permission first and supplies its own position.
+    /// MapLibre uses only the positions passed to [`MapBuilder::user_position`].
+    Track {
+        /// Turn the map with the device compass where available.
+        heading: bool,
+        /// Change to resume after the user pans away.
+        revision: u32,
+    },
 }
 
 /// A map as currently described by the view.
@@ -103,14 +165,29 @@ pub struct Map {
     pub style: MapStyle,
     /// Coordinates in child order.
     pub markers: Vec<Coordinate>,
+    /// Attachment points in the same order as `markers`.
+    pub marker_anchors: Vec<MarkerAnchor>,
     /// Paths in drawing order.
     pub lines: Vec<MapLine>,
     /// The latest position provided by the app.
     pub user_position: Option<Coordinate>,
     /// Where the camera should move when the target changes.
     pub camera: Option<MapCamera>,
-    /// Whether pan, zoom, rotate and tilt are enabled.
+    /// Whether any gesture is enabled.
     pub gestures: bool,
+    /// Individual gesture settings.
+    pub gesture_options: MapGestures,
+    /// Whether the map can display its compass.
+    pub shows_compass: bool,
+    /// Whether MapKit can display its scale.
+    #[cfg(not(target_os = "android"))]
+    pub shows_scale: bool,
+    /// MapKit POI visibility. `None` preserves the style's default.
+    #[cfg(not(target_os = "android"))]
+    pub shows_points_of_interest: Option<bool>,
+    /// Show MapKit's own dot even when not tracking.
+    #[cfg(not(target_os = "android"))]
+    pub shows_user_location: bool,
 }
 
 /// Adds marker views and lines to a map.
@@ -129,10 +206,19 @@ impl<M: 'static> View<M> {
         let map = Map {
             style,
             markers: vec![],
+            marker_anchors: vec![],
             lines: vec![],
             user_position: None,
             camera: None,
             gestures: true,
+            gesture_options: MapGestures::default(),
+            shows_compass: true,
+            #[cfg(not(target_os = "android"))]
+            shows_scale: false,
+            #[cfg(not(target_os = "android"))]
+            shows_points_of_interest: None,
+            #[cfg(not(target_os = "android"))]
+            shows_user_location: false,
         };
         self.group(Element::Map(Box::new(map)), |view| {
             body(&mut MapBuilder { view })
@@ -158,8 +244,24 @@ impl<M: 'static> MapBuilder<'_, M> {
         at: Coordinate,
         body: impl FnOnce(&mut View<M>),
     ) -> Handle<'_, M, Stack> {
+        self.anchored_marker(key, at, MarkerAnchor::Center, body)
+    }
+
+    /// Add a tappable row attached to a coordinate by its center or bottom edge.
+    ///
+    /// # Panics
+    /// If the coordinate is outside the valid latitude or longitude range.
+    pub fn anchored_marker(
+        &mut self,
+        key: impl ToString,
+        at: Coordinate,
+        anchor: MarkerAnchor,
+        body: impl FnOnce(&mut View<M>),
+    ) -> Handle<'_, M, Stack> {
         assert!(at.is_valid(), "invalid marker coordinate");
-        self.map().markers.push(at);
+        let map = self.map();
+        map.markers.push(at);
+        map.marker_anchors.push(anchor);
         self.view.row(body).key(key)
     }
 
@@ -207,8 +309,37 @@ impl<M> Handle<'_, M, Map> {
         self.set(|map| map.camera = Some(camera))
     }
 
-    /// Enable or disable map gestures. Marker taps still work.
-    pub fn gestures(self, enabled: bool) -> Self {
-        self.set(|map| map.gestures = enabled)
+    /// Pass a bool for all gestures or [`MapGestures`] for individual controls.
+    /// Marker taps still work when all gestures are disabled.
+    pub fn gestures(self, gestures: impl Into<MapGestures>) -> Self {
+        let options = gestures.into();
+        self.set(|map| {
+            map.gestures = options.pan || options.zoom || options.rotate || options.pitch;
+            map.gesture_options = options;
+        })
+    }
+
+    /// Allow the native compass to appear when rotated. On by default.
+    pub fn shows_compass(self, show: bool) -> Self {
+        self.set(|map| map.shows_compass = show)
+    }
+
+    /// Allow MapKit to show a distance scale while zooming.
+    #[cfg(not(target_os = "android"))]
+    pub fn shows_scale(self, show: bool) -> Self {
+        self.set(|map| map.shows_scale = show)
+    }
+
+    /// Include or exclude all MapKit points of interest on labeled maps.
+    #[cfg(not(target_os = "android"))]
+    pub fn shows_points_of_interest(self, show: bool) -> Self {
+        self.set(|map| map.shows_points_of_interest = Some(show))
+    }
+
+    /// Show MapKit's foreground user dot instead of an app-supplied pin.
+    /// Requires prior permission. [`MapCamera::Track`] implies this setting.
+    #[cfg(not(target_os = "android"))]
+    pub fn shows_user_location(self, show: bool) -> Self {
+        self.set(|map| map.shows_user_location = show)
     }
 }

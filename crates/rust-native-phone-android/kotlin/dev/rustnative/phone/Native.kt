@@ -64,7 +64,7 @@ internal object Native {
         screenWidth: Float, screenHeight: Float, width: Float, height: Float,
         top: Float, start: Float, bottom: Float, end: Float,
     )
-    @JvmStatic external fun position(token: Int, watch: Boolean, status: Int, latitude: Double, longitude: Double)
+    @JvmStatic external fun position(token: Int, watch: Boolean, status: Int, latitude: Double, longitude: Double, accuracy: Double)
     @JvmStatic external fun link(link: String)
     @JvmStatic external fun notificationPermission(token: Int, status: String)
     @JvmStatic external fun push(kind: String, value: String)
