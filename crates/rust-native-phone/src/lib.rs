@@ -71,6 +71,7 @@ pub use rust_native_phone_core::{
 };
 pub use rust_native_phone_core::{Coordinate, Map, MapBuilder, MapCamera, MapLine, MapStyle};
 pub use rust_native_phone_core::{DateTime, Time};
+pub use rust_native_phone_core::{DragItem, Gesture, Reorder, SwipeDirection};
 pub use rust_native_phone_core::{LocationError, LocationPermission};
 pub use rust_native_phone_core::{Size, SizeClass, SplitPane, WindowMetrics};
 pub use rust_native_phone_core::{Strings, StringsError};

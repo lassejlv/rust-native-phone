@@ -225,6 +225,8 @@ pub struct Insets {
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Stack {
+    /// Extra input to recognize on this surface.
+    pub gestures: Option<Box<crate::Gestures>>,
     /// Actions available on a long press.
     pub menu: Vec<String>,
     /// Hide the keyboard as soon as a scroll drag starts.
@@ -250,6 +252,7 @@ pub struct Stack {
 impl Stack {
     pub(crate) fn new(align: Align) -> Self {
         Self {
+            gestures: None,
             dismiss_keyboard_on_drag: false,
             menu: Vec::new(),
             spacing: 8.0,
@@ -615,6 +618,8 @@ pub struct SwipeAction {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Row {
+    /// This section accepts drops of its own rows.
+    pub reorderable: bool,
     /// Actions available on a long press.
     pub menu: Vec<String>,
     /// Whether it can be tapped.

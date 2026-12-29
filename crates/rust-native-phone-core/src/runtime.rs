@@ -147,7 +147,14 @@ impl<B: Backend> Runtime<B> {
             }
             let touched = match &event {
                 Event::Input {
-                    slot: Slot::Location,
+                    slot:
+                        Slot::Location
+                        | Slot::Pinch
+                        | Slot::Rotation
+                        | Slot::DoubleTap
+                        | Slot::DirectionalSwipe
+                        | Slot::Drop
+                        | Slot::Reorder,
                     ..
                 } => None,
                 Event::Input { node, .. } => Some(*node),

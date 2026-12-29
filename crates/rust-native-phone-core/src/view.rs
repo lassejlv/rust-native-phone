@@ -2,6 +2,7 @@ use std::{fmt, marker::PhantomData, ops::RangeInclusive};
 
 pub(crate) mod adaptive;
 mod calendar;
+pub(crate) mod gestures;
 pub(crate) mod layers;
 pub(crate) mod map;
 mod menus;
@@ -48,6 +49,18 @@ pub enum Slot {
     Location,
     /// A link in a rich label; the value is its index among the links.
     TextLink,
+    /// Two taps recognized as one gesture.
+    DoubleTap,
+    /// A two-finger change in scale.
+    Pinch,
+    /// A two-finger rotation.
+    Rotation,
+    /// A directional swipe, not a list action.
+    DirectionalSwipe,
+    /// A matching local drag landed here.
+    Drop,
+    /// A row moved within this section.
+    Reorder,
 }
 
 /// The new value that came with an event.
@@ -71,6 +84,14 @@ pub enum Value {
     Time(Time),
     /// A picked calendar day and time.
     DateTime(DateTime),
+    /// Scale or angle, relative to the start of this gesture.
+    Gesture(crate::Gesture),
+    /// Physical direction of a swipe.
+    Direction(crate::SwipeDirection),
+    /// Local item accepted by this destination.
+    Drop(crate::DragItem),
+    /// A proposed change to the order of a section.
+    Reorder(crate::Reorder),
 }
 
 pub(crate) type Handler<M> = Box<dyn FnOnce(Value) -> Option<M>>;

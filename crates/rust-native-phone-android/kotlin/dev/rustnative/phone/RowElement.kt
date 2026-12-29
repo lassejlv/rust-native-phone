@@ -20,6 +20,7 @@ internal class RowElement(host: Host, id: Int) : Element(host, id) {
     private val root = ListItemLayout(host.context())
     private val card = ListItemCardView(host.context(), null, R.attr.listItemCardViewSegmentedStyle)
     private val content = StackLayout(host.context(), true)
+    private val drag = LocalDrag(card, id)
     private val accessibilityActions = mutableListOf<Int>()
     private var chevron: ImageView? = null
     private var reveal: ListItemRevealLayout? = null
@@ -36,7 +37,8 @@ internal class RowElement(host: Host, id: Int) : Element(host, id) {
     }
 
     /** Round the corners that face the end of the group. */
-    fun place(position: Int, count: Int) {
+    fun place(position: Int, count: Int, section: Int) {
+        drag.section = section
         root.updateAppearance(position, count)
     }
 
@@ -50,6 +52,7 @@ internal class RowElement(host: Host, id: Int) : Element(host, id) {
         card.setOnClickListener(listener)
         card.isClickable = tappable
         Menus.context(card, id, props.getBoolean("holdable"), props.getJSONArray("menu"))
+        drag.apply(props)
         showChevron(props.getBoolean("chevron"))
         val actions = props.getJSONArray("swipes")
         val described = actions.toString()

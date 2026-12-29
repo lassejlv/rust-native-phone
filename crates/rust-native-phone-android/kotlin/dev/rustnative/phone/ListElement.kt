@@ -23,6 +23,7 @@ internal class ListElement(host: Host, id: Int) : Element(host, id) {
         val id: Int,
         val title: String = "",
         val position: Int = 0,
+        val section: Int = 0,
         val count: Int = 0
     ) {
         /** Only the first and last row of a group look different, so other moves don't matter. */
@@ -91,7 +92,7 @@ internal class ListElement(host: Host, id: Int) : Element(host, id) {
                 next.add(Item(GAP, section))
             }
             for (row in 0 until count) {
-                next.add(Item(ROW, sections[i++], position = row, count = count))
+                next.add(Item(ROW, sections[i++], position = row, section = section, count = count))
             }
             if (titles.footer.isNotEmpty()) {
                 next.add(Item(FOOTER, section, titles.footer))
@@ -221,7 +222,7 @@ internal class ListElement(host: Host, id: Int) : Element(host, id) {
                 Element.detach(view)
                 frame.addView(view)
             }
-            row.place(item.position, item.count)
+            row.place(item.position, item.count, item.section)
         }
     }
 

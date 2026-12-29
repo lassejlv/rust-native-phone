@@ -53,6 +53,7 @@ internal class ScrollElement(host: Host, id: Int, val horizontal: Boolean) : Ele
         drag.enabled = props.getBoolean("dismiss_keyboard_on_drag")
         StackElement.applyStack(stack, props)
         StackElement.applySurface(id, scroll, props)
+        stack.applyGestures(id, scroll, props)
     }
 
     override fun setChildren(children: List<Element>) {

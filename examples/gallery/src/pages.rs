@@ -40,6 +40,7 @@ pub fn app(s: &State, v: &mut View<Msg>) {
         }
         let screen = nav.screen(page.title(), |v| match page {
             Page::LongList => long_list(s, v),
+            Page::Reorder => s.gestures.list(v),
             Page::Layers => crate::layers::view(&s.layers, v),
             Page::Search => search(s, v),
             Page::Photos => photos(s, v),
@@ -84,6 +85,7 @@ fn content(page: Page, s: &State, v: &mut View<Msg>) {
         Page::Choices => choices(s, v),
         Page::Progress => progress(s, v),
         Page::Motion => s.motion.view(v),
+        Page::Gestures => s.gestures.view(v),
         Page::Dialogs => dialogs(s, v),
         Page::Translations => crate::translations::view(&s.translations, v),
         Page::Phone => phone(s, v),
@@ -98,6 +100,7 @@ fn content(page: Page, s: &State, v: &mut View<Msg>) {
         Page::Maps => crate::maps::view(&s.maps, v),
         Page::LongList
         | Page::Adaptive
+        | Page::Reorder
         | Page::Layers
         | Page::Search
         | Page::Photos

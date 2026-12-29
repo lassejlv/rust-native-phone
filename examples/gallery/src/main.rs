@@ -4,6 +4,7 @@ mod account;
 mod activities;
 mod adaptive;
 mod controls;
+mod gestures;
 mod layers;
 mod maps;
 mod motion;

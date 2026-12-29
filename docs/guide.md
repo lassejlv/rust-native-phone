@@ -221,6 +221,63 @@ v.list(|list| {
 
 Give each row a key from the data, not its position, so it animates correctly. A row's native views are made when it first scrolls into sight. The `view` function still describes every row on every update. That took 1.4 ms for 5,000 rows on an iPhone simulator and about 8 ms on an Android emulator. For far longer lists, keep a window of the data in the state.
 
+### Gestures, local drops and reordering
+
+Attach gestures to a row or column. A single tap waits for the double-tap interval only if you request both. A recognized double tap sends just `Reset`. A swipe reports a physical `SwipeDirection` (`Left`, `Right`, `Up` or `Down`); a list row's `.swipe(...)` still reveals actions instead.
+
+```rust,ignore
+v.column(|v| { v.label(&s.caption); })
+    .padding(32.0)
+    .key("print")
+    .on_tap(Msg::Next)
+    .on_double_tap(Msg::Reset)
+    .on_swipe(Msg::Swipe)
+    .on_pinch(Msg::Zoom)
+    .on_rotation(Msg::Turn)
+    .on_drop("ink", Msg::Paint);
+
+v.row(|v| { v.label("Moss"); })
+    .draggable(DragItem::new("ink", "moss"))
+    .on_tap(Msg::UseMoss);
+```
+
+Pinch and rotation can run together. Each sends `Gesture::Began(value)`, `Changed(value)`, then `Ended(value)` or `Cancelled`. Pinch reports a scale factor starting at 1, rotation an angle in radians starting at 0, positive clockwise. Preview against the original value rather than accumulating every sample:
+
+```rust,ignore
+match gesture {
+    Gesture::Began(f) | Gesture::Changed(f) => s.preview = Some(s.scale * f),
+    Gesture::Ended(f) => {
+        s.scale *= f;
+        s.preview = None;
+    }
+    Gesture::Cancelled => s.preview = None,
+}
+```
+
+Hold and drag **Moss** onto the print to receive `Msg::Paint(DragItem { kind, id })`. Only matching types land. Use nonempty strings and look up the item in your own data. Dropping elsewhere, cancelling or removing the source doesn't send a message. Keep a visible alternative for actions people can't discover or perform by touch.
+
+To let people reorder a list, attach `on_reorder` to a section with unique, nonempty row keys:
+
+```rust,ignore
+v.list(|list| {
+    list.section("Steps", |rows| {
+        for step in &s.steps {
+            rows.row(step.id, |v| { v.label(&step.title); });
+        }
+    }).on_reorder(Msg::Move);
+});
+
+// In update:
+if let Msg::Move(change) = msg {
+    let step = s.steps.remove(change.from);
+    s.steps.insert(change.to, step);
+}
+```
+
+`Reorder` names the dragged `key`, the `target` key under the finger, and their zero-based positions at drop time. `to` is the final index, even when moving down. The framework sends one request on drop, never when rendering. Ignore it to keep the current order. For a filtered section, use the keys to update the underlying collection instead of indexing it directly.
+
+Try **Gestures** and **Reorder a list** in Gallery. In `Tester`, use `double_tap("print")`, `swipe_direction("print", SwipeDirection::Left)`, `pinch("print", Gesture::Cancelled)` and `rotate("print", Gesture::Ended(1.0))`. `drag_and_drop("Moss", "print")` or `drag_and_drop("Sketch", "Review")` returns whether a drop was accepted.
+
 ### Going between screens
 
 List the places in your app and keep a `Router` in the state:
@@ -942,7 +999,9 @@ Pinned bars and draggable sheets are direct children of `v.layers`. Use one bar 
 
 Live Activities support one Swift attributes type per app and ActivityKit's 4 KB data limit. The app supplies the widget and any server for APNs updates. Android ongoing notifications don't start a background service.
 
-Location is foreground only. Maps don't provide routing or offline tile downloads. There is no video support yet. Push doesn't run Rust work in the background or send notifications from a server for you. Rows can't be reordered by dragging. Translations don't handle plural rules or change the language of system UI.
+Drags carry one in-app reference, not files, clipboard data or items from other apps. Reordering is by dropping on a visible row in the same section, not between sections or into an empty list. There is no guaranteed edge autoscroll. A context menu or long press takes precedence over lifting that surface. A scroll view can claim a swipe along its scrolling axis. Use a separate surface for gestures that compete with controls or scrolling.
+
+Location is foreground only. Maps don't provide routing or offline tile downloads. There is no video support yet. Push doesn't run Rust work in the background or send notifications from a server for you. Translations don't handle plural rules or change the language of system UI.
 
 Fonts take one face per asset, not a font collection. Stack corners shape the background, not a crop for child views. Gradients have two colors. Blur isn't a way to hide sensitive data. Android backdrop blur doesn't capture separate windows or `SurfaceView` content. Drawings have one accessibility label and no hit testing per shape. The headless tester checks properties and messages, not pixels.
 
