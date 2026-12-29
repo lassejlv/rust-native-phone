@@ -1,3 +1,5 @@
+mod radios;
+
 use std::{
     collections::BTreeMap,
     env,
@@ -370,6 +372,7 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
             include_str!("../templates/android/AndroidManifest.xml"),
             &[
                 ("permissions", permissions),
+                ("radio_permissions", radios::manifest(&config.android)),
                 ("application", when_fcm(FCM_APPLICATION)),
                 ("push", when_fcm(FCM_SERVICE)),
                 ("links", link_filter(config.scheme.as_deref())),

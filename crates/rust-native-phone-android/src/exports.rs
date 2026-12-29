@@ -271,6 +271,11 @@ extern "system" fn Java_dev_rustnative_phone_Native_reply<'local>(
             3 => Reply::Text(text(env, &content)?),
             4 => Reply::Flag(index != 0),
             64 | 65 => crate::account::sign_in_reply(kind, index, text(env, &content)?),
+            160 => Reply::Radio(
+                text(env, &content)?
+                    .and_then(|json| serde_json::from_str(&json).ok())
+                    .unwrap_or(Err(rust_native_phone_core::RadioError::Failed)),
+            ),
             5 => {
                 let text = text(env, &content)?.unwrap_or_default();
                 Reply::Photo(match index {

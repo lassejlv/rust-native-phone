@@ -17,6 +17,7 @@ pub type Waker = Arc<dyn Fn() + Send + Sync>;
 pub(crate) enum Callback<M> {
     Once(Box<dyn FnOnce(Reply) -> Option<M>>),
     Stream(Stream<M>),
+    Bluetooth(Box<dyn Fn(Result<crate::BleEvent, crate::RadioError>) -> M>),
 }
 
 pub(crate) struct Pending<M> {
@@ -52,7 +53,7 @@ impl<M: 'static> Commands<M> {
         }
     }
 
-    fn push(&mut self, kind: EffectKind) {
+    pub(crate) fn push(&mut self, kind: EffectKind) {
         self.pending.push(Pending {
             effect: Effect {
                 token: next_token(),

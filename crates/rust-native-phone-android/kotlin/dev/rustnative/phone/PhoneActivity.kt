@@ -41,9 +41,11 @@ class PhoneActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         Account.resumed()
+        host.radios.resume()
     }
 
     override fun onPause() {
+        host.radios.pause()
         Account.paused()
         super.onPause()
     }
@@ -63,6 +65,7 @@ class PhoneActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         Notifications.decided(this, requestCode, grantResults.isNotEmpty())
         host.locationDecided(requestCode)
+        host.radios.permission(requestCode, grantResults)
     }
 
     override fun onStart() {
@@ -73,6 +76,7 @@ class PhoneActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        host.radios.stop()
         (application as? PushProvider)?.foreground = false
         if (!isChangingConfigurations) Native.lifecycle(false)
         super.onStop()

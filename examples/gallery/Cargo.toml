@@ -18,9 +18,19 @@ resources = ["resources/PrivacyInfo.xcprivacy", "resources/da.lproj"]
 
 [package.metadata.phone.ios.info-plist]
 NSCameraUsageDescription = "To show the photo you take on the Photos page."
+NSBluetoothAlwaysUsageDescription = "Find nearby Bluetooth accessories that advertise their battery level."
+NFCReaderUsageDescription = "Read a sample tag or write a short message when you choose."
 NSLocationWhenInUseUsageDescription = "Show your position on the Gallery map when you choose to locate or follow yourself."
 
+[package.metadata.phone.ios.device-entitlements]
+"com.apple.developer.nfc.readersession.formats" = ["TAG"]
+
+[package.metadata.phone.ios.store-entitlements]
+"com.apple.developer.nfc.readersession.formats" = ["TAG"]
+
 [package.metadata.phone.android]
+bluetooth = true
+nfc = true
 dependencies = ["org.maplibre.gl:android-sdk:11.13.5"]
 permissions = ["android.permission.POST_PROMOTED_NOTIFICATIONS", "android.permission.ACCESS_COARSE_LOCATION", "android.permission.ACCESS_FINE_LOCATION"]
 
@@ -34,7 +44,7 @@ id = "dev.rustnative.gallery.widget"
 folder = "widget"
 
 [dependencies]
-rust-native-phone.workspace = true
+rust-native-phone = { workspace = true, features = ["bluetooth", "nfc"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

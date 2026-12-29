@@ -7,6 +7,14 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+bluetooth = ["dep:objc2-core-bluetooth"]
+nfc = ["dep:objc2-core-nfc"]
+
+[target.'cfg(all(target_os = "ios", not(any(target_abi = "sim", target_arch = "x86_64"))))'.dependencies]
+objc2-core-bluetooth = { version = "0.3", optional = true }
+objc2-core-nfc = { version = "0.3", optional = true }
+
 [target.'cfg(target_os = "ios")'.dependencies]
 block2 = "0.6"
 dispatch2 = "0.3"

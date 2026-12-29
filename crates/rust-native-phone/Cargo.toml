@@ -14,6 +14,8 @@ categories = ["gui", "os::ios-apis"]
 default = ["json"]
 # Reads and writes JSON in requests, through serde.
 json = ["rust-native-phone-core/json"]
+bluetooth = ["rust-native-phone-ios/bluetooth"]
+nfc = ["rust-native-phone-ios/nfc"]
 
 [dependencies]
 rust-native-phone-core.workspace = true

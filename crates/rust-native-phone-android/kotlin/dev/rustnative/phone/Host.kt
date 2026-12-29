@@ -39,6 +39,7 @@ internal class Host(private val activity: AppCompatActivity) {
     private val elements = SparseArray<Element>()
     private val locationService = lazy { Locations(activity) }
     private val locations by locationService
+    val radios = Radios(activity)
     private val changedLists = linkedSetOf<ListElement>()
     private val sheets = linkedSetOf<Presentation>()
     private val dialogs = mutableListOf<AlertDialog>()
@@ -196,6 +197,7 @@ internal class Host(private val activity: AppCompatActivity) {
 
     /** The activity is going away. The app's state lives on in Rust. */
     fun close() {
+        radios.stop()
         if (locationService.isInitialized()) locations.close()
         for (i in 0 until elements.size()) elements.valueAt(i).stopMotion()
         sheets.forEach { it.close() }
@@ -319,6 +321,7 @@ internal class Host(private val activity: AppCompatActivity) {
     }
 
     fun locationPermission(token: Int) = locations.permission(token)
+    fun radio(token: Int, request: String) = radios.perform(token, JSONObject(request))
     fun location(token: Int, timeout: Long) = locations.once(token, timeout)
     fun watchLocation(enabled: Boolean) = locations.watch(enabled)
     fun locationDecided(request: Int) {

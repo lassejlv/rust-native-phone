@@ -234,6 +234,7 @@ define_class!(
 
         #[unsafe(method(sceneDidEnterBackground:))]
         fn did_enter_background(&self, _scene: &UIScene) {
+            crate::radios::background();
             runtime().send(Event::Lifecycle(Lifecycle::Background));
         }
     }

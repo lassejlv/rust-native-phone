@@ -472,6 +472,16 @@ impl<S: 'static, M: 'static> Tester<S, M> {
             .collect()
     }
 
+    /// Take radio effects. Use `answer` repeatedly on a connect effect until a terminal error.
+    pub fn take_radio_requests(&mut self) -> Vec<Effect> {
+        self.runtime
+            .backend()
+            .effects
+            .borrow_mut()
+            .extract_if(.., |effect| matches!(effect.kind, EffectKind::Radio(_)))
+            .collect()
+    }
+
     /// Answer one of the [requests](Self::take_requests).
     pub fn answer(&mut self, request: &Effect, reply: Reply) {
         let token = request.token;
@@ -486,8 +496,18 @@ impl<S: 'static, M: 'static> Tester<S, M> {
     fn next_token(&self, reply: &Reply) -> Option<Token> {
         let mut effects = self.runtime.backend().effects.borrow_mut();
         let next = effects.iter().position(|effect| {
+            if let EffectKind::Radio(request) = &effect.kind {
+                if !request.accepts(reply) {
+                    return false;
+                }
+            } else if matches!(reply, Reply::Radio(_)) {
+                return false;
+            }
             effect.kind.has_reply() && self.app.borrow().awaiting(effect.token)
         })?;
+        if matches!(reply, Reply::Radio(Ok(crate::RadioReply::Bluetooth(_)))) {
+            return Some(effects[next].token);
+        }
         if matches!(effects[next].kind, EffectKind::StreamLines(_))
             && matches!(reply, Reply::Response(Ok(_)) | Reply::Chunk(_))
         {
