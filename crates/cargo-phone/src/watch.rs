@@ -18,16 +18,17 @@ const PAUSE: Duration = Duration::from_millis(400);
 /// Run until the user stops it. `open` builds and opens the app, and returns the command that
 /// shows what it prints. Its last argument says whether the app was opened before.
 pub(crate) fn run(
+    mut project: Project,
     package: Option<&str>,
     open: impl Fn(&Project, bool) -> Result<Command>,
 ) -> Result<()> {
-    let mut project = Project::load(package)?;
     let mut again = false;
     loop {
         let files = Files::find(&project);
         let app = open(&project, again).and_then(|mut logs| Ok(logs.spawn()?));
         let mut app = match app {
             Ok(app) => {
+                again = true;
                 println!("Save a file to build again, or press Ctrl+C to stop");
                 Some(app)
             }
@@ -54,7 +55,6 @@ pub(crate) fn run(
             let _ = app.kill();
             app.wait()?;
         }
-        again = true;
     }
 }
 
