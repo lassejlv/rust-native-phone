@@ -11,6 +11,8 @@ mod animation;
 mod app;
 mod commands;
 mod device;
+#[cfg(debug_assertions)]
+mod devtools;
 mod drawing;
 mod effect;
 mod element;

@@ -32,6 +32,8 @@ type LinkFn<M> = Box<dyn Fn(String) -> M>;
 /// An app: its state, how to show it and how it changes.
 pub struct App<S, M> {
     pub(crate) state: S,
+    #[cfg(debug_assertions)]
+    pub(crate) development: crate::devtools::Development<S, M>,
     view: ViewFn<S, M>,
     update: UpdateFn<S, M>,
     config: Config,
@@ -65,6 +67,8 @@ impl<S: 'static, M: 'static> App<S, M> {
     ) -> Self {
         Self {
             state,
+            #[cfg(debug_assertions)]
+            development: crate::devtools::Development::new(),
             view: Box::new(view),
             update: Box::new(update),
             config: Config::default(),
@@ -345,6 +349,10 @@ impl<S: 'static, M: 'static> Program for Running<S, M> {
     fn start(&mut self, language: &str) -> Outcome {
         self.app.translations.set_device_language(language);
         let message = self.app.start.take();
+        #[cfg(debug_assertions)]
+        let message = message
+            .into_iter()
+            .chain(self.app.development.restore.take());
         let mut outcome = self.update(message);
         if self.app.push.is_some()
             && !outcome
@@ -370,6 +378,8 @@ impl<S: 'static, M: 'static> Program for Running<S, M> {
     }
 
     fn bind(&mut self, ids: Vec<NodeId>, tree: &crate::Tree) -> Option<NodeId> {
+        #[cfg(debug_assertions)]
+        self.app.development.rendered(&self.app.state, tree);
         self.ids = ids;
         self.handlers.iter().rev().find_map(|(index, slot, _)| {
             let id = self.ids[*index];
@@ -378,6 +388,10 @@ impl<S: 'static, M: 'static> Program for Running<S, M> {
     }
 
     fn handle(&mut self, event: Event) -> Option<Outcome> {
+        #[cfg(debug_assertions)]
+        if let Event::Input { node, slot, .. } = &event {
+            self.app.development.input(*node, *slot);
+        }
         self.process(event)
     }
 }

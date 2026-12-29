@@ -210,6 +210,7 @@ fn compile(project: &Project, args: &BuildArgs, tools: &Toolchain, abi: Abi) -> 
     let variable = abi.rust.replace('-', "_");
     let archiver = clang.with_file_name("llvm-ar");
     let mut cargo = project.cargo("rustc", abi.rust);
+    args.devtools.configure(&mut cargo);
     if args.release {
         cargo.arg("--release");
     }
@@ -252,10 +253,10 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
         .android_backend
         .as_deref()
         .context("the app doesn't depend on rust-native-phone")?;
-    let icon = config
+    let mut icon = config
         .icon
         .as_ref()
-        .map(|icon| AppIcon::open(&project.dir.join(icon)))
+        .map(|icon| project.icons.open(&project.dir.join(icon)))
         .transpose()?;
 
     write(
@@ -392,7 +393,7 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
             ],
         ),
     )?;
-    write_resources(project, &main.join("res"), icon.as_ref())
+    write_resources(project, &main.join("res"), icon.as_deref_mut())
 }
 
 const GOOGLE_SERVICES_PLUGIN: &str = "    id 'com.google.gms.google-services' version '4.6.0'\n";
@@ -458,7 +459,7 @@ fn signing_block(project: &Project, signing: &Signing) -> String {
     )
 }
 
-fn write_resources(project: &Project, res: &Path, icon: Option<&AppIcon>) -> Result<()> {
+fn write_resources(project: &Project, res: &Path, icon: Option<&mut AppIcon>) -> Result<()> {
     write(
         &res.join("values/app.xml"),
         format!(
@@ -741,6 +742,7 @@ mod tests {
             java: "java".into(),
         };
         let mut project = Project {
+            icons: Default::default(),
             package: "example".into(),
             version: "1.0".into(),
             config: crate::config::Config::parse(

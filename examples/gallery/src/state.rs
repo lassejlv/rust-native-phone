@@ -252,6 +252,8 @@ pub enum Msg {
     Open(Page),
     Back,
     Press,
+    #[cfg(debug_assertions)]
+    RestorePresses(u32),
     Name(String),
     Email(String),
     Password(String),
@@ -347,6 +349,11 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         },
         Msg::Streaming(msg) => s.streaming.update(msg, commands),
         Msg::Press => s.presses += 1,
+        #[cfg(debug_assertions)]
+        Msg::RestorePresses(count) => {
+            s.open = Some(Page::Buttons);
+            s.presses = count;
+        }
         Msg::Name(text) => s.name = text,
         Msg::Email(text) => s.email = text,
         Msg::Password(text) => s.password = text,

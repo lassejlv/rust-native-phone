@@ -23,6 +23,8 @@ use rust_native_phone_core::{App, Device};
 ///
 /// If called more than once or away from the main thread.
 pub fn run<S: 'static, M: 'static>(app: App<S, M>) {
+    #[cfg(all(debug_assertions, any(target_os = "ios", target_os = "android")))]
+    let app = crate::devtools::launch(app);
     #[cfg(target_os = "ios")]
     rust_native_phone_ios::run(app);
     #[cfg(target_os = "android")]

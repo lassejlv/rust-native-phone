@@ -159,7 +159,7 @@ fn text(v: &mut View<Msg>) {
         .accessibility("Mountains at dusk");
 }
 
-fn buttons(s: &State, v: &mut View<Msg>) {
+pub(crate) fn buttons(s: &State, v: &mut View<Msg>) {
     v.label(format!("Pressed {} times", s.presses));
     v.button("Filled", Msg::Press);
     v.button("Tonal", Msg::Press).style(ButtonStyle::Tonal);
@@ -200,7 +200,7 @@ fn inputs(s: &State, v: &mut View<Msg>) {
     ));
 }
 
-fn choices(s: &State, v: &mut View<Msg>) {
+pub(crate) fn choices(s: &State, v: &mut View<Msg>) {
     v.toggle("Airplane mode", s.airplane, Msg::Airplane);
     v.divider();
     v.label(format!("Volume {:.0}", s.volume));

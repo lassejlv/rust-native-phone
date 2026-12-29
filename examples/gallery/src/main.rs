@@ -3,6 +3,8 @@
 mod account;
 mod activities;
 mod controls;
+#[cfg(debug_assertions)]
+mod devtools;
 mod layers;
 mod maps;
 mod motion;
@@ -19,11 +21,12 @@ mod translations;
 use rust_native_phone::App;
 
 fn main() {
-    rust_native_phone::run(
-        App::new(state::State::default(), pages::app, state::update)
-            .on_push(push::event)
-            .translations(translations::FILES)
-            .expect("Gallery ships valid translations")
-            .on_lifecycle(state::Msg::Lifecycle),
-    );
+    let app = App::new(state::State::default(), pages::app, state::update)
+        .on_push(push::event)
+        .translations(translations::FILES)
+        .expect("Gallery ships valid translations")
+        .on_lifecycle(state::Msg::Lifecycle);
+    #[cfg(debug_assertions)]
+    let app = devtools::register(app);
+    rust_native_phone::run(app);
 }
