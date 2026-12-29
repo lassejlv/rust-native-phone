@@ -55,10 +55,11 @@ pub enum Page {
     Maps,
     Bluetooth,
     Nfc,
+    BackgroundLocation,
 }
 
 impl Page {
-    pub const ALL: [Self; 40] = [
+    pub const ALL: [Self; 41] = [
         Self::Bundle,
         Self::Text,
         Self::Styling,
@@ -99,6 +100,7 @@ impl Page {
         Self::Maps,
         Self::Bluetooth,
         Self::Nfc,
+        Self::BackgroundLocation,
     ];
 
     pub fn title(self) -> &'static str {
@@ -146,6 +148,7 @@ impl Page {
             Self::Maps => "Maps and location",
             Self::Bluetooth => "Bluetooth accessories",
             Self::Nfc => "NFC tags",
+            Self::BackgroundLocation => "Background location",
         }
     }
 }
@@ -238,6 +241,7 @@ pub struct State {
     pub activities: crate::activities::State,
     pub maps: crate::maps::State,
     pub radios: crate::radios::State,
+    pub background_location: crate::background_location::Demo,
 }
 
 /// A speed test that is under way.
@@ -301,6 +305,7 @@ impl Default for State {
             activities: crate::activities::State::default(),
             maps: crate::maps::State::default(),
             radios: crate::radios::State::default(),
+            background_location: crate::background_location::Demo::default(),
         }
     }
 }
@@ -312,6 +317,7 @@ pub enum Msg {
     PreviewLink(String),
     Maps(crate::maps::Msg),
     Radio(crate::radios::Msg),
+    BackgroundLocation(crate::background_location::Step),
     Account(crate::account::Action),
     Biometrics(crate::biometrics::Msg),
     Purchases(crate::purchases::Action),
@@ -400,6 +406,7 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
                 s.links.received = Some(id);
             }
         }
+        Msg::BackgroundLocation(step) => s.background_location.advance(step),
         Msg::Account(action) => crate::account::update(&mut s.account, action, commands),
         Msg::Biometrics(msg) => s.biometrics.update(msg, commands),
         Msg::Purchases(action) => s.purchases.update(action, commands),

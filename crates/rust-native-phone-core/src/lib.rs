@@ -12,6 +12,7 @@ mod app;
 #[cfg(feature = "background-jobs")]
 #[doc(hidden)]
 pub mod background;
+mod background_location;
 mod biometrics;
 mod commands;
 mod device;
@@ -58,6 +59,10 @@ pub use animation::{Animation, Motion, Pressed};
 pub use app::{App, Config, Lifecycle, Program};
 #[cfg(feature = "background-jobs")]
 pub use background::{JobContext, JobError};
+pub use background_location::{
+    BackgroundLocationError, BackgroundLocationEvent, BackgroundLocationOperation,
+    BackgroundLocationPermission, BackgroundLocationResult, BackgroundLocationStatus, Geofence,
+};
 pub use biometrics::{AuthenticationError, AuthenticationId, AuthenticationPolicy};
 pub use commands::{Commands, Confirm, Sender, Waker};
 pub use device::Device;

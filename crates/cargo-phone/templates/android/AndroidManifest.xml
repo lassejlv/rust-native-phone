@@ -38,5 +38,5 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/rnp_camera" />
         </provider>
-{{async_job_service}}{{notifications}}{{push}}    </application>
+{{async_job_service}}{{background_location_components}}{{notifications}}{{push}}    </application>
 </manifest>

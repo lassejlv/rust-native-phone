@@ -13,6 +13,7 @@ mod animation;
 mod backend;
 #[cfg(feature = "background-jobs")]
 mod background;
+mod background_location;
 mod biometrics;
 mod documents;
 mod exports;

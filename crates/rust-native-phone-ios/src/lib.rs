@@ -13,6 +13,7 @@ mod application;
 mod backend;
 #[cfg(feature = "background-jobs")]
 mod background;
+mod background_location;
 mod biometrics;
 mod calendar;
 mod controls;

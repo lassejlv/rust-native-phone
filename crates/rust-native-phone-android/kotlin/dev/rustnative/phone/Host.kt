@@ -370,6 +370,7 @@ internal class Host(private val activity: AppCompatActivity) {
 
     fun locationPermission(token: Int) = locations.permission(token)
     fun radio(token: Int, request: String) = radios.perform(token, JSONObject(request))
+    fun backgroundLocation(token: Int, props: String) = BackgroundLocation.perform(activity, token, props)
     fun location(token: Int, timeout: Long) = locations.once(token, timeout)
     fun watchLocation(enabled: Boolean) = locations.watch(enabled)
     fun locationDecided(request: Int) {

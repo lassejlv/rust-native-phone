@@ -117,6 +117,8 @@ pub enum EffectKind {
     Location(Duration),
     /// A foreground Bluetooth or NFC operation.
     Radio(crate::RadioRequest),
+    /// Inspect or change an app-wide location session or geofence.
+    BackgroundLocation(crate::BackgroundLocationOperation),
     /// Show a short message at the bottom of the screen. Doesn't exist in iOS builds.
     #[cfg(not(target_os = "ios"))]
     Toast(String),
@@ -156,6 +158,7 @@ impl EffectKind {
             | Self::RequestNotificationPermission
             | Self::LocationPermission
             | Self::Location(_)
+            | Self::BackgroundLocation(_)
             | Self::PickPhoto
             | Self::PickDocuments(_)
             | Self::ExportDocument(_)
@@ -227,6 +230,8 @@ pub enum Reply {
     Location(Result<crate::Coordinate, crate::LocationError>),
     /// A Bluetooth or NFC answer. Connection events share the original token.
     Radio(Result<crate::RadioReply, crate::RadioError>),
+    /// Current session and regions, or why the operation failed.
+    BackgroundLocation(crate::BackgroundLocationResult),
     /// Raw browser callback, checked by the sign-in command before delivery.
     BrowserSignIn(Result<crate::BrowserLink, crate::SignInError>),
     /// Credential from Apple's authorization controller.

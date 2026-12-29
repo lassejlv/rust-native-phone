@@ -98,6 +98,7 @@ define_class!(
             LISTENER.set(Some(NotificationListener::start()));
             #[cfg(feature = "background-jobs")]
             crate::background::register();
+            crate::background_location::launch(self.mtm());
             true
         }
 
@@ -209,6 +210,7 @@ define_class!(
             if runtime.backend().begin() {
                 crate::activity::observe();
                 runtime.start();
+                crate::background_location::deliver_pending();
             }
             self.ivars().window.get_or_init(|| window);
             EARLY_EVENTS.take().into_iter().for_each(send_when_ready);
@@ -240,6 +242,11 @@ define_class!(
             if self.ivars().shown.replace(true) {
                 runtime().send(Event::Lifecycle(Lifecycle::Foreground));
             }
+        }
+
+        #[unsafe(method(sceneDidBecomeActive:))]
+        fn active(&self, _scene: &UIScene) {
+            crate::background_location::active();
         }
 
         #[unsafe(method(sceneDidEnterBackground:))]

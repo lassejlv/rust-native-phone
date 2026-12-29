@@ -46,6 +46,7 @@ pub struct App<S, M> {
     #[cfg(feature = "background-jobs")]
     pub(crate) job: Option<crate::background::JobListener<M>>,
     purchases: Option<PurchaseFn<M>>,
+    background_location: Option<Box<dyn Fn(crate::BackgroundLocationEvent) -> M>>,
     #[cfg(not(target_os = "android"))]
     activity_token: Option<Box<dyn Fn(crate::ActivityToken) -> M>>,
     start: Option<M>,
@@ -85,6 +86,7 @@ impl<S: 'static, M: 'static> App<S, M> {
             #[cfg(feature = "background-jobs")]
             job: None,
             purchases: None,
+            background_location: None,
             #[cfg(not(target_os = "android"))]
             activity_token: None,
             start: None,
@@ -149,6 +151,17 @@ impl<S: 'static, M: 'static> App<S, M> {
         message: impl Fn(Result<Vec<crate::Purchase>, crate::StoreError>) -> M + 'static,
     ) -> Self {
         self.purchases = Some(Box::new(message));
+        self
+    }
+
+    /// Receive background positions and region transitions independently of the current screen.
+    /// Installing this handler never requests access, starts a session or registers a region.
+    #[must_use]
+    pub fn on_background_location(
+        mut self,
+        message: impl Fn(crate::BackgroundLocationEvent) -> M + 'static,
+    ) -> Self {
+        self.background_location = Some(Box::new(message));
         self
     }
 
@@ -311,6 +324,9 @@ impl<S: 'static, M: 'static> Running<S, M> {
                 .map(|message| message(result))
                 .into_iter()
                 .collect(),
+            Event::BackgroundLocation(event) => {
+                vec![(self.app.background_location.as_ref()?)(event)]
+            }
             Event::Push(event) => self
                 .app
                 .push

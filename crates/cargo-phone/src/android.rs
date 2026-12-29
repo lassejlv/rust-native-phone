@@ -366,11 +366,15 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
     )?;
 
     let needed = (config.notifications || fcm).then_some(NOTIFICATION_PERMISSIONS);
+    let (location_permissions, location_components) = background_location(&config.android);
+    let mut seen = std::collections::HashSet::new();
     let permissions = needed
         .iter()
         .flatten()
         .copied()
+        .chain(location_permissions)
         .chain(config.android.permissions.iter().map(String::as_str))
+        .filter(|permission| seen.insert(*permission))
         .fold(String::new(), |mut lines, permission| {
             let _ = writeln!(
                 lines,
@@ -390,6 +394,7 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
                     biometric_permissions(&config.android),
                 ),
                 ("radio_permissions", radios::manifest(&config.android)),
+                ("background_location_components", location_components),
                 ("application", when_fcm(FCM_APPLICATION)),
                 ("push", when_fcm(FCM_SERVICE)),
                 (
@@ -468,6 +473,42 @@ const FCM_SERVICE: &str = r#"        <meta-data
             </intent-filter>
         </service>
 "#;
+
+fn background_location(config: &crate::config::Android) -> (Vec<&'static str>, String) {
+    let mut permissions = Vec::new();
+    let mut components = String::new();
+    if config.background_location || config.geofencing {
+        permissions.extend([
+            "android.permission.ACCESS_COARSE_LOCATION",
+            "android.permission.ACCESS_FINE_LOCATION",
+        ]);
+    }
+    if config.background_location {
+        permissions.extend([
+            "android.permission.FOREGROUND_SERVICE",
+            "android.permission.FOREGROUND_SERVICE_LOCATION",
+            "android.permission.POST_NOTIFICATIONS",
+        ]);
+        components.push_str(
+            r#"        <service
+            android:name="dev.rustnative.phone.LocationUpdates"
+            android:foregroundServiceType="location"
+            android:stopWithTask="true"
+            android:exported="false" />
+"#,
+        );
+    }
+    if config.geofencing {
+        permissions.push("android.permission.ACCESS_BACKGROUND_LOCATION");
+        components.push_str(
+            r#"        <receiver
+            android:name="dev.rustnative.phone.GeofenceReceiver"
+            android:exported="false" />
+"#,
+        );
+    }
+    (permissions, components)
+}
 
 const NOTIFICATION_PERMISSIONS: [&str; 2] = [
     "android.permission.POST_NOTIFICATIONS",
@@ -787,6 +828,51 @@ pub(crate) fn print_devices(tools: &Toolchain) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn location_permissions_follow_the_individual_opt_ins() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path();
+        let tools = Toolchain {
+            sdk: root.join("sdk"),
+            ndk: root.join("ndk"),
+            java: "java".into(),
+        };
+        let mut project = Project {
+            icons: Default::default(),
+            package: "example".into(),
+            version: "1.0".into(),
+            config: crate::config::Config::parse(
+                &serde_json::json!({"phone": {
+                    "id": "com.example.app",
+                    "android": { "permissions": ["android.permission.ACCESS_FINE_LOCATION"] }
+                }}),
+                "example",
+            )?,
+            dir: root.into(),
+            binary: "example".into(),
+            target: root.join("target"),
+            android_backend: Some(root.join("backend")),
+            sources: Vec::new(),
+        };
+        let gradle = root.join("gradle");
+        for (updates, regions) in [(false, false), (true, false), (false, true), (true, true)] {
+            project.config.android.background_location = updates;
+            project.config.android.geofencing = regions;
+            write_project(&project, &tools, &gradle)?;
+            let xml = fs::read_to_string(gradle.join("app/src/main/AndroidManifest.xml"))?;
+            assert!(!xml.contains("{{"));
+            assert_eq!(xml.matches("ACCESS_FINE_LOCATION").count(), 1);
+            assert_eq!(xml.contains("ACCESS_BACKGROUND_LOCATION"), regions);
+            assert_eq!(xml.contains("phone.GeofenceReceiver"), regions);
+            assert_eq!(xml.contains("phone.LocationUpdates"), updates);
+            assert_eq!(xml.contains("FOREGROUND_SERVICE_LOCATION"), updates);
+            assert_eq!(xml.contains("foregroundServiceType=\"location\""), updates);
+            assert_eq!(xml.contains("POST_NOTIFICATIONS"), updates);
+            assert!(!xml.contains("RECEIVE_BOOT_COMPLETED"));
+        }
+        Ok(())
+    }
 
     #[test]
     fn app_links_keep_each_host_and_path_in_its_own_filter() -> Result<()> {
