@@ -80,6 +80,37 @@ impl<S: 'static, M: 'static> Tester<S, M> {
         self.input(name, Slot::Press, Value::None);
     }
 
+    /// Inspect a rendered element's properties by its key.
+    pub fn node(&self, key: &str) -> Option<Ref<'_, Node>> {
+        let tree = self.runtime.renderer().tree();
+        let id = tree.find_key(key)?;
+        Ref::filter_map(tree, |tree| tree.get(id)).ok()
+    }
+
+    /// Follow a rich label's link by its visible words.
+    #[track_caller]
+    pub fn tap_link(&mut self, text: &str) {
+        let link = |node: &Node| match &node.element {
+            Element::RichLabel(label) => label
+                .spans
+                .iter()
+                .find_map(|span| span.link.filter(|_| span.text == text)),
+            _ => None,
+        };
+        let id = self
+            .find(|node, _, _| link(node).is_some())
+            .unwrap_or_else(|| panic!("no inline link called {text:?}"));
+        let index = self
+            .runtime
+            .renderer()
+            .tree()
+            .get(id)
+            .and_then(link)
+            .expect("found a link");
+        self.runtime
+            .send(Event::input(id, Slot::TextLink, Value::Index(index)));
+    }
+
     /// Hold down a row or stack.
     ///
     /// # Panics
@@ -312,6 +343,9 @@ fn own_text(tree: &Tree, id: NodeId) -> Vec<&str> {
     };
     match &node.element {
         Element::Label(label) => vec![&label.text],
+        Element::RichLabel(label) => std::iter::once(label.text.as_str())
+            .chain(label.spans.iter().map(|span| span.text.as_str()))
+            .collect(),
         Element::Button(button) => vec![&button.title],
         Element::Action(action) => vec![&action.title],
         Element::Toggle(toggle) => vec![&toggle.title],
@@ -349,6 +383,7 @@ fn first_label<'tree>(tree: &'tree Tree, node: &Node) -> Option<&'tree str> {
         let child = tree.get(*id)?;
         match &child.element {
             Element::Label(label) => Some(label.text.as_str()),
+            Element::RichLabel(label) => Some(label.text.as_str()),
             _ => first_label(tree, child),
         }
     })

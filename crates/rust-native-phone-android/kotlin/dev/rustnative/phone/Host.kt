@@ -17,6 +17,7 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -80,6 +81,15 @@ internal class Host(private val activity: AppCompatActivity) {
 
     fun configure(weight: String) {
         titleWeight = weight
+    }
+
+    fun appearance(mode: String) {
+        val night = when (mode) {
+            "dark" -> AppCompatDelegate.MODE_NIGHT_YES
+            "light" -> AppCompatDelegate.MODE_NIGHT_NO
+            else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+        }
+        main.post { AppCompatDelegate.setDefaultNightMode(night) }
     }
 
     fun create(id: Int, props: String, inRow: Boolean) {

@@ -149,7 +149,7 @@ fn whole(number: f64) -> usize {
 }
 
 fn slot_from(code: jint) -> Option<Slot> {
-    /// Codes from here on are positions of swipe actions.
+    /// Swipe actions occupy slots 16 through 31.
     const SWIPE: jint = 16;
     Some(match code {
         0 => Slot::Press,
@@ -159,7 +159,9 @@ fn slot_from(code: jint) -> Option<Slot> {
         4 => Slot::Back,
         5 => Slot::Refresh,
         6 => Slot::LongPress,
-        _ => Slot::Swipe(u8::try_from(code.checked_sub(SWIPE)?).ok()?),
+        SWIPE..=31 => Slot::Swipe(u8::try_from(code - SWIPE).ok()?),
+        48 => Slot::TextLink,
+        _ => return None,
     })
 }
 

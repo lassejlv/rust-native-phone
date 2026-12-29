@@ -235,6 +235,10 @@ fn perform(env: &mut Env<'_>, host: &JObject<'_>, effect: &Effect) -> Result<()>
             let name = json(haptic);
             send_text(env, host, jni_str!("haptic"), name.trim_matches('"'))?;
         }
+        EffectKind::Appearance(mode) => {
+            let name = json(mode);
+            send_text(env, host, jni_str!("appearance"), name.trim_matches('"'))?;
+        }
         EffectKind::Copy(text) => send_text(env, host, jni_str!("copy"), text)?,
         EffectKind::Share(text) => send_text(env, host, jni_str!("share"), text)?,
         EffectKind::Toast(text) => send_text(env, host, jni_str!("toast"), text)?,

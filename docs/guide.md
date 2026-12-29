@@ -8,6 +8,8 @@
 | `v.scroll(\|v\| …)` | A column that scrolls |
 | `v.spacer()`, `v.divider()` | Spare space, a line |
 | `v.label("Hi")` | Text, sized from the platform's type scale |
+| `v.rich_label(\|text\| …)` | A label with several styles and inline links |
+| `v.drawing(40.0, \|d\| …)` | Paths and shapes in a view 40 points tall |
 | `v.icon(Icon::Star)` | A symbol |
 | `v.image("photo.png")`, `v.image(&user.picture_url)` | A picture from the assets folder, the web or a file |
 | `v.button("Save", Msg::Save)` | A button |
@@ -104,6 +106,78 @@ Msg::Link(link) => { s.router.open(&link); }
 ```
 
 `open` puts home behind the new place, and returns `false` for links that don't match a route. Any app or website can send a link, so only open screens from one. Don't delete, send or buy anything until the user confirms. Web links that start with `https://` aren't supported yet.
+
+## Styling and drawing
+
+### Fonts and custom icons
+
+Set `assets = "assets"` under `[package.metadata.phone]`. Put a TTF or OTF file and a transparent PNG in that folder. Use paths relative to it:
+
+```rust,ignore
+v.label("09:12")
+    .style(TextStyle::Display)
+    .font("platform-digits.ttf")
+    .letter_spacing(0.8);
+v.image("line-four.png")
+    .width(32.0).height(32.0)
+    .tint(Color::adaptive(0x11585b, 0xa6f7df))
+    .accessibility("Line 4");
+```
+
+The style sets the size, including the phone's text size setting. The file supplies the face and weight. If it won't load, the label uses the platform font. Letter spacing is in points and can be negative. `tint` uses the picture's transparency as a mask and accepts any `Color`.
+
+Gallery and Journey include an original number face, Platform Digits, and a line mark made with it. Like Journey's sample strip, they're under the repo's MIT license.
+
+### Mixed text and links
+
+```rust,ignore
+v.rich_label(|text| {
+    text.span("26 min ").weight(Weight::Medium);
+    text.span("via ").color(Color::Secondary);
+    text.link("Museum Square", Msg::ShowStop);
+    text.span(" · ").style(TextStyle::Caption);
+    text.link("All stops", Msg::ShowTrip);
+});
+```
+
+Runs wrap together. Include spaces and punctuation yourself. Each link sends its own message, not a URL. In a test, `app.tap_link("All stops")` taps that run. `app.shows` accepts either one run or the whole line.
+
+### Surfaces, opacity and blur
+
+```rust,ignore
+v.column(|v| {
+    v.label("Central Station");
+    v.image("sample-strip.png").height(44.0).blur(4.0).opacity(0.7);
+})
+.padding(16.0)
+.gradient(Gradient::Vertical(Color::Surface, Color::Background))
+.corners([16.0, 16.0, 6.0, 6.0])
+.border(Color::Tertiary, 1.0)
+.shadow(Shadow {
+    color: Color::rgb(0x001923), opacity: 0.16,
+    radius: 8.0, offset: [0.0, 4.0],
+})
+.key("ticket");
+```
+
+Stack corners go clockwise from the top left. `radius` sets all four at once. `Gradient::Horizontal`, `Vertical` and `Diagonal` replace the solid fill. The border sits inside the background; leave space outside for the shadow. The offset is right, then down. Opacity runs from 0 to 1 and affects children too. `blur` softens an image; use 0 for the original. To check a style in a test, inspect `app.node("ticket")` by key.
+
+### Drawing
+
+```rust,ignore
+v.drawing(40.0, |d| {
+    d.path(Path::new(0.05, 0.5).line_to(0.45, 0.5).quad_to(0.7, 0.0, 0.95, 0.5))
+        .stroke(Color::Accent, 2.0).dash(5.0, 3.0);
+    d.circle(0.05, 0.5, 5.0).fill(Color::Primary);
+    d.rect(0.93, 0.4, 0.97, 0.6).fill(Color::Primary);
+}).accessibility("Two stops connected by a walking route");
+```
+
+Positions scale with the view. `(0, 0)` is the top left and `(1, 1)` the bottom right. The first pair in `quad_to` is the control point. `move_to` starts another contour and `close` joins the ends. Circle radii, line widths and the two dash lengths (ink, gap) stay in points. Shapes paint in order, fill before stroke.
+
+### App appearance
+
+In `update`, call `commands.appearance(Appearance::Dark)` or `Appearance::Light` to override the phone's setting. `Appearance::System` follows it again. This lasts for the process, not forever. To remember a choice, save it and apply it in the start message. `Tester::take_effects` includes `EffectKind::Appearance` for each change.
 
 ## Pictures from the web
 
@@ -229,6 +303,7 @@ Answers and cookies aren't saved on the phone. To show something before the firs
 | `sender()` | Get a handle for sending messages from any thread, for sockets and sync loops |
 | `after(delay, Msg::Tick)` | Wait |
 | `haptic(Haptic::Success)` | Tap the user's finger |
+| `appearance(Appearance::System)` | Follow the system again after forcing light or dark mode |
 | `notify(notification, Msg::Allowed)`, `cancel_notification("id")` | Show a notification now or later, or take it back |
 | `pick_photo(Msg::Photo)`, `take_photo(Msg::Photo)` | Get a photo from the user's library or camera |
 | `copy`, `paste`, `share`, `open_url` | Work with other apps |
@@ -301,6 +376,8 @@ The key store's password comes from `PHONE_KEYSTORE_PASSWORD`, and the key's fro
 - `open_url` opens whatever app handles the link. Check links that come from other people first.
 
 ## Limits
+
+Fonts take one face per asset, not a font collection. Stack corners shape the background, not a crop for child views. Gradients have two colors. Blur applies to pictures, not the backdrop, and isn't a way to hide sensitive data. Drawings have one accessibility label and no hit testing per shape. The headless tester checks properties and messages, not pixels.
 
 There is no location, push notification or video support yet, and no way to upload to the App Store: `cargo phone` signs iOS apps for development only. Rows can't be reordered by dragging. There is no help for translating an app, and the default OK and Cancel buttons are in English.
 

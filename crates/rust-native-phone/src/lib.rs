@@ -53,6 +53,9 @@ pub use rust_native_phone_core::{
     Reply, Request, Response, Role, Route, Router, Rows, SecretError, Sender, TabsBuilder, Tester,
     TextAlign, TextStyle, View, Weight,
 };
+pub use rust_native_phone_core::{
+    Appearance, Drawing, Element, Gradient, Node, Path, RichText, Segment, Shadow, Shape, Span,
+};
 
 /// Keep code only in iOS builds.
 ///

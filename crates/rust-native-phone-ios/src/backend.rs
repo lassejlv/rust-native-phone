@@ -30,6 +30,7 @@ use rust_native_phone_core::{
 use crate::{
     application::{runtime, send},
     controls::{Control, Target, fit_in_row, new_spacer, share_evenly},
+    drawing::apply_surface,
     effects,
     list::{ListHost, RowHost},
     page::{Backdrop, Edge, Page},
@@ -576,12 +577,13 @@ impl Backend for Uikit {
         }
         if let Some(view) = mounted.view().filter(|_| mounted.controller().is_none()) {
             self.apply_frame(id, &view, &node.common);
+            view.setAlpha(node.common.opacity.unwrap_or(1.0).into());
             if let Some(text) = &node.common.accessibility {
                 view.setAccessibilityLabel(Some(&NSString::from_str(text)), self.mtm);
                 // SAFETY: The traits are constants that UIKit sets before the app launches.
                 let traits = unsafe {
                     match &node.element {
-                        Element::Image(_) => Some(UIAccessibilityTraitImage),
+                        Element::Image(_) | Element::Drawing(_) => Some(UIAccessibilityTraitImage),
                         element => is_tappable(element).then_some(UIAccessibilityTraitButton),
                     }
                 };
@@ -816,6 +818,7 @@ fn plain_stack() -> Stack {
         padding: rust_native_phone_core::Insets::default(),
         align: Align::Fill,
         background: None,
+        decoration: None,
         radius: 0.0,
         tappable: false,
         holdable: false,
@@ -838,12 +841,6 @@ fn apply_stack(stack: &UIStackView, props: &Stack, horizontal: bool) {
         bottom: props.padding.bottom.into(),
         trailing: props.padding.end.into(),
     });
-}
-
-fn apply_surface(view: &UIView, props: &Stack) {
-    let background = props.background.map(style::color);
-    view.setBackgroundColor(background.as_deref());
-    crate::controls::round(view, props.radius.into());
 }
 
 /// Show exactly `views` in order, touching only what differs.

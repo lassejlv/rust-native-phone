@@ -1,5 +1,6 @@
 package dev.rustnative.phone
 
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.widget.ImageView
@@ -14,10 +15,20 @@ internal class ImageElement(host: Host, id: Int) : ControlElement(host, id, "fix
 
     /** What the view shows or waits for. */
     private var wanted = ""
+    private var original: Bitmap? = null
+    private var blur = 0f
 
     override fun view(): ImageView = image
 
     override fun apply(props: JSONObject) {
+        image.imageTintList = if (props.isNull("tint")) null else {
+            ColorStateList.valueOf(Palette.color(image.context, props.getString("tint")))
+        }
+        val radius = props.getDouble("blur").toFloat() * image.resources.displayMetrics.density
+        if (radius != blur) {
+            blur = radius
+            ImageBlur.apply(image, original, blur)
+        }
         val cover = props.getString("fit") == "cover"
         image.scaleType = if (cover) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
         StackElement.clip(image, Palette.dp(host.context(), props.getDouble("radius")).toFloat())
@@ -56,7 +67,8 @@ internal class ImageElement(host: Host, id: Int) : ControlElement(host, id, "fix
     }
 
     private fun show(picture: Bitmap?) {
-        image.setImageBitmap(picture)
+        original = picture
+        ImageBlur.apply(image, picture, blur)
         image.background = null
     }
 

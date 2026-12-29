@@ -8,24 +8,23 @@ use objc2::{
     sel,
 };
 use objc2_foundation::{
-    NSArray, NSAttributedString, NSAttributedStringKey, NSCalendar, NSCalendarIdentifierGregorian,
-    NSCalendarUnit, NSDate, NSDateComponents, NSDictionary, NSNumber, NSObject, NSString,
-    ns_string,
+    NSArray, NSAttributedStringKey, NSCalendar, NSCalendarIdentifierGregorian, NSCalendarUnit,
+    NSDate, NSDateComponents, NSDictionary, NSObject, NSString, ns_string,
 };
 use objc2_quartz_core::kCACornerCurveContinuous;
 use objc2_ui_kit::{
     NSFontAttributeName, NSLayoutConstraint, NSLineBreakMode, NSObjectUIAccessibility,
-    NSStrikethroughStyleAttributeName, NSTextAlignment, NSUnderlineStyle, UIAction,
-    UIActivityIndicatorView, UIActivityIndicatorViewStyle, UIBarButtonItem, UIBarButtonItemStyle,
-    UIButton, UIButtonConfiguration, UIButtonConfigurationSize, UIColor,
-    UIContentSizeCategoryAdjusting, UIControl, UIControlEvents, UIDatePicker, UIDatePickerMode,
-    UIDatePickerStyle, UIFont, UIGestureRecognizer, UIGestureRecognizerState,
-    UIImageSymbolConfiguration, UIImageView, UIKeyboardType, UILabel, UILayoutConstraintAxis,
-    UILongPressGestureRecognizer, UIMenu, UIMenuElement, UIMenuElementState, UIProgressView,
-    UIReturnKeyType, UIScrollViewDelegate, UISegmentedControl, UISlider, UIStackView,
-    UIStackViewAlignment, UISwitch, UITapGestureRecognizer, UITextAutocapitalizationType,
-    UITextAutocorrectionType, UITextField, UITextFieldDelegate, UITextFieldViewMode,
-    UITextInputTraits, UITextView, UITextViewDelegate, UIView, UIViewContentMode,
+    NSTextAlignment, UIAction, UIActivityIndicatorView, UIActivityIndicatorViewStyle,
+    UIBarButtonItem, UIBarButtonItemStyle, UIButton, UIButtonConfiguration,
+    UIButtonConfigurationSize, UIColor, UIContentSizeCategoryAdjusting, UIControl, UIControlEvents,
+    UIDatePicker, UIDatePickerMode, UIDatePickerStyle, UIFont, UIGestureRecognizer,
+    UIGestureRecognizerState, UIImageSymbolConfiguration, UIImageView, UIKeyboardType, UILabel,
+    UILayoutConstraintAxis, UILongPressGestureRecognizer, UIMenu, UIMenuElement,
+    UIMenuElementState, UIProgressView, UIReturnKeyType, UIScrollViewDelegate, UISegmentedControl,
+    UISlider, UIStackView, UIStackViewAlignment, UISwitch, UITapGestureRecognizer,
+    UITextAutocapitalizationType, UITextAutocorrectionType, UITextField, UITextFieldDelegate,
+    UITextFieldViewMode, UITextInputTraits, UITextView, UITextViewDelegate, UIView,
+    UIViewContentMode,
 };
 use rust_native_phone_core::{
     Button, ButtonStyle, Date, DatePicker, Element, IconView, Keyboard, Label, NativeView, Node,
@@ -36,8 +35,9 @@ use rust_native_phone_core::{
 use crate::{
     application::{runtime, send},
     backend::Mounted,
+    drawing::{Paint, PaintView},
     images::Picture,
-    style,
+    style, typography,
 };
 
 const FIELD_HEIGHT: f64 = 48.0;
@@ -60,6 +60,8 @@ pub(crate) enum Control {
     Spacer(Retained<UIView>),
     Divider(Retained<UIView>),
     Label(Retained<UILabel>),
+    RichLabel(typography::RichLabelView),
+    Drawing(Retained<PaintView>),
     Icon(Retained<UIImageView>),
     Image(Rc<Picture>),
     Button(
@@ -134,6 +136,10 @@ impl Control {
         let control = match &node.element {
             Element::Divider(_) => Self::Divider(new_divider(mtm)),
             Element::Label(_) => Self::Label(new_label(mtm)),
+            Element::RichLabel(_) => Self::RichLabel(typography::RichLabelView::new(id, mtm)),
+            Element::Drawing(_) => {
+                Self::Drawing(PaintView::make(Paint::Drawing(Default::default()), mtm))
+            }
             Element::Icon(_) => Self::Icon(new_image(mtm)),
             Element::Image(_) => Self::Image(Rc::new(Picture::new(new_image(mtm)))),
             Element::Button(_) => {
@@ -216,6 +222,8 @@ impl Control {
         match self {
             Self::Spacer(view) | Self::Divider(view) | Self::Native(view) => view.clone(),
             Self::Label(label) => Retained::into_super(label.clone()),
+            Self::RichLabel(label) => label.view(),
+            Self::Drawing(view) => Retained::into_super(view.clone()),
             Self::Icon(image) => Retained::into_super(image.clone()),
             Self::Image(picture) => picture.view(),
             Self::Button(button, _) => Retained::into_super(Retained::into_super(button.clone())),
@@ -238,6 +246,8 @@ impl Control {
     pub(crate) fn apply(&self, node: &Node) {
         match (self, &node.element) {
             (Self::Label(label), Element::Label(props)) => apply_label(label, props),
+            (Self::RichLabel(label), Element::RichLabel(props)) => label.apply(props),
+            (Self::Drawing(view), Element::Drawing(props)) => view.apply(props),
             (Self::Icon(view), Element::Icon(props)) => apply_icon(view, props),
             (Self::Image(picture), Element::Image(props)) => picture.apply(props, &node.common),
             (Self::Button(button, _), Element::Button(props)) => apply_button(button, props),
@@ -529,31 +539,7 @@ fn new_picker(id: NodeId, mtm: MainThreadMarker) -> Control {
 }
 
 fn apply_label(label: &UILabel, props: &Label) {
-    let text = NSString::from_str(&props.text);
-    // SAFETY: The font and color are valid.
-    unsafe {
-        label.setFont(Some(&style::font(props.style, props.weight)));
-        label.setTextColor(Some(&style::color(props.color)));
-    }
-    if props.strikethrough {
-        // SAFETY: The name is a constant that UIKit sets before the app launches.
-        let name = unsafe { NSStrikethroughStyleAttributeName };
-        let single = NSNumber::new_isize(NSUnderlineStyle::Single.0);
-        let attributes: Retained<NSDictionary<NSAttributedStringKey, AnyObject>> =
-            NSDictionary::from_slices(&[name], &[&*single as &AnyObject]);
-        // SAFETY: The dictionary maps the strikethrough attribute to a number.
-        let struck = unsafe {
-            NSAttributedString::initWithString_attributes(
-                NSAttributedString::alloc(),
-                &text,
-                Some(&attributes),
-            )
-        };
-        label.setAttributedText(Some(&struck));
-    } else {
-        label.setAttributedText(None);
-        label.setText(Some(&text));
-    }
+    typography::apply_label(label, props);
     label.setNumberOfLines(line_limit(label, props));
     label.setTextAlignment(match props.align {
         TextAlign::Start => NSTextAlignment::Natural,

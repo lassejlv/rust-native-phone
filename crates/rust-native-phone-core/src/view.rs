@@ -29,6 +29,8 @@ pub enum Slot {
     Refresh,
     /// The action at this position behind a row was pressed.
     Swipe(u8),
+    /// A link in a rich label; the value is its index among the links.
+    TextLink,
 }
 
 /// The new value that came with an event.
@@ -101,7 +103,7 @@ impl<M: 'static> View<M> {
         (Drafts(self.drafts), self.handlers)
     }
 
-    fn add<E>(&mut self, element: Element) -> Handle<'_, M, E> {
+    pub(crate) fn add<E>(&mut self, element: Element) -> Handle<'_, M, E> {
         let index = self.drafts.len();
         self.drafts.push(draft(element));
         let position = u32::try_from(index).expect("a screen has fewer than four billion elements");
@@ -160,6 +162,8 @@ impl<M: 'static> View<M> {
             lines: 0,
             align: TextAlign::Start,
             strikethrough: false,
+            font: None,
+            letter_spacing: None,
         }))
     }
 
@@ -178,6 +182,8 @@ impl<M: 'static> View<M> {
     /// height in a row, so the page doesn't move when one arrives.
     pub fn image(&mut self, source: impl Into<ImageSource>) -> Handle<'_, M, Image> {
         self.add(Element::Image(Image {
+            tint: None,
+            blur: 0.0,
             source: source.into(),
             fit: Fit::Contain,
             radius: 0.0,
@@ -464,7 +470,18 @@ impl<M: 'static, E> Handle<'_, M, E> {
         self
     }
 
-    fn handle(self, slot: Slot, handler: impl FnOnce(Value) -> Option<M> + 'static) -> Self {
+    /// Set the opacity of this view and its children from transparent (0) to opaque (1).
+    pub fn opacity(self, alpha: f32) -> Self {
+        self.view.drafts[self.index].common.opacity =
+            alpha.is_finite().then_some(alpha.clamp(0.0, 1.0));
+        self
+    }
+
+    pub(crate) fn handle(
+        self,
+        slot: Slot,
+        handler: impl FnOnce(Value) -> Option<M> + 'static,
+    ) -> Self {
         self.view
             .handlers
             .push((self.index, slot, Box::new(handler)));
@@ -491,7 +508,7 @@ impl<M: 'static, E> Handle<'_, M, E> {
 }
 
 impl<M, E: Props> Handle<'_, M, E> {
-    fn set(self, change: impl FnOnce(&mut E)) -> Self {
+    pub(crate) fn set(self, change: impl FnOnce(&mut E)) -> Self {
         if let Some(props) = E::of(&mut self.view.drafts[self.index].element) {
             change(props);
         }
@@ -537,7 +554,12 @@ impl<M: 'static> Handle<'_, M, Stack> {
 
     /// Round the corners of the background.
     pub fn radius(self, points: f32) -> Self {
-        self.set(|stack| stack.radius = points)
+        self.set(|stack| {
+            stack.radius = crate::styling::finite(points).max(0.0);
+            if let Some(decoration) = &mut stack.decoration {
+                decoration.corners = None;
+            }
+        })
     }
 
     /// Send `message` when any part of the stack is tapped.

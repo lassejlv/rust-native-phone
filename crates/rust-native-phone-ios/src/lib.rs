@@ -7,6 +7,7 @@
 mod application;
 mod backend;
 mod controls;
+mod drawing;
 mod effects;
 mod images;
 mod list;
@@ -15,6 +16,7 @@ mod page;
 mod photos;
 mod secrets;
 mod style;
+mod typography;
 
 pub use application::run;
 pub use controls::native_view;
