@@ -1,6 +1,8 @@
 package dev.rustnative.phone
 
+import android.content.Context
 import android.graphics.Typeface
+import android.text.SpannableString
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextPaint
@@ -8,10 +10,51 @@ import android.text.method.LinkMovementMethod
 import android.text.style.AbsoluteSizeSpan
 import android.text.style.ClickableSpan
 import android.text.style.ForegroundColorSpan
+import android.text.style.LineHeightSpan
 import android.text.style.TypefaceSpan
+import android.util.TypedValue
 import android.view.View
 import android.widget.TextView
+import kotlin.math.roundToInt
 import org.json.JSONObject
+
+internal class LabelView(context: Context) : TextView(context) {
+    private var linePixels: Int? = null
+
+    fun applyText(props: JSONObject) {
+        val unit = if (props.isNull("scale_with")) TypedValue.COMPLEX_UNIT_DIP else TypedValue.COMPLEX_UNIT_SP
+        val size = props.optDouble("font_size").toFloat()
+        if (size > 0f) setTextSize(unit, size)
+        val height = props.optDouble("line_height").toFloat()
+        val pixels = when {
+            height.isNaN() -> null
+            size > 0f -> (height * (textSize / size)).roundToInt()
+            else -> TypedValue.applyDimension(unit, height, resources.displayMetrics).roundToInt()
+        }?.coerceAtLeast(1)
+        val value = props.getString("text")
+        if (pixels != linePixels || text.toString() != value) {
+            linePixels = pixels
+            showText(value)
+        }
+    }
+
+    fun showText(value: String) {
+        val height = linePixels
+        if (height == null || value.isEmpty()) {
+            text = value
+            return
+        }
+        val span = LineHeightSpan { _, _, _, _, _, metrics ->
+            metrics.ascent = (metrics.ascent + metrics.descent - height) shr 1
+            metrics.descent = metrics.ascent + height
+            metrics.top = metrics.ascent
+            metrics.bottom = metrics.descent
+        }
+        text = SpannableString(value).apply {
+            setSpan(span, 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+}
 
 internal object Typography {
     private val fonts = mutableMapOf<String, Typeface?>()
@@ -21,6 +64,7 @@ internal object Typography {
         label.typeface = Typeface.DEFAULT
         label.letterSpacing = 0f
         Palette.textStyle(label, props.getString("style"), weight)
+        if (label is LabelView) label.applyText(props)
         if (!props.isNull("font")) {
             val asset = props.getString("font")
             if (!fonts.containsKey(asset)) {

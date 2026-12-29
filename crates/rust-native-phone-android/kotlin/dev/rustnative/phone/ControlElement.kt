@@ -85,15 +85,13 @@ internal abstract class ControlElement(host: Host, id: Int, growth: String) : El
     }
 
     private class LabelControl(host: Host, id: Int) : ControlElement(host, id, "flexible") {
-        private val label = TextView(host.context())
+        private val label = LabelView(host.context())
 
         override fun view() = label
 
         override fun apply(props: JSONObject) {
             Typography.apply(label, props)
             label.setTextColor(Palette.color(host.context(), props.getString("color")))
-            val text = props.getString("text")
-            if (label.text.toString() != text) label.text = text
             val lines = props.getInt("lines")
             label.maxLines = if (lines == 0) Int.MAX_VALUE else lines
             label.ellipsize = if (lines == 0) null else TextUtils.TruncateAt.END

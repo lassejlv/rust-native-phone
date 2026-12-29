@@ -27,6 +27,7 @@ mod styling;
 #[cfg(test)]
 mod tests;
 mod translations;
+mod typography;
 mod web_socket;
 mod work;
 
