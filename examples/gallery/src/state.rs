@@ -26,6 +26,8 @@ pub enum Page {
     Menus,
     Progress,
     Motion,
+    Gestures,
+    Reorder,
     LongList,
     Dialogs,
     Translations,
@@ -45,7 +47,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 29] = [
         Self::Bundle,
         Self::Text,
         Self::Styling,
@@ -57,6 +59,8 @@ impl Page {
         Self::Menus,
         Self::Progress,
         Self::Motion,
+        Self::Gestures,
+        Self::Reorder,
         Self::LongList,
         Self::Dialogs,
         Self::Translations,
@@ -88,6 +92,8 @@ impl Page {
             Self::Menus => "Search and menus",
             Self::Progress => "Progress and timers",
             Self::Motion => "Motion",
+            Self::Gestures => "Gestures",
+            Self::Reorder => "Reorder a list",
             Self::LongList => "Long list",
             Self::Dialogs => "Dialogs and sheets",
             Self::Translations => "Translations",
@@ -174,6 +180,7 @@ pub struct State {
     pub controls: crate::controls::Demo,
     pub progress: f32,
     pub motion: crate::motion::Demo,
+    pub gestures: crate::gestures::Demo,
     pub rows: u32,
     pub refreshing: bool,
     pub sheet: bool,
@@ -225,6 +232,7 @@ impl Default for State {
             },
             progress: 0.3,
             motion: crate::motion::Demo::default(),
+            gestures: crate::gestures::Demo::default(),
             controls: crate::controls::Demo::default(),
             rows: 5000,
             refreshing: false,
@@ -268,6 +276,7 @@ pub enum Msg {
     Controls(crate::controls::Edit),
     StartProgress,
     Motion(crate::motion::Msg),
+    Gestures(crate::gestures::Msg),
     Tick,
     Refresh,
     Refreshed,
@@ -339,6 +348,7 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Translations(msg) => crate::translations::update(&mut s.translations, msg, commands),
         Msg::Layers(message) => s.layers.update(message),
         Msg::Motion(msg) => s.motion.update(msg),
+        Msg::Gestures(msg) => s.gestures.update(msg),
         Msg::Controls(edit) => crate::controls::update(&mut s.controls, edit, commands),
         Msg::Back => match s.open.take() {
             Some(Page::Streaming) => s.streaming.cancel(commands),

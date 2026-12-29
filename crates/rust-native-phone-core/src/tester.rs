@@ -144,6 +144,54 @@ impl<S: 'static, M: 'static> Tester<S, M> {
         self.input(name, Slot::Press, Value::None);
     }
 
+    /// Recognize a double tap without first sending a single tap.
+    #[track_caller]
+    pub fn double_tap(&mut self, name: &str) {
+        self.input(name, Slot::DoubleTap, Value::None);
+    }
+
+    /// Send one pinch sample, including cancellation.
+    #[track_caller]
+    pub fn pinch(&mut self, name: &str, sample: crate::Gesture) {
+        self.input(name, Slot::Pinch, Value::Gesture(sample));
+    }
+
+    /// Send one rotation sample, in radians.
+    #[track_caller]
+    pub fn rotate(&mut self, name: &str, sample: crate::Gesture) {
+        self.input(name, Slot::Rotation, Value::Gesture(sample));
+    }
+
+    /// Swipe a surface rather than choosing an action behind a row.
+    #[track_caller]
+    pub fn swipe_direction(&mut self, name: &str, direction: crate::SwipeDirection) {
+        self.input(name, Slot::DirectionalSwipe, Value::Direction(direction));
+    }
+
+    /// Drag between named surfaces or list rows. Returns false for a rejected drop.
+    pub fn drag_and_drop(&mut self, source: &str, target: &str) -> bool {
+        let lookup = |name| {
+            self.find(|node, tree, id| {
+                (matches!(node.element, Element::ListRow(_)) || node.element.gestures().is_some())
+                    && (node.key == name || names(tree, id).contains(&name))
+            })
+        };
+        let (Some(source), Some(target)) = (lookup(source), lookup(target)) else {
+            return false;
+        };
+        let event = {
+            let tree = self.runtime.renderer().tree();
+            let item = tree.get(source).and_then(|node| node.element.drag_item());
+            tree.drop_event(source, target, item)
+        };
+        if let Some(event) = event {
+            self.runtime.send(event);
+            true
+        } else {
+            false
+        }
+    }
+
     /// Inspect a rendered element's properties by its key.
     pub fn node(&self, key: &str) -> Option<Ref<'_, Node>> {
         let tree = self.runtime.renderer().tree();
@@ -562,6 +610,10 @@ fn screens(node: &Node, tree: &Tree) -> usize {
 
 fn accepts(element: &Element, slot: Slot, value: &Value) -> bool {
     match (element, slot) {
+        (_, Slot::DoubleTap) => element.gestures().is_some_and(|g| g.double_tap),
+        (_, Slot::Pinch) => element.gestures().is_some_and(|g| g.pinch),
+        (_, Slot::Rotation) => element.gestures().is_some_and(|g| g.rotation),
+        (_, Slot::DirectionalSwipe) => element.gestures().is_some_and(|g| g.swipe),
         (Element::Button(button), Slot::Press) => button.enabled && !button.menu_on_press,
         #[cfg(not(target_os = "android"))]
         (Element::AppleSignInButton(_), Slot::Press) => true,

@@ -14,6 +14,7 @@ mod controls;
 mod drag_sheet;
 mod drawing;
 mod effects;
+mod gestures;
 mod images;
 mod layers;
 mod list;

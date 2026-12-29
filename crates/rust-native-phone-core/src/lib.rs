@@ -71,6 +71,7 @@ pub use style::{Align, Color, TextAlign, TextStyle, Weight};
 pub use styling::{Appearance, BlurStyle, Decoration, Gradient, RichLabel, RichText, Shadow, Span};
 pub use tester::Tester;
 pub use tree::{ListChanges, ListSection, Node, NodeId, Tree, list_changes};
+pub use view::gestures::{DragItem, Gesture, Gestures, Reorder, SwipeDirection};
 pub use view::layers::{Bar, DragSheet, Layer, Layers};
 pub use view::map::{Coordinate, Map, MapBuilder, MapCamera, MapLine, MapStyle};
 pub use view::{DateTime, Grid, Search, Time, TimePicker};

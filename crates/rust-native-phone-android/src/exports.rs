@@ -127,6 +127,23 @@ extern "system" fn Java_dev_rustnative_phone_Native_input<'local>(
     content: JString<'local>,
 ) {
     env.with_env(|env| -> Result<()> {
+        if (90..=95).contains(&slot) {
+            if let Some(runtime) = runtime() {
+                let item = text(env, &content)?;
+                let event = crate::gestures::input(
+                    &runtime.renderer().tree(),
+                    id.cast_unsigned(),
+                    slot,
+                    kind,
+                    number,
+                    item.as_deref(),
+                );
+                if let Some(event) = event {
+                    runtime.send(event);
+                }
+            }
+            return Ok(());
+        }
         let Some(slot) = slot_from(slot) else {
             return Ok(());
         };
