@@ -37,6 +37,7 @@ pub struct App<S, M> {
     config: Config,
     translations: Catalog,
     lifecycle: Option<LifecycleFn<M>>,
+    on_window: Option<Box<dyn Fn(crate::WindowMetrics) -> M>>,
     link: Option<LinkFn<M>>,
     push: Option<Box<dyn Fn(PushEvent) -> M>>,
     #[cfg(not(target_os = "android"))]
@@ -70,6 +71,7 @@ impl<S: 'static, M: 'static> App<S, M> {
             config: Config::default(),
             translations: Catalog::default(),
             lifecycle: None,
+            on_window: None,
             link: None,
             push: None,
             #[cfg(not(target_os = "android"))]
@@ -96,6 +98,14 @@ impl<S: 'static, M: 'static> App<S, M> {
     #[must_use]
     pub fn on_lifecycle(mut self, message: impl Fn(Lifecycle) -> M + 'static) -> Self {
         self.lifecycle = Some(Box::new(message));
+        self
+    }
+
+    /// Send a message after the first window measurement and whenever it changes.
+    /// For layout alone, read [`View::window`] instead.
+    #[must_use]
+    pub fn on_window(mut self, message: impl Fn(crate::WindowMetrics) -> M + 'static) -> Self {
+        self.on_window = Some(Box::new(message));
         self
     }
 
@@ -178,6 +188,8 @@ pub struct Outcome {
 
 pub(crate) struct Running<S, M> {
     pub(crate) app: App<S, M>,
+    window: Option<crate::WindowMetrics>,
+    window_read: bool,
     handlers: Handlers<M>,
     /// The id of each described element, by its position.
     ids: Vec<NodeId>,
@@ -191,6 +203,8 @@ impl<S: 'static, M: 'static> Running<S, M> {
         let (messages, inbox) = mpsc::channel();
         Self {
             app,
+            window: None,
+            window_read: false,
             handlers: Vec::new(),
             ids: Vec::new(),
             replies: HashMap::new(),
@@ -257,6 +271,15 @@ impl<S: 'static, M: 'static> Running<S, M> {
                 .into_iter()
                 .collect(),
             Event::Wake => self.inbox.try_iter().collect(),
+            Event::Window(metrics) => {
+                if self.window.replace(metrics) == Some(metrics) {
+                    return None;
+                }
+                let Some(message) = &self.app.on_window else {
+                    return self.window_read.then(Outcome::default);
+                };
+                vec![message(metrics)]
+            }
             Event::DeviceLanguage(tag) => {
                 return self
                     .app
@@ -362,8 +385,10 @@ impl<S: 'static, M: 'static> Program for Running<S, M> {
 
     fn view(&mut self) -> Drafts {
         let mut view = View::new();
+        view.window = self.window;
         view.strings = self.app.translations.strings();
         (self.app.view)(&self.app.state, &mut view);
+        self.window_read = view.window_read.get();
         let (drafts, handlers) = view.finish();
         self.handlers = handlers;
         drafts

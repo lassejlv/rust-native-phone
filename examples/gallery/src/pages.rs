@@ -8,24 +8,31 @@ use crate::{
     state::{Crate, Msg, Page, State},
 };
 
-pub fn app(s: &State, v: &mut View<Msg>) {
-    v.navigation(Msg::Back, |nav| {
-        nav.screen("Gallery", |v| {
-            v.list(|list| {
-                list.section("", |rows| {
-                    for page in Page::ALL {
-                        rows.row(page.title(), |v| {
-                            v.label(page.title());
-                        })
-                        .chevron()
-                        .on_tap(Msg::Open(page));
-                    }
-                })
-                .footer(format!("Opened {} times", s.times_opened));
-            });
-        })
-        .large_title();
+fn home(s: &State, nav: &mut rust_native_phone::NavigationBuilder<Msg>) {
+    nav.screen("Gallery", |v| {
+        v.list(|list| {
+            list.section("", |rows| {
+                for page in Page::ALL {
+                    rows.row(page.title(), |v| {
+                        v.label(page.title());
+                    })
+                    .chevron()
+                    .on_tap(Msg::Open(page));
+                }
+            })
+            .footer(format!("Opened {} times", s.times_opened));
+        });
+    })
+    .large_title();
+}
 
+pub fn app(s: &State, v: &mut View<Msg>) {
+    if s.open == Some(Page::Adaptive) {
+        crate::adaptive::view(s.metric, v, |nav| home(s, nav));
+        return;
+    }
+    v.navigation(Msg::Back, |nav| {
+        home(s, nav);
         let Some(page) = s.open else { return };
         if matches!(page, Page::Calendar | Page::Scrolling | Page::Menus) {
             crate::controls::screen(page, &s.controls, nav);
@@ -90,6 +97,7 @@ fn content(page: Page, s: &State, v: &mut View<Msg>) {
         Page::Native => native_views(v),
         Page::Maps => crate::maps::view(&s.maps, v),
         Page::LongList
+        | Page::Adaptive
         | Page::Layers
         | Page::Search
         | Page::Photos

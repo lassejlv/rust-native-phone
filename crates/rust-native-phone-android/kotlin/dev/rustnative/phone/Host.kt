@@ -106,6 +106,7 @@ internal class Host(private val activity: AppCompatActivity) {
             "section" -> SectionElement(this, id)
             "list_row" -> RowElement(this, id)
             "navigation" -> NavigationElement(this, id)
+            "split" -> SplitElement(this, id)
             "screen" -> ScreenElement(this, id)
             "action" -> ActionElement(this, id)
             "tabs" -> TabsElement(this, id)
@@ -116,8 +117,10 @@ internal class Host(private val activity: AppCompatActivity) {
         }
         elements.put(id, element)
         if (id == ROOT) {
+            val page = (element as PageElement).page
+            page.windowObserver = WindowObserver(activity, page)
             activity.setContentView(
-                requireNotNull(element.view()),
+                page,
                 LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
             )
         }

@@ -23,6 +23,7 @@ pub enum Page {
     Choices,
     Calendar,
     Scrolling,
+    Adaptive,
     Menus,
     Progress,
     Motion,
@@ -45,7 +46,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 28] = [
         Self::Bundle,
         Self::Text,
         Self::Styling,
@@ -54,6 +55,7 @@ impl Page {
         Self::Choices,
         Self::Calendar,
         Self::Scrolling,
+        Self::Adaptive,
         Self::Menus,
         Self::Progress,
         Self::Motion,
@@ -85,6 +87,7 @@ impl Page {
             Self::Choices => "Switches and pickers",
             Self::Calendar => "Dates and times",
             Self::Scrolling => "Scrolling and grids",
+            Self::Adaptive => "Adaptive layout",
             Self::Menus => "Search and menus",
             Self::Progress => "Progress and timers",
             Self::Motion => "Motion",
@@ -172,6 +175,7 @@ pub struct State {
     pub blur_panel: bool,
     pub date: Date,
     pub controls: crate::controls::Demo,
+    pub metric: Option<crate::adaptive::Metric>,
     pub progress: f32,
     pub motion: crate::motion::Demo,
     pub rows: u32,
@@ -226,6 +230,7 @@ impl Default for State {
             progress: 0.3,
             motion: crate::motion::Demo::default(),
             controls: crate::controls::Demo::default(),
+            metric: None,
             rows: 5000,
             refreshing: false,
             sheet: false,
@@ -266,6 +271,7 @@ pub enum Msg {
     PanelBlur(bool),
     Date(Date),
     Controls(crate::controls::Edit),
+    Metric(Option<crate::adaptive::Metric>),
     StartProgress,
     Motion(crate::motion::Msg),
     Tick,
@@ -340,7 +346,9 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Layers(message) => s.layers.update(message),
         Msg::Motion(msg) => s.motion.update(msg),
         Msg::Controls(edit) => crate::controls::update(&mut s.controls, edit, commands),
+        Msg::Metric(metric) => s.metric = metric,
         Msg::Back => match s.open.take() {
+            Some(Page::Adaptive) => s.metric = None,
             Some(Page::Streaming) => s.streaming.cancel(commands),
             Some(Page::Search) => s.found.cancel(commands),
             _ => {}

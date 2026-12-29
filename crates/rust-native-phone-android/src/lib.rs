@@ -8,6 +8,7 @@
 #![cfg(target_os = "android")]
 
 mod account;
+mod adaptive;
 mod animation;
 mod backend;
 mod exports;

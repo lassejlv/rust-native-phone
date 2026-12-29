@@ -29,6 +29,8 @@ pub enum Element {
     HorizontalScroll(Stack),
     /// Equal-width cells arranged in rows.
     Grid(crate::Grid),
+    /// Side-by-side primary and detail navigation stacks.
+    Split,
     /// Empty space that pushes siblings apart.
     Spacer(Spacer),
     /// A thin line.
