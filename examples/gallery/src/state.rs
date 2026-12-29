@@ -22,6 +22,7 @@ pub enum Page {
     Progress,
     LongList,
     Dialogs,
+    Translations,
     Phone,
     Haptics,
     Network,
@@ -32,7 +33,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Text,
         Self::Buttons,
         Self::Inputs,
@@ -40,6 +41,7 @@ impl Page {
         Self::Progress,
         Self::LongList,
         Self::Dialogs,
+        Self::Translations,
         Self::Phone,
         Self::Haptics,
         Self::Network,
@@ -58,6 +60,7 @@ impl Page {
             Self::Progress => "Progress and timers",
             Self::LongList => "Long list",
             Self::Dialogs => "Dialogs and sheets",
+            Self::Translations => "Translations",
             Self::Phone => "Phone features",
             Self::Haptics => "Haptics",
             Self::Network => "Network and threads",
@@ -111,6 +114,7 @@ fn search(word: &str) -> Request {
 #[derive(Debug)]
 pub struct State {
     pub open: Option<Page>,
+    pub translations: crate::translations::State,
     pub log: String,
     pub presses: u32,
     pub name: String,
@@ -148,6 +152,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             open: None,
+            translations: crate::translations::State::default(),
             log: "Nothing yet".into(),
             presses: 0,
             name: String::new(),
@@ -209,6 +214,7 @@ pub enum Msg {
     Alert,
     Ask,
     AskMany,
+    Translations(crate::translations::Msg),
     Answer(&'static str),
     Sheet(bool),
     SecondSheet(bool),
@@ -250,6 +256,7 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
             }
         }
         Msg::Back => s.open = None,
+        Msg::Translations(msg) => crate::translations::update(&mut s.translations, msg, commands),
         Msg::Press => s.presses += 1,
         Msg::Name(text) => s.name = text,
         Msg::Email(text) => s.email = text,

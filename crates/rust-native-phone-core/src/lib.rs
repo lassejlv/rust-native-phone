@@ -17,6 +17,7 @@ mod renderer;
 mod router;
 mod runtime;
 mod secret;
+mod strings;
 mod style;
 mod tester;
 #[cfg(test)]
@@ -44,6 +45,7 @@ pub use renderer::{Backend, Renderer};
 pub use router::{Route, Router, fill_path, is_valid_pattern, match_path};
 pub use runtime::{Event, Runtime};
 pub use secret::SecretError;
+pub use strings::{Strings, StringsError};
 pub use style::{Align, Color, TextAlign, TextStyle, Weight};
 pub use tester::Tester;
 pub use tree::{ListChanges, ListSection, Node, NodeId, Tree, list_changes};

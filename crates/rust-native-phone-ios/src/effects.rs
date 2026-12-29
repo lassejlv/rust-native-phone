@@ -257,6 +257,13 @@ fn has_haptics() -> bool {
     *KNOWN.get_or_init(|| unsafe { CHHapticEngine::capabilitiesForHardware().supportsHaptics() })
 }
 
+pub(crate) fn language() -> String {
+    NSLocale::preferredLanguages()
+        .firstObject()
+        .map(|language| language.to_string())
+        .unwrap_or_default()
+}
+
 /// Describe the phone.
 ///
 /// # Panics
@@ -270,10 +277,7 @@ pub fn device() -> Device {
         system: device.systemName().to_string(),
         version: device.systemVersion().to_string(),
         model: device.model().to_string(),
-        language: NSLocale::preferredLanguages()
-            .firstObject()
-            .map(|language| language.to_string())
-            .unwrap_or_default(),
+        language: language(),
         has_haptics: has_haptics(),
     }
 }

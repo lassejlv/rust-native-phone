@@ -239,6 +239,50 @@ Answers and cookies aren't saved on the phone. To show something before the firs
 
 `device()` describes the phone. `device().has_haptics` is false on iPads, some tablets and simulators, where `haptic` does nothing.
 
+## Translations
+
+Put one UTF-8 `.strings` file per language in `assets`. Keys can be whole sentences. For example, `da.strings`:
+
+```text
+"Next departure" = "Næste afgang";
+"Line %d to %@" = "Linje %d til %@";
+"OK" = "Okay";
+"Cancel" = "Annuller";
+```
+
+Load the files once. `include_str!` puts the text in the binary on both phones, so the app doesn't need to read a file while drawing a screen.
+
+```rust,ignore
+let app = App::new(state, view, update)
+    .translations([
+        ("en", include_str!("../assets/en.strings")),
+        ("da", include_str!("../assets/da.strings")),
+    ])?;
+
+// in view
+let text = v.strings();
+v.label(text.get("Next departure"));
+v.label(text.format("Line %d to %@", &[&4, &destination]));
+
+// in update
+Msg::Danish => commands.set_language(Some("da")),
+Msg::FollowPhone => commands.set_language(None),
+```
+
+The phone's first language wins. The app tries `da-DK` before `da`, then the first file if neither matches. Switching languages redraws the screen without resetting state. Use `text.language()` for the matched tag and `text.follows_device()` for the switch. Save a preference yourself if it should survive a restart.
+
+`get` and `format` return a missing key verbatim, even if another file has it. Put formatted sentences in every file, including English. `%@` and `%d` insert arguments in order, `%%` prints `%`. Quotes and backslashes can be escaped, and `//` and `/* … */` comments are allowed. A syntax error names the language and line.
+
+Use `commands.strings()` for text in `update`. `alert` and `confirm` look up `OK` and `Cancel` automatically. An explicit `Confirm::cancel` wins. Test a launch with `Tester::with_device_language(app, "da-DK")`, then call `set_device_language("en")` on the tester.
+
+### iOS permission prompts
+
+iOS chooses the language for permission prompts, not `commands.set_language`. Keep the usage description in `info-plist` as a fallback. Include `resources/en.lproj` and `resources/da.lproj` in `[package.metadata.phone.ios]`'s `resources` list so each folder lands at the root of the app bundle. In each folder, put the translated descriptions in `InfoPlist.strings`, for example:
+
+```text
+"NSCameraUsageDescription" = "Tag et billede af din billet.";
+```
+
 ## Keeping data
 
 `storage` keeps small values, unencrypted. `files::folder()` is the app's own folder, for photos and documents. `secrets` keeps passwords and tokens in the Keychain on iOS, and encrypts them with a Keystore key on Android. Secrets don't move to another phone in a backup.
@@ -302,7 +346,7 @@ The key store's password comes from `PHONE_KEYSTORE_PASSWORD`, and the key's fro
 
 ## Limits
 
-There is no location, push notification or video support yet, and no way to upload to the App Store: `cargo phone` signs iOS apps for development only. Rows can't be reordered by dragging. There is no help for translating an app, and the default OK and Cancel buttons are in English.
+There is no location, push notification or video support yet, and no way to upload to the App Store: `cargo phone` signs iOS apps for development only. Rows can't be reordered by dragging. Translations don't handle plural rules or change the language of system UI.
 
 ## How it works
 

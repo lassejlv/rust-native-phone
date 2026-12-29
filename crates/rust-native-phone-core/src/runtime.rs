@@ -29,6 +29,8 @@ pub enum Event {
     },
     /// The app came to the front or left the screen.
     Lifecycle(Lifecycle),
+    /// The phone's preferred language may have changed.
+    DeviceLanguage(String),
     /// A link opened the app.
     Link(String),
     /// Another thread sent a message.
@@ -77,7 +79,7 @@ impl<B: Backend> Runtime<B> {
     /// Show the first screen.
     pub fn start(&self) {
         self.busy.set(true);
-        let outcome = self.program.borrow_mut().start();
+        let outcome = self.program.borrow_mut().start(&self.backend().language());
         self.render(outcome, None);
         self.drain();
     }
@@ -86,6 +88,7 @@ impl<B: Backend> Runtime<B> {
     pub fn remount(&self) {
         let was_busy = self.busy.replace(true);
         self.renderer.remount();
+        self.send(Event::DeviceLanguage(self.backend().language()));
         if !was_busy {
             self.drain();
         }
@@ -98,6 +101,12 @@ impl<B: Backend> Runtime<B> {
 
     /// Handle an event now, or right after the one being handled.
     pub fn send(&self, event: Event) {
+        if matches!(event, Event::Lifecycle(Lifecycle::Foreground)) {
+            let language = self.backend().language();
+            self.queue
+                .borrow_mut()
+                .push_back(Event::DeviceLanguage(language));
+        }
         self.queue.borrow_mut().push_back(event);
         if !self.busy.replace(true) {
             self.drain();

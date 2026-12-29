@@ -29,6 +29,7 @@ impl<S, M> fmt::Debug for Tester<S, M> {
 
 #[derive(Default)]
 struct Headless {
+    language: RefCell<String>,
     effects: RefCell<Vec<Effect>>,
     focused: RefCell<Option<NodeId>>,
 }
@@ -40,6 +41,10 @@ impl Backend for Headless {
     fn remove(&self, _: NodeId) {}
     fn commit(&self, _: &Tree) {}
     fn configure(&self, _: Config) {}
+
+    fn language(&self) -> String {
+        self.language.borrow().clone()
+    }
 
     fn focus(&self, id: NodeId) {
         *self.focused.borrow_mut() = Some(id);
@@ -53,10 +58,25 @@ impl Backend for Headless {
 impl<S: 'static, M: 'static> Tester<S, M> {
     /// Launch the app.
     pub fn new(app: App<S, M>) -> Self {
+        Self::with_device_language(app, "en")
+    }
+
+    /// Launch with the given device language, including for the start hook.
+    pub fn with_device_language(app: App<S, M>, language: &str) -> Self {
         let app = Rc::new(RefCell::new(Running::new(app, Arc::new(|| {}))));
-        let runtime = Runtime::new(Headless::default(), Box::new(Rc::clone(&app)));
+        let backend = Headless {
+            language: RefCell::new(language.to_owned()),
+            ..Headless::default()
+        };
+        let runtime = Runtime::new(backend, Box::new(Rc::clone(&app)));
         runtime.start();
         Self { app, runtime }
+    }
+
+    /// Simulate a device language change without restarting the app.
+    pub fn set_device_language(&mut self, language: &str) {
+        self.runtime.backend().language.replace(language.to_owned());
+        self.runtime.remount();
     }
 
     /// Look at the app's state.

@@ -502,6 +502,10 @@ impl Uikit {
 }
 
 impl Backend for Uikit {
+    fn language(&self) -> String {
+        effects::language()
+    }
+
     fn create(&self, id: NodeId, node: &Node, tree: &Tree) {
         let mtm = self.mtm;
         let mounted = match &node.element {

@@ -37,6 +37,9 @@ pub trait Backend {
 
     /// Apply settings for the whole app. Called once before anything else.
     fn configure(&self, config: Config);
+
+    /// The phone's preferred language tag.
+    fn language(&self) -> String;
 }
 
 /// Keeps native views in line with the tree.
