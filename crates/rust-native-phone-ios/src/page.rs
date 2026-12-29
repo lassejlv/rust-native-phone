@@ -11,38 +11,17 @@ use objc2_ui_kit::{
     UIPresentationController, UIResponder, UIScrollView, UISearchController,
     UISearchResultsUpdating, UIStackView, UIView, UIViewController,
 };
-use rust_native_phone_core::{Element, NodeId, Slot, Value};
+use rust_native_phone_core::{NodeId, Slot, Value};
 
 use crate::application::{runtime, send};
+
+mod edge;
+pub(crate) use edge::Edge;
 
 /// Space inside the edges of a page that only has plain controls.
 const PAGE_PADDING: f64 = 16.0;
 /// Space between plain controls on a page.
 const PAGE_SPACING: f64 = 12.0;
-
-/// How a child behaves at the edges of a page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Edge {
-    /// Stays inside the safe area.
-    Plain,
-    /// Scrolls under bars and moves up for the keyboard.
-    Scrolls,
-    /// Does the same, with groups that need a darker page behind them.
-    Groups,
-    /// Handles bars and the keyboard itself.
-    Fills,
-}
-
-impl Edge {
-    pub(crate) fn of(element: &Element) -> Self {
-        match element {
-            Element::List(_) => Self::Groups,
-            Element::Scroll(_) | Element::Layers(_) => Self::Scrolls,
-            Element::Navigation(_) | Element::Tabs(_) | Element::Split => Self::Fills,
-            _ => Self::Plain,
-        }
-    }
-}
 
 /// What a page shows behind its content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,7 +139,7 @@ impl Page {
         keyboard.setUsesBottomSafeArea(last == Edge::Plain);
 
         let mut constraints = Vec::new();
-        if plain {
+        if children.iter().all(|(edge, _)| edge.safe_sides()) {
             constraints.push(
                 stack
                     .leadingAnchor()
@@ -197,7 +176,7 @@ impl Page {
                         .constraintEqualToAnchor(&view.bottomAnchor()),
                 );
             }
-            Edge::Scrolls | Edge::Groups => {
+            Edge::Scrolls | Edge::Groups | Edge::Layers => {
                 constraints.push(
                     stack
                         .bottomAnchor()
