@@ -1,7 +1,8 @@
 use std::{collections::HashMap, fmt, sync::mpsc};
 
 use crate::{
-    Commands, Effect, Event, NodeId, Sender, Slot, Token, Value, View, Waker, Weight,
+    Commands, Effect, EffectKind, Event, NodeId, PushEvent, Sender, Slot, Token, Value, View,
+    Waker, Weight,
     commands::{Callback, Pending},
     view::{Drafts, Handler, Handlers},
 };
@@ -35,6 +36,7 @@ pub struct App<S, M> {
     config: Config,
     lifecycle: Option<LifecycleFn<M>>,
     link: Option<LinkFn<M>>,
+    push: Option<Box<dyn Fn(PushEvent) -> M>>,
     start: Option<M>,
 }
 
@@ -64,6 +66,7 @@ impl<S: 'static, M: 'static> App<S, M> {
             config: Config::default(),
             lifecycle: None,
             link: None,
+            push: None,
             start: None,
         }
     }
@@ -82,6 +85,16 @@ impl<S: 'static, M: 'static> App<S, M> {
     #[must_use]
     pub fn on_link(mut self, message: impl Fn(String) -> M + 'static) -> Self {
         self.link = Some(Box::new(message));
+        self
+    }
+
+    /// Receive push tokens, registration failures, foreground payloads and taps.
+    ///
+    /// Registers again at launch if notifications are already allowed. Never prompts.
+    /// After the user grants permission, call [`Commands::register_push`].
+    #[must_use]
+    pub fn on_push(mut self, message: impl Fn(PushEvent) -> M + 'static) -> Self {
+        self.push = Some(Box::new(message));
         self
     }
 
@@ -190,6 +203,13 @@ impl<S: 'static, M: 'static> Running<S, M> {
                 .iter()
                 .map(|message| message(link.clone()))
                 .collect(),
+            Event::Push(event) => self
+                .app
+                .push
+                .as_ref()
+                .map(|message| message(event))
+                .into_iter()
+                .collect(),
             Event::Wake => self.inbox.try_iter().collect(),
         }
     }
@@ -228,7 +248,20 @@ impl<S: 'static, M: 'static> Program for Running<S, M> {
 
     fn start(&mut self) -> Outcome {
         let message = self.app.start.take();
-        self.update(message)
+        let mut outcome = self.update(message);
+        if self.app.push.is_some()
+            && !outcome
+                .effects
+                .iter()
+                .any(|effect| matches!(effect.kind, EffectKind::RegisterPush { .. }))
+        {
+            self.last_token = self.last_token.wrapping_add(1);
+            outcome.effects.push(Effect {
+                token: self.last_token,
+                kind: EffectKind::RegisterPush { at_launch: true },
+            });
+        }
+        outcome
     }
 
     fn view(&mut self) -> Drafts {

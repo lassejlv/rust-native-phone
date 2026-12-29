@@ -1,6 +1,6 @@
 use std::{error::Error, fmt, time::Duration};
 
-use crate::{Notification, Photo, PhotoError, Role};
+use crate::{Notification, NotificationPermission, Photo, PhotoError, Role};
 
 /// Pairs a finished effect with the message it should send.
 pub type Token = u32;
@@ -40,6 +40,15 @@ pub enum EffectKind {
     Notify(Notification),
     /// Take back the notification with this name.
     CancelNotification(String),
+    /// Read the current [`Reply::NotificationPermission`] without prompting.
+    NotificationPermission,
+    /// Ask for permission without scheduling a notification.
+    RequestNotificationPermission,
+    /// Register with the push service. Results arrive through `App::on_push`.
+    RegisterPush {
+        /// At launch, skip registration silently if permission is missing.
+        at_launch: bool,
+    },
     /// Let the user pick a photo. Replies with [`Reply::Photo`].
     PickPhoto,
     /// Let the user take a photo. Replies with [`Reply::Photo`].
@@ -59,12 +68,15 @@ impl EffectKind {
             | Self::Fetch(_)
             | Self::After(_)
             | Self::Notify(_)
+            | Self::NotificationPermission
+            | Self::RequestNotificationPermission
             | Self::PickPhoto
             | Self::TakePhoto => true,
             Self::Haptic(_)
             | Self::Copy(_)
             | Self::Share(_)
             | Self::HideKeyboard
+            | Self::RegisterPush { .. }
             | Self::CancelNotification(_) => false,
             #[cfg(not(target_os = "ios"))]
             Self::Toast(_) => false,
@@ -85,6 +97,8 @@ pub enum Reply {
     Text(Option<String>),
     /// Whether it worked.
     Flag(bool),
+    /// The current authorization for showing notifications.
+    NotificationPermission(NotificationPermission),
     /// The answer to an HTTP request.
     Response(Result<Response, FetchError>),
     /// The photo the user picked or took.

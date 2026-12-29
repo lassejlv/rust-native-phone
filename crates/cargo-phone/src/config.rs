@@ -130,6 +130,8 @@ pub(crate) struct Android {
     pub permissions: Vec<String>,
     /// Libraries from Google's or Maven's repositories, for use through JNI.
     pub dependencies: Vec<String>,
+    /// Firebase Android client configuration. Omit to build without FCM.
+    pub google_services: Option<PathBuf>,
     /// Key store for release builds. Its passwords come from the environment.
     pub signing: Option<Signing>,
 }
@@ -141,6 +143,7 @@ impl Default for Android {
             target_sdk: 36,
             permissions: Vec::new(),
             dependencies: Vec::new(),
+            google_services: None,
             signing: None,
         }
     }

@@ -1,20 +1,25 @@
 //! A journey planner with a sample timetable that works offline.
 
+mod alerts;
+
 use rust_native_phone::{App, Color, Commands, Icon, TextStyle, View, Weight};
 
 #[derive(Default)]
 struct State {
     page: Option<Page>,
+    alerts: alerts::Settings,
 }
 
 #[derive(Clone, Copy)]
 enum Page {
     Trip,
+    Alerts,
 }
 
 enum Msg {
     Open(Page),
     Back,
+    Alerts(alerts::Msg),
 }
 
 fn view(s: &State, v: &mut View<Msg>) {
@@ -23,6 +28,9 @@ fn view(s: &State, v: &mut View<Msg>) {
         match s.page {
             Some(Page::Trip) => {
                 nav.screen("Trip details", trip);
+            }
+            Some(Page::Alerts) => {
+                nav.screen("Trip alerts", |v| alerts::view(&s.alerts, v));
             }
             None => {}
         }
@@ -52,6 +60,12 @@ fn home(v: &mut View<Msg>) {
             })
             .chevron()
             .on_tap(Msg::Open(Page::Trip));
+            rows.row("alerts", |v| {
+                v.icon(Icon::Bell);
+                v.label("Trip alerts");
+            })
+            .chevron()
+            .on_tap(Msg::Open(Page::Alerts));
         });
     });
 }
@@ -73,15 +87,17 @@ fn trip(v: &mut View<Msg>) {
     });
 }
 
-fn update(s: &mut State, msg: Msg, _commands: &mut Commands<Msg>) {
+fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
     match msg {
+        Msg::Open(Page::Alerts) => alerts::open(s, commands),
+        Msg::Alerts(message) => alerts::update(s, message, commands),
         Msg::Open(page) => s.page = Some(page),
         Msg::Back => s.page = None,
     }
 }
 
 fn app() -> App<State, Msg> {
-    App::new(State::default(), view, update)
+    App::new(State::default(), view, update).on_push(alerts::push)
 }
 
 fn main() {

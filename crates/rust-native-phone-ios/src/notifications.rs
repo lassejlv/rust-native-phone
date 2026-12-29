@@ -1,6 +1,6 @@
 //! Notifications that iOS shows by itself at the right time.
 
-use std::time::SystemTime;
+use std::{cell::RefCell, time::SystemTime};
 
 use block2::{DynBlock, RcBlock};
 use dispatch2::DispatchQueue;
@@ -13,12 +13,12 @@ use objc2_foundation::{NSArray, NSDictionary, NSError, NSObject, NSString, ns_st
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNMutableNotificationContent, UNNotification,
     UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
-    UNNotificationSound, UNNotificationTrigger, UNTimeIntervalNotificationTrigger,
-    UNUserNotificationCenter, UNUserNotificationCenterDelegate,
+    UNNotificationSound, UNNotificationTrigger, UNPushNotificationTrigger,
+    UNTimeIntervalNotificationTrigger, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
-use rust_native_phone_core::{Notification, Reply, Token};
+use rust_native_phone_core::{Event, Notification, PushEvent, Reply, Token};
 
-use crate::{application::open_link, effects::reply_from_any_thread};
+use crate::{application::send_when_ready, effects::reply_from_any_thread, push};
 
 /// Ask for permission if the user hasn't decided yet, and then hand the notification to iOS.
 pub(crate) fn show(token: Token, notification: Notification) {
@@ -75,6 +75,44 @@ pub(crate) fn cancel(id: &str) {
     center.removeDeliveredNotificationsWithIdentifiers(&ids);
 }
 
+fn remote(request: &UNNotificationRequest) -> bool {
+    request.trigger().is_some_and(|trigger| {
+        trigger
+            .downcast_ref::<UNPushNotificationTrigger>()
+            .is_some()
+    })
+}
+
+/// Both the scene connection and the notification center can report the same tap.
+pub(crate) fn respond(response: &UNNotificationResponse) {
+    let notification = response.notification();
+    let request = notification.request();
+    let info = request.content().userInfo();
+    let event = if remote(&request) {
+        push::payload(&info).map(|json| Event::Push(PushEvent::Opened(json)))
+    } else {
+        let key: &AnyObject = ns_string!("link");
+        info.objectForKey(key)
+            .and_then(|link| link.downcast::<NSString>().ok())
+            .map(|link| Event::Link(link.to_string()))
+    };
+    if let Some(event) = event {
+        let key = (
+            request.identifier().to_string(),
+            notification.date().timeIntervalSince1970().to_bits(),
+        );
+        DispatchQueue::main().exec_async(move || {
+            thread_local! {
+                static LAST_TAP: RefCell<Option<(String, u64)>> = const { RefCell::new(None) };
+            }
+            if !LAST_TAP.with_borrow(|last| last.as_ref() == Some(&key)) {
+                LAST_TAP.set(Some(key));
+                send_when_ready(event);
+            }
+        });
+    }
+}
+
 define_class!(
     // SAFETY: `NSObject` may be subclassed and `NotificationListener` doesn't implement `Drop`.
     #[unsafe(super(NSObject))]
@@ -91,9 +129,16 @@ define_class!(
         fn will_present(
             &self,
             _center: &UNUserNotificationCenter,
-            _notification: &UNNotification,
+            notification: &UNNotification,
             done: &DynBlock<dyn Fn(UNNotificationPresentationOptions)>,
         ) {
+            let request = notification.request();
+            if remote(&request)
+                && let Some(json) = push::payload(&request.content().userInfo())
+            {
+                DispatchQueue::main()
+                    .exec_async(move || send_when_ready(Event::Push(PushEvent::Received(json))));
+            }
             done.call((UNNotificationPresentationOptions::Banner
                 | UNNotificationPresentationOptions::List
                 | UNNotificationPresentationOptions::Sound,));
@@ -106,15 +151,7 @@ define_class!(
             response: &UNNotificationResponse,
             done: &DynBlock<dyn Fn()>,
         ) {
-            let info = response.notification().request().content().userInfo();
-            let key: &AnyObject = ns_string!("link");
-            let link = info
-                .objectForKey(key)
-                .and_then(|link| link.downcast::<NSString>().ok())
-                .map(|link| link.to_string());
-            if let Some(link) = link {
-                DispatchQueue::main().exec_async(move || open_link(link));
-            }
+            respond(response);
             done.call(());
         }
     }

@@ -1,6 +1,6 @@
 plugins {
     id 'com.android.application'
-}
+{{google_services}}}
 
 android {
     namespace 'dev.rustnative.phone'

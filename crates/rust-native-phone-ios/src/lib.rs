@@ -13,6 +13,7 @@ mod list;
 mod notifications;
 mod page;
 mod photos;
+mod push;
 mod secrets;
 mod style;
 

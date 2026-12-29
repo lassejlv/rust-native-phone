@@ -19,18 +19,19 @@ class PhoneActivity : AppCompatActivity() {
         super.onCreate(null)
         host = Host(this)
         Native.start(host)
-        if (savedInstanceState == null) openLink(intent)
+        if (savedInstanceState == null) open(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        openLink(intent)
+        open(intent)
     }
 
     /** Android repeats the first intent when the app returns from the recents screen. */
-    private fun openLink(intent: Intent) {
+    private fun open(intent: Intent) {
         val repeated = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-        if (intent.action == Intent.ACTION_VIEW && !repeated) {
+        if (repeated || (application as? PushProvider)?.openPush(intent) == true) return
+        if (intent.action == Intent.ACTION_VIEW) {
             intent.dataString?.let(Native::link)
         }
     }
@@ -48,16 +49,18 @@ class PhoneActivity : AppCompatActivity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        Notifications.decided(this, requestCode)
+        Notifications.decided(this, requestCode, grantResults.isNotEmpty())
     }
 
     override fun onStart() {
         super.onStart()
+        (application as? PushProvider)?.foreground = true
         if (shown) Native.lifecycle(true)
         shown = true
     }
 
     override fun onStop() {
+        (application as? PushProvider)?.foreground = false
         if (!isChangingConfigurations) Native.lifecycle(false)
         super.onStop()
     }
