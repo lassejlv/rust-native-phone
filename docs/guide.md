@@ -484,6 +484,37 @@ fs::copy(photo.path(), files::folder().join("avatar.jpg"))?;
 
 To upload it, send `fs::read(photo.path())?` as the `body` of a request.
 
+## Documents
+
+Let the user choose files or save a new copy. No storage permission or manifest setting is needed. Try **Documents** in [Gallery](../examples/gallery/src/documents.rs): save two text samples locally, then open them together.
+
+```rust,ignore
+// In update
+Msg::Open => {
+    let picker = DocumentPicker::new(["text/plain", "application/pdf"])
+        .expect("valid MIME types")
+        .multiple();
+    commands.pick_documents(picker, Msg::Opened);
+}
+Msg::Save => {
+    let file = DocumentExport::new("notes.txt", "text/plain", "Notes\n")
+        .expect("small text file");
+    commands.export_document(file, Msg::Saved);
+}
+Msg::Opened(Ok(files)) => s.files = files,
+Msg::Saved(Ok(())) => s.status = "Saved".into(),
+Msg::Opened(Err(DocumentError::Cancelled)) | Msg::Saved(Err(DocumentError::Cancelled)) => {}
+Msg::Opened(Err(error)) | Msg::Saved(Err(error)) => s.status = error.to_string(),
+```
+
+`DocumentPicker::default()` accepts any one file. `new` takes concrete MIME types without parameters. Skip `.multiple()` for one selection. Filters help the user browse; check the bytes yourself before using them. For dynamic names, types and data, handle the constructors’ `Result` rather than calling `expect`.
+
+`Opened` receives `Result<Vec<Document>, DocumentError>`. Each `document.path()` points to a private temporary copy, not the original. Keep the `Document` alive while reading it. Dropping the last clone removes the copy. To keep one, use `commands.run` to copy it to `files::folder()` under a name you choose. Treat `document.name()` as an untrusted display label, never a path.
+
+Android uses the system’s Open and Create Document actions and streams `content:` URIs through `ContentResolver`. iOS coordinates reads while the selected URL’s security scope is open. It exports a staged copy using the suggested name’s extension, so match the extension to the MIME type. `Saved` receives `Result<(), DocumentError>`; neither platform returns a permanent grant or destination path.
+
+Use `Tester::reply` with `Reply::Documents(Ok(vec![Document::new("notes.txt", path)]))` or `Reply::DocumentExported(Err(DocumentError::Cancelled))`. Test files passed to `Document::new` aren’t deleted. `take_document_requests()` lets you inspect the requests and `answer` each by token.
+
 ## Notifications
 
 An app can remind the user of something later, even when it is closed:
@@ -723,6 +754,7 @@ In `Tester`, answer the same stream with `Reply::Response(Ok(Response { status: 
 | `notify(notification, Msg::Allowed)`, `cancel_notification("id")` | Show a notification now or later, or take it back |
 | `notification_permission`, `request_notification_permission`, `register_push` | Check permission, ask for it, or register for remote notifications |
 | `pick_photo(Msg::Photo)`, `take_photo(Msg::Photo)` | Get a photo from the user's library or camera |
+| `pick_documents(picker, Msg::Opened)`, `export_document(file, Msg::Saved)` | Import selected files or save a copy |
 | `location_permission(Msg::Permission)`, `location(timeout, Msg::Position)` | Check permission or get one position |
 | `copy`, `paste`, `share`, `open_url` | Work with other apps |
 | `open_web_page`, `sign_in_with_browser` | Show a page or start an OAuth authorization code flow |
@@ -894,6 +926,8 @@ Install the distribution certificate with its private key in Keychain. Install a
 - `open_url` opens whatever app handles the link. Check links that come from other people first.
 
 ## Limits
+
+One document picker at a time. Imports are all or nothing, up to 32 files and 64 MiB total. Exports take up to 8 MiB in memory. No folders, editing in place or resuming after process death. iOS needs a known file type. Providers can refuse access or leave a partial file after a failed save.
 
 Browser sign-in supports custom-scheme redirects with a query, not HTTPS redirects or a fragment. Restart sign-in if the system kills the app. Android needs a browser with Custom Tabs and a Google credential provider for Google sign-in. The framework doesn't exchange authorization codes or validate tokens for your server.
 

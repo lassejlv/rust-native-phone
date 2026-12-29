@@ -11,6 +11,7 @@ mod animation;
 mod app;
 mod commands;
 mod device;
+mod documents;
 mod drawing;
 mod effect;
 mod element;
@@ -43,6 +44,7 @@ pub use animation::{Animation, Motion, Pressed};
 pub use app::{App, Config, Lifecycle, Program};
 pub use commands::{Commands, Confirm, Sender, Waker};
 pub use device::Device;
+pub use documents::{Document, DocumentError, DocumentExport, DocumentPicker};
 pub use drawing::{Drawing, Path, Segment, Shape};
 pub use effect::{
     Choice, Dialog, Effect, EffectKind, FetchError, Haptic, Method, Reply, Request, Response, Token,

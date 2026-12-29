@@ -430,6 +430,8 @@ fn perform(env: &mut Env<'_>, host: &JObject<'_>, effect: &Effect) -> Result<()>
                 .i()?;
             reply(effect, Reply::OngoingProgress(u8::try_from(progress).ok()));
         }
+        EffectKind::PickDocuments(request) => crate::documents::pick(env, host, token, request)?,
+        EffectKind::ExportDocument(export) => crate::documents::export(env, host, token, export)?,
         EffectKind::PickPhoto | EffectKind::TakePhoto => {
             let method = match effect.kind {
                 EffectKind::PickPhoto => jni_str!("pickPhoto"),

@@ -10,6 +10,7 @@
 mod account;
 mod animation;
 mod backend;
+mod documents;
 mod exports;
 mod host;
 mod native;

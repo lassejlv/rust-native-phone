@@ -3,6 +3,7 @@
 mod account;
 mod activities;
 mod controls;
+mod documents;
 mod layers;
 mod maps;
 mod motion;

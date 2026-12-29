@@ -472,6 +472,21 @@ impl<S: 'static, M: 'static> Tester<S, M> {
             .collect()
     }
 
+    /// Take document requests to inspect and [`answer`](Self::answer) individually.
+    pub fn take_document_requests(&mut self) -> Vec<Effect> {
+        self.runtime
+            .backend()
+            .effects
+            .borrow_mut()
+            .extract_if(.., |effect| {
+                matches!(
+                    effect.kind,
+                    EffectKind::PickDocuments(_) | EffectKind::ExportDocument(_)
+                )
+            })
+            .collect()
+    }
+
     /// Answer one of the [requests](Self::take_requests).
     pub fn answer(&mut self, request: &Effect, reply: Reply) {
         let token = request.token;

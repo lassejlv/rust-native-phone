@@ -39,13 +39,14 @@ pub enum Page {
     Search,
     Photos,
     Camera,
+    Documents,
     Layers,
     Native,
     Maps,
 }
 
 impl Page {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 28] = [
         Self::Bundle,
         Self::Text,
         Self::Styling,
@@ -70,6 +71,7 @@ impl Page {
         Self::Search,
         Self::Photos,
         Self::Camera,
+        Self::Documents,
         Self::Layers,
         Self::Native,
         Self::Maps,
@@ -104,6 +106,7 @@ impl Page {
             Self::Search => "Data from a server",
             Self::Photos => "Pictures from the web",
             Self::Camera => "Photo library and camera",
+            Self::Documents => "Documents",
             Self::Layers => "Layers and draggable sheets",
             Self::Native => "Your own native views",
             Self::Maps => "Maps and location",
@@ -185,6 +188,7 @@ pub struct State {
     pub streaming: crate::streaming::State,
     pub photos: Query<Vec<WebPhoto>>,
     pub photo: Option<Photo>,
+    pub documents: crate::documents::State,
     pub push: crate::push::State,
     pub activities: crate::activities::State,
     pub maps: crate::maps::State,
@@ -237,6 +241,7 @@ impl Default for State {
             streaming: crate::streaming::State::default(),
             photos: Query::new(),
             photo: None,
+            documents: crate::documents::State::default(),
             push: crate::push::State::default(),
             activities: crate::activities::State::default(),
             maps: crate::maps::State::default(),
@@ -307,6 +312,7 @@ pub enum Msg {
     PickPhoto,
     TakePhoto,
     GotPhoto(Result<Photo, PhotoError>),
+    Documents(crate::documents::Msg),
     Compute,
     Computed(u64),
     Lifecycle(Lifecycle),
@@ -315,6 +321,7 @@ pub enum Msg {
 pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
     match msg {
         Msg::Maps(msg) => crate::maps::update(&mut s.maps, msg, commands),
+        Msg::Documents(msg) => crate::documents::update(&mut s.documents, msg, commands),
         Msg::Account(action) => crate::account::update(&mut s.account, action, commands),
         Msg::Open(page) => {
             s.open = Some(page);
