@@ -43,6 +43,7 @@ mod push;
     path = "radios/simulator.rs"
 )]
 mod radios;
+mod row_widths;
 mod scrolling;
 mod search;
 mod secrets;

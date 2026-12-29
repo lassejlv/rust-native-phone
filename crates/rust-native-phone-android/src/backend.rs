@@ -64,7 +64,7 @@ impl Backend for Views {
     }
 
     fn create(&self, id: NodeId, node: &Node, tree: &Tree) {
-        crate::animation::set(id, node.common.motion.as_deref(), true);
+        crate::animation::set(id, node, true);
         let props = props(node);
         let in_row = tree.in_list_row(id);
         call(|env, host| {
@@ -100,7 +100,7 @@ impl Backend for Views {
     }
 
     fn update(&self, id: NodeId, node: &Node, _: &Tree) {
-        crate::animation::set(id, node.common.motion.as_deref(), false);
+        crate::animation::set(id, node, false);
         if matches!(node.element, Element::Section(_)) {
             self.changed_lists.borrow_mut().insert(node.parent);
         }
@@ -148,7 +148,7 @@ impl Backend for Views {
     }
 
     fn remove(&self, id: NodeId) {
-        crate::animation::set(id, None, false);
+        crate::animation::remove(id);
         call(|env, host| {
             env.call_method(host, jni_str!("remove"), jni_sig!("(I)V"), &[java_id(id)])?;
             Ok(())

@@ -85,6 +85,7 @@ fn content(page: Page, s: &State, v: &mut View<Msg>) {
         Page::Choices => choices(s, v),
         Page::Progress => progress(s, v),
         Page::Motion => s.motion.view(v),
+        Page::Surface => crate::surface::view(s.warm, v),
         Page::Gestures => s.gestures.view(v),
         Page::Accessibility => s.accessibility.view(v),
         Page::Dialogs => dialogs(s, v),

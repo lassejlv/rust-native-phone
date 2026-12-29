@@ -1,21 +1,52 @@
-use std::{cell::RefCell, ptr};
+use std::cell::RefCell;
 
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained};
 use objc2_core_foundation::{CFArray, CGPoint, CGRect, CGSize};
-use objc2_core_graphics::{CGContext, CGGradient, CGGradientDrawingOptions};
+use objc2_core_graphics::{CGColor, CGContext, CGGradient, CGGradientDrawingOptions};
 use objc2_foundation::NSObject;
 use objc2_quartz_core::CAShapeLayer;
 use objc2_ui_kit::{
     UIBezierPath, UIBlurEffect, UIBlurEffectStyle, UIColor, UIGraphicsGetCurrentContext,
     UIResponder, UIScrollView, UITraitCollection, UIView, UIViewContentMode, UIVisualEffectView,
 };
-use rust_native_phone_core::{BlurStyle, Drawing, Gradient, Segment, Stack};
+use rust_native_phone_core::{
+    BlurStyle, Drawing, Gradient, GradientDirection, GradientStop, Segment, Stack,
+};
 
 use crate::{controls::round, style::color};
 
 pub(crate) enum Paint {
     Drawing(Drawing),
     Surface(Stack),
+    Mask([f32; 4]),
+}
+
+define_class!(
+    // SAFETY: UIScrollView permits subclassing and all access stays on the main thread.
+    #[unsafe(super(UIScrollView, UIView, UIResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "RNPSurfaceScroll"]
+    pub(crate) struct SurfaceScroll;
+
+    impl SurfaceScroll {
+        #[unsafe(method(layoutSubviews))]
+        fn layout(&self) {
+            // SAFETY: Calls the inherited UIScrollView layout callback.
+            let () = unsafe { msg_send![super(self), layoutSubviews] };
+            if let Some(mask) = self.maskView() {
+                mask.setFrame(self.bounds());
+            }
+        }
+    }
+);
+
+impl SurfaceScroll {
+    pub(crate) fn make(mtm: MainThreadMarker) -> Retained<UIScrollView> {
+        // SAFETY: initWithFrame: is UIScrollView's designated initializer.
+        let scroll: Retained<Self> =
+            unsafe { msg_send![Self::alloc(mtm), initWithFrame: CGRect::ZERO] };
+        Retained::into_super(scroll)
+    }
 }
 
 define_class!(
@@ -31,10 +62,13 @@ define_class!(
         fn layout(&self) {
             // SAFETY: Matches UIView's layout callback.
             let () = unsafe { msg_send![super(self), layoutSubviews] };
-            if let Paint::Surface(stack) = &*self.ivars().borrow()
-                && stack.decoration.as_ref().is_some_and(|d| d.backdrop_blur.is_some())
-            {
-                self.layout_material(stack);
+            if let Paint::Surface(stack) = &*self.ivars().borrow() && let Some(d) = &stack.decoration {
+                if d.backdrop_blur.is_some() {
+                    self.layout_material(stack);
+                }
+                if d.clip && let Some(view) = self.superview() && let Some(mask) = view.maskView() {
+                    mask.setFrame(view.bounds());
+                }
             }
         }
 
@@ -44,6 +78,10 @@ define_class!(
             match &*self.ivars().borrow() {
                 Paint::Drawing(drawing) => draw_paths(drawing, size),
                 Paint::Surface(stack) => self.draw_surface(stack, size),
+                Paint::Mask(corners) => {
+                    UIColor::blackColor().setFill();
+                    outline(size, *corners).fill();
+                }
             }
         }
 
@@ -134,8 +172,22 @@ impl PaintView {
             ));
         }
         path.addClip();
-        if let Some(gradient) = d.gradient {
-            draw_gradient(gradient, size);
+        if let Some((direction, stops)) = &d.linear_gradient {
+            draw_gradient(*direction, stops, size);
+        } else if let Some(gradient) = d.gradient {
+            let (direction, a, b) = match gradient {
+                Gradient::Horizontal(a, b) => (GradientDirection::Horizontal, a, b),
+                Gradient::Vertical(a, b) => (GradientDirection::Vertical, a, b),
+                Gradient::Diagonal(a, b) => (GradientDirection::Diagonal, a, b),
+            };
+            draw_gradient(
+                direction,
+                &[
+                    GradientStop::new(0.0, a, 1.0),
+                    GradientStop::new(1.0, b, 1.0),
+                ],
+                size,
+            );
         } else if let Some(fill) = stack.background {
             color(fill).setFill();
             path.fill();
@@ -151,6 +203,7 @@ impl PaintView {
 }
 
 pub(crate) fn apply_surface(view: &UIView, stack: &Stack) {
+    view.setMaskView(None);
     for child in view.subviews() {
         if let Some(paint) = child.downcast_ref::<PaintView>()
             && matches!(*paint.ivars().borrow(), Paint::Surface(_))
@@ -166,6 +219,16 @@ pub(crate) fn apply_surface(view: &UIView, stack: &Stack) {
     }
     view.setBackgroundColor(None);
     round(view, 0.0);
+    if let Some(d) = &stack.decoration
+        && d.clip
+    {
+        let mask = PaintView::make(
+            Paint::Mask(d.corners.unwrap_or([stack.radius; 4])),
+            view.mtm(),
+        );
+        mask.setFrame(view.bounds());
+        view.setMaskView(Some(&mask));
+    }
     let surface = PaintView::make(Paint::Surface(stack.clone()), view.mtm());
     if let Some(blur) = stack.decoration.as_ref().and_then(|d| d.backdrop_blur) {
         surface.add_material(blur);
@@ -219,18 +282,28 @@ fn outline(size: CGSize, corners: [f32; 4]) -> Retained<UIBezierPath> {
     path
 }
 
-fn draw_gradient(gradient: Gradient, size: CGSize) {
-    let (a, b, end) = match gradient {
-        Gradient::Horizontal(a, b) => (a, b, CGPoint::new(size.width, 0.0)),
-        Gradient::Vertical(a, b) => (a, b, CGPoint::new(0.0, size.height)),
-        Gradient::Diagonal(a, b) => (a, b, CGPoint::new(size.width, size.height)),
+fn draw_gradient(direction: GradientDirection, stops: &[GradientStop], size: CGSize) {
+    let end = match direction {
+        GradientDirection::Horizontal => CGPoint::new(size.width, 0.0),
+        GradientDirection::Vertical => CGPoint::new(0.0, size.height),
+        GradientDirection::Diagonal => CGPoint::new(size.width, size.height),
     };
-    // SAFETY: This is a draw callback. The array contains two valid CGColors and
-    // a null locations pointer asks Core Graphics to space them evenly.
-    let gradient = unsafe {
-        let colors = CFArray::from_objects(&[&*color(a).CGColor(), &*color(b).CGColor()]);
-        CGGradient::with_colors(None, Some(colors.as_opaque()), ptr::null())
-    };
+    let mut colors = Vec::with_capacity(stops.len());
+    let mut locations = Vec::with_capacity(stops.len());
+    for stop in stops {
+        // SAFETY: Dynamic colors resolve against the current drawing environment.
+        let resolved = unsafe { color(stop.color).CGColor() };
+        let alpha = CGColor::alpha(Some(&resolved)) * f64::from(stop.alpha);
+        colors.push(
+            CGColor::new_copy_with_alpha(Some(&resolved), alpha).unwrap_or_else(|| resolved.into()),
+        );
+        locations.push(f64::from(stop.position));
+    }
+    let refs: Vec<_> = colors.iter().map(|c| &**c).collect();
+    let colors = CFArray::from_objects(&refs);
+    // SAFETY: Each resolved CGColor has one sorted, finite location in the live slice.
+    let gradient =
+        unsafe { CGGradient::with_colors(None, Some(colors.as_opaque()), locations.as_ptr()) };
     if let Some(gradient) = gradient {
         CGContext::draw_linear_gradient(
             UIGraphicsGetCurrentContext().as_deref(),

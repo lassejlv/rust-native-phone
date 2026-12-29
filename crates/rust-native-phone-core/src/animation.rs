@@ -26,10 +26,38 @@ pub enum Pressed {
     Scale,
 }
 
+/// Timing for this view's spring animations.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+pub struct Spring {
+    /// Period in seconds of the spring without damping.
+    pub response: f32,
+    /// One stops without overshoot; smaller values bounce.
+    pub damping_ratio: f32,
+}
+
+/// Scale and opacity multipliers at full press.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+pub struct PressFeedback {
+    /// Size relative to the unpressed view.
+    pub scale: f32,
+    /// Opacity relative to the unpressed view.
+    pub opacity: f32,
+}
+
 /// The requested presentation of a view. The state and tap handlers always update immediately.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Motion {
+    /// Offset right and down in points, without affecting layout.
+    pub translation: [f32; 2],
+    /// Extra offset at the invisible end of a transition.
+    pub slide: [f32; 2],
+    /// Custom timing for any `Animation::Spring` on this view.
+    pub spring: Option<Spring>,
+    /// Custom target for `Pressed::Scale`.
+    pub press_feedback: Option<PressFeedback>,
     /// Opacity, between 0 and 1.
     pub opacity: f32,
     /// Animate changes of frame, opacity and numeric text.
@@ -47,6 +75,10 @@ pub struct Motion {
 impl Default for Motion {
     fn default() -> Self {
         Self {
+            translation: [0.0; 2],
+            slide: [0.0; 2],
+            spring: None,
+            press_feedback: None,
             opacity: 1.0,
             animation: None,
             transition: None,
@@ -62,6 +94,9 @@ impl Motion {
     #[must_use]
     pub fn reduced(self) -> Self {
         Self {
+            slide: [0.0; 2],
+            spring: None,
+            press_feedback: None,
             animation: None,
             transition: None,
             pressed: self.pressed.map(|_| Pressed::Dim),

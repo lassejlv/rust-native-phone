@@ -62,10 +62,10 @@ pub use rust_native_phone_core::{
 };
 #[cfg(not(target_os = "android"))]
 pub use rust_native_phone_core::{ActivityContent, ActivityOperation, ActivityToken, LiveActivity};
-pub use rust_native_phone_core::{Animation, Motion, Pressed};
+pub use rust_native_phone_core::{Animation, Motion, PressFeedback, Pressed, Spring};
 pub use rust_native_phone_core::{
-    Appearance, BlurStyle, Drawing, Element, Gradient, Node, Path, RichText, Segment, Shadow,
-    Shape, Span,
+    Appearance, BlurStyle, Drawing, Element, Gradient, GradientDirection, GradientStop, Node, Path,
+    RichText, Segment, Shadow, Shape, Span,
 };
 #[cfg(not(target_os = "android"))]
 pub use rust_native_phone_core::{AppleCredential, AppleCredentialState};

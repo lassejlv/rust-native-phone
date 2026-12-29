@@ -27,6 +27,7 @@ internal class StackLayout(context: Context, private val horizontal: Boolean) : 
         var motion: MotionDriver? = null
         var growth = "fixed"
         var fixedWidth = WRAP_CONTENT
+        var widthWeight = 0.0
         var fixedHeight = WRAP_CONTENT
     }
 
@@ -58,6 +59,11 @@ internal class StackLayout(context: Context, private val horizontal: Boolean) : 
     }
 
     override fun shouldDelayChildPressedState() = false
+
+    override fun dispatchDraw(canvas: Canvas) {
+        (background as? SurfaceDrawable)?.clipContents(canvas, this)
+        super.dispatchDraw(canvas)
+    }
 
     override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
         (child.background as? SurfaceDrawable)?.drawShadow(canvas, child)
@@ -161,7 +167,9 @@ internal class StackLayout(context: Context, private val horizontal: Boolean) : 
         val bounded = getMode(widthSpec) != UNSPECIFIED
         val available = getSize(widthSpec)
         val grows = growers(getMode(widthSpec) == EXACTLY)
-        var growers = grows.count { it }
+        var remainingWeight = grows.indices.sumOf { i ->
+            if (grows[i]) weight(getChildAt(i)) else 0.0
+        }
         var tallest = 0
 
         for (turn in 0..2) {
@@ -179,8 +187,11 @@ internal class StackLayout(context: Context, private val horizontal: Boolean) : 
                 val width = when {
                     params.fixedWidth >= 0 -> makeMeasureSpec(params.fixedWidth, EXACTLY)
                     grows[i] -> {
-                        val share = room / growers
-                        growers--
+                        val weight = weight(child)
+                        val share = if (params.widthWeight > 0.0) {
+                            Math.round(room * weight / remainingWeight).toInt().coerceIn(0, room)
+                        } else room / remainingWeight.toInt()
+                        remainingWeight -= weight
                         makeMeasureSpec(share, EXACTLY)
                     }
                     else -> naturalSpec(room, bounded)
@@ -204,10 +215,17 @@ internal class StackLayout(context: Context, private val horizontal: Boolean) : 
         return params.fixedWidth < 0 && params.growth == "flexible"
     }
 
+    private fun weight(child: View) = params(child).widthWeight.takeIf { it > 0.0 } ?: 1.0
+
     /** Which children share the spare width: spacers, else lists, else fields, else the first text. */
     private fun growers(hasSpare: Boolean): BooleanArray {
         val grows = BooleanArray(childCount)
         if (!hasSpare) return grows
+        for (i in grows.indices) {
+            val child = getChildAt(i)
+            grows[i] = child.visibility != GONE && params(child).widthWeight > 0.0
+        }
+        if (grows.any { it }) return grows
         for (kind in growthOrder) {
             var found = false
             for (i in grows.indices) {

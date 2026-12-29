@@ -190,6 +190,9 @@ pub struct Common {
     pub semantics: Option<Box<crate::Accessibility>>,
     /// A fixed width in points.
     pub width: Option<f32>,
+    /// Relative share of a row's remaining width.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    pub width_weight: Option<f32>,
     /// A fixed height in points.
     pub height: Option<f32>,
     /// Alpha multiplier for the view and its contents, or full opacity when absent.

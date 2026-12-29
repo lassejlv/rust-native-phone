@@ -181,7 +181,12 @@ impl<B: Backend> Renderer<B> {
                 .children
                 .iter()
                 .any(|id| old.get(*id).map(|n| &n.common) != tree.get(*id).map(|n| &n.common));
-        if force || before.children != node.children || placement_changed {
+        let widths_changed = matches!(node.element, Element::Row(_) | Element::ListRow(_))
+            && node.children.iter().any(|id| {
+                let width = |n: &Node| (n.common.width, n.common.width_weight);
+                old.get(*id).map(width) != tree.get(*id).map(width)
+            });
+        if force || before.children != node.children || placement_changed || widths_changed {
             self.backend.set_children(id, node, tree);
         }
     }

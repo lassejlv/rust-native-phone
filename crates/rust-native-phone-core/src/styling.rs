@@ -37,6 +37,46 @@ pub enum Gradient {
     Diagonal(Color, Color),
 }
 
+/// Direction of a linear gradient.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize),
+    serde(rename_all = "snake_case")
+)]
+pub enum GradientDirection {
+    /// Left to right.
+    Horizontal,
+    /// Top to bottom.
+    Vertical,
+    /// Top left to bottom right.
+    Diagonal,
+}
+
+/// One color in a linear gradient.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+pub struct GradientStop {
+    /// Fraction along the gradient.
+    pub position: f32,
+    /// Color resolved in the current appearance.
+    pub color: Color,
+    /// Multiplier for the color's alpha.
+    pub alpha: f32,
+}
+
+impl GradientStop {
+    /// Place a color at a fraction of the gradient with the given opacity.
+    #[must_use]
+    pub const fn new(position: f32, color: Color, alpha: f32) -> Self {
+        Self {
+            position,
+            color,
+            alpha,
+        }
+    }
+}
+
 /// A light- and dark-aware material between a stack's backdrop and its content.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(
@@ -73,10 +113,15 @@ pub struct Shadow {
 pub struct Decoration {
     /// Clockwise from the top left.
     pub corners: Option<[f32; 4]>,
+    /// Clip the stack's contents to its outline.
+    pub clip: bool,
     /// Color and width in points.
     pub border: Option<(Color, f32)>,
     /// A blend in place of the background color.
     pub gradient: Option<Gradient>,
+    /// Explicit gradient stops ordered by position.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    pub linear_gradient: Option<(GradientDirection, Vec<GradientStop>)>,
     /// A shadow outside the outline.
     pub shadow: Option<Shadow>,
     /// Blur the backdrop without blurring children.
@@ -93,6 +138,11 @@ impl<M> Handle<'_, M, Stack> {
         self.decorate(|d| d.corners = Some(radii.map(|r| finite(r).max(0.0))))
     }
 
+    /// Clip children to this stack's bounds, including its `radius` or `corners`.
+    pub fn clip(self) -> Self {
+        self.decorate(|d| d.clip = true)
+    }
+
     /// Draw a border inside the stack. It takes no layout space.
     pub fn border(self, color: Color, width: f32) -> Self {
         self.decorate(|d| d.border = Some((color, finite(width).max(0.0))))
@@ -100,7 +150,51 @@ impl<M> Handle<'_, M, Stack> {
 
     /// Fill the background with a linear gradient instead of a solid color.
     pub fn gradient(self, gradient: Gradient) -> Self {
-        self.decorate(|d| d.gradient = Some(gradient))
+        self.decorate(|d| {
+            d.linear_gradient = None;
+            d.gradient = Some(gradient);
+        })
+    }
+
+    /// Blend stops in position order. Positions and alpha are clamped to 0..=1.
+    /// One stop gives a solid fill; no stops restores the background.
+    pub fn linear_gradient(
+        self,
+        direction: GradientDirection,
+        stops: impl IntoIterator<Item = GradientStop>,
+    ) -> Self {
+        let mut stops: Vec<_> = stops
+            .into_iter()
+            .map(|mut stop| {
+                stop.position = finite(stop.position).clamp(0.0, 1.0);
+                stop.alpha = finite(stop.alpha).clamp(0.0, 1.0);
+                stop
+            })
+            .collect();
+        stops.sort_by(|a, b| a.position.total_cmp(&b.position));
+        if let Some(first) = stops.first().copied()
+            && first.position > 0.0
+        {
+            stops.insert(
+                0,
+                GradientStop {
+                    position: 0.0,
+                    ..first
+                },
+            );
+        }
+        if let Some(last) = stops.last().copied()
+            && last.position < 1.0
+        {
+            stops.push(GradientStop {
+                position: 1.0,
+                ..last
+            });
+        }
+        self.decorate(|d| {
+            d.gradient = None;
+            d.linear_gradient = (!stops.is_empty()).then_some((direction, stops));
+        })
     }
 
     /// Blur what's behind the children, including this stack's background.
