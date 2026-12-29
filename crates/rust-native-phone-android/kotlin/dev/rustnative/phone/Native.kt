@@ -1,6 +1,7 @@
 package dev.rustnative.phone
 
 import android.view.View
+import java.util.function.IntConsumer
 
 /** Calls into Rust. Keep these static methods in sync with src/exports.rs. */
 internal object Native {
@@ -34,6 +35,10 @@ internal object Native {
     const val PHOTO = 5
     const val BROWSER_SIGN_IN = 64
     const val GOOGLE_SIGN_IN = 65
+    const val SOCKET_OPEN = 110
+    const val SOCKET_TEXT = 111
+    const val SOCKET_CLOSED = 112
+    const val SOCKET_FAILED = 113
 
     init {
         System.loadLibrary("app")
@@ -59,6 +64,10 @@ internal object Native {
     @JvmStatic external fun notificationPermission(token: Int, status: String)
     @JvmStatic external fun push(kind: String, value: String)
     @JvmStatic external fun wake()
+    @JvmStatic external fun socketBytes(token: Int, bytes: ByteArray)
+    @JvmStatic external fun startJob(folder: String, done: IntConsumer): Boolean
+    @JvmStatic external fun stopJob()
+    @JvmStatic external fun jobResult(result: Int)
 
     fun hold(view: View, id: Int, enabled: Boolean) {
         val listener = if (enabled) {

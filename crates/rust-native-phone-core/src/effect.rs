@@ -56,8 +56,16 @@ pub enum EffectKind {
     StreamLines(Request),
     /// Stop the network task for this token.
     CancelRequest(Token),
+    /// Open, write or close a secure WebSocket.
+    WebSocket(crate::SocketOperation),
     /// Wait. Replies with [`Reply::Done`].
     After(Duration),
+    /// Ask the OS to run the registered job no sooner than this delay.
+    #[cfg(feature = "background-jobs")]
+    ScheduleJob(Duration),
+    /// Cancel a queued or running background job.
+    #[cfg(feature = "background-jobs")]
+    CancelJob,
     /// Close the keyboard.
     HideKeyboard,
     /// Show a notification at its time. Replies with [`Reply::Flag`].
@@ -97,6 +105,9 @@ impl EffectKind {
     pub(crate) fn has_reply(&self) -> bool {
         match self {
             Self::Dialog(dialog) => !dialog.choices.is_empty(),
+            Self::WebSocket(operation) => matches!(operation, crate::SocketOperation::Open(_)),
+            #[cfg(feature = "background-jobs")]
+            Self::ScheduleJob(_) | Self::CancelJob => true,
             #[cfg(not(target_os = "android"))]
             Self::Activity(_) => true,
             #[cfg(not(target_os = "ios"))]
@@ -136,6 +147,9 @@ impl EffectKind {
 pub enum Reply {
     /// It happened.
     Done,
+    /// Whether the scheduler accepted a request, not the work's eventual result.
+    #[cfg(feature = "background-jobs")]
+    Job(Result<(), crate::JobError>),
     /// The user backed out.
     Cancelled,
     /// The user picked the choice at this position.
@@ -150,6 +164,8 @@ pub enum Reply {
     Response(Result<Response, FetchError>),
     /// More bytes from a line stream. A chunk needn't end on a UTF-8 or line boundary.
     Chunk(Vec<u8>),
+    /// A WebSocket connection, message or terminal event.
+    WebSocket(crate::SocketEvent),
     /// The photo the user picked or took.
     Photo(Result<Photo, PhotoError>),
     /// The id of the activity started, updated or ended.

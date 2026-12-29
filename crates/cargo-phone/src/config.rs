@@ -19,6 +19,12 @@ pub(crate) struct Config {
     /// Whether the app shows notifications.
     #[serde(default)]
     pub notifications: bool,
+    /// Register the app's native refresh job.
+    #[serde(default)]
+    pub background_jobs: bool,
+    /// Include OkHttp for Android WebSockets.
+    #[serde(default)]
+    pub websockets: bool,
     /// The color of the main button, switches and selection.
     pub accent: Option<Accent>,
     /// A square PNG, at least 1024 pixels wide.

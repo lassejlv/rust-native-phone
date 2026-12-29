@@ -823,6 +823,72 @@ Msg::Feed(StreamEvent::Finished | StreamEvent::Failed(_)) => {
 
 In `Tester`, answer the same stream with `Reply::Response(Ok(Response { status: 200, headers: vec![], body: vec![] }))`, then `Reply::Chunk(b"data: hello\n\n".to_vec())` and `Reply::Done`. Use `take_requests` and `answer` to interleave requests or simulate a late reply after cancellation. [Journey](../examples/journey/src/live_updates.rs) shows how to stop a feed when leaving its screen.
 
+## Async tasks
+
+Add `"async"` to the `features` of your `rust-native-phone` dependency. `spawn` polls a future on shared Tokio workers, then wakes the UI thread and sends the returned message to `update`. It needs no app-owned runtime.
+
+```rust
+Msg::Start => {
+    s.task = Some(commands.spawn(async move {
+        rust_native_phone::sleep(Duration::from_secs(3)).await;
+        Msg::Loaded(load().await)
+    }));
+}
+Msg::Stop => {
+    if let Some(id) = s.task.take() {
+        commands.cancel_task(id);
+    }
+}
+Msg::Loaded(result) => {
+    s.task = None;
+    s.result = Some(result);
+}
+```
+
+Keep the `TaskId` if you want to cancel. A future and its message must be `Send + 'static`. Move owned inputs into the future, not a reference to app state. Carry failures in the message, for example `Loaded(Result<Data, LoadError>)`. For slow blocking code, use `commands.run` instead.
+
+Cancellation suppresses even an answer waiting in the inbox. The future is dropped when it next yields. Tasks belong to the running app, not to a page. Cancel on Back or in `on_lifecycle` if the work should stop there. In a test, `app.wait_for_wake(timeout)` waits for a worker and processes the inbox. `app.receive()` drains it without waiting.
+
+## Background jobs
+
+Use this for a short refresh the OS can start even if your app isn't open. Enable the `"background-jobs"` Cargo feature (includes `"async"`) and set `background-jobs = true` under `[package.metadata.phone]`. Update `cargo-phone` along with the library. Register one worker at module scope:
+
+```rust
+use rust_native_phone::{JobContext, JobError, background_job};
+
+background_job!(refresh);
+
+async fn refresh(job: JobContext) -> Result<(), JobError> {
+    let data = load().await.map_err(|_| JobError::Failed)?;
+    std::fs::write(job.folder.join("summary"), data).map_err(|_| JobError::Failed)
+}
+```
+
+In `update`, call `commands.schedule_job(Duration::from_secs(900), Msg::Scheduled)` or `commands.cancel_job(Msg::Cancelled)`. Both answers are `Result<(), JobError>`. Scheduling replaces the pending request. `Ok(())` means the OS accepted it, not that the refresh happened. The delay is the earliest start, not an alarm. `Unavailable`, `Denied` and `Rejected` distinguish missing configuration, restrictions and a refused request.
+
+`App::on_background_job(Msg::Finished)` reports the worker's result in the same process. Save results in `job.folder`, the app's private files directory. A cold Android start runs the worker **without** `main`, an Activity or the UI. Don't use `files::folder()`, platform storage or UI APIs from the worker. Check `job.deadline` and yield regularly. The framework gives it 20 seconds at most; the OS can stop it earlier (`Expired`). Cancelling active work reports `Cancelled`.
+
+On iOS, `cargo-phone` adds the `fetch` background mode and a bundle-scoped `BGTaskScheduler` identifier. Android uses `JobScheduler` with a service protected by `BIND_JOB_SERVICE`, not a foreground service. Neither asks for notification permission. In `Tester`, answer the request with `app.reply(Reply::Job(Ok(())))` and separately deliver the outcome with `app.background_job(Err(JobError::Expired))`.
+
+## WebSockets
+
+Set `websockets = true` under `[package.metadata.phone]` to include OkHttp on Android. Without it Android reports `SocketError::Unavailable`. iOS uses `URLSession` without another dependency. Use `wss://` with normal certificate checks. Redirects, embedded credentials and fragments aren't supported.
+
+```rust
+Msg::Connect => {
+    s.socket = Some(commands.web_socket(&s.address, Msg::Socket));
+}
+Msg::Socket(SocketEvent::Opened) => {
+    if let Some(id) = s.socket {
+        commands.send_socket(id, SocketMessage::Text("Hello".into()));
+    }
+}
+Msg::Socket(SocketEvent::Message(message)) => s.last = Some(message),
+Msg::Socket(SocketEvent::Closed { .. } | SocketEvent::Failed(_)) => s.socket = None,
+```
+
+Wait for `Opened` before sending text or `SocketMessage::Binary(bytes)`. `commands.close_socket(id)` requests a normal close and keeps listening for a final `Closed { code, reason }` or `Failed(error)`. `commands.cancel_socket(id)` aborts without another message. For several connections, take `app.take_sockets()` in a test and use `app.answer(&socket, Reply::WebSocket(event))` for each event.
+
 ## Commands
 
 `update` asks for effects through `commands`. Answers come back as messages.
@@ -834,6 +900,9 @@ In `Tester`, answer the same stream with `Reply::Response(Ok(Response { status: 
 | `stream_lines(request, Msg::Feed)` | Get the status and headers, then one message per line |
 | `cancel_request(id)` | Stop a fetch or stream without another message |
 | `run(move \|\| Msg::Done(work()))` | Do slow work on another thread |
+| `spawn`, `cancel_task` | Run or cancel an async task in this process |
+| `schedule_job`, `cancel_job` | Ask the OS to run a short refresh, or cancel it |
+| `web_socket`, `send_socket`, `close_socket`, `cancel_socket` | Exchange messages on a secure WebSocket |
 | `sender()` | Get a handle for sending messages from any thread, for sockets and sync loops |
 | `after(delay, Msg::Tick)` | Wait |
 | `haptic(Haptic::Success)` | Tap the user's finger |
@@ -1013,6 +1082,10 @@ Install the distribution certificate with its private key in Keychain. Install a
 - `open_url` opens whatever app handles the link. Check links that come from other people first.
 
 ## Limits
+
+Async tasks and sockets don't keep an app alive. Cancellation can't undo side effects or interrupt blocking code. WebSockets carry complete messages up to 1 MiB. Android checks incoming size after OkHttp assembles the message and closes connections when the Activity is destroyed. Reconnect in the app if needed.
+
+Background refresh supports one pending, one-shot job per app. The OS may defer it indefinitely, particularly on simulators, after force-quitting or when background refresh is disabled. Android jobs don't survive reboot. A process kill can prevent a completion message. There is no automatic retry.
 
 Browser sign-in supports custom-scheme redirects with a query, not HTTPS redirects or a fragment. Restart sign-in if the system kills the app. Android needs a browser with Custom Tabs and a Google credential provider for Google sign-in. The framework doesn't exchange authorization codes or validate tokens for your server.
 
