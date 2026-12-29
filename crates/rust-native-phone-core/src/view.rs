@@ -2,9 +2,9 @@ use std::{fmt, marker::PhantomData, ops::RangeInclusive};
 
 use crate::{
     Action, ActionSide, Align, Button, ButtonStyle, Color, Common, Date, DatePicker, Detent,
-    Divider, Element, Fit, Icon, IconView, Image, Insets, Keyboard, Label, List, NativeView,
-    Navigation, Picker, PickerStyle, Progress, Query, Role, Route, Router, Row, Screen, Section,
-    Sheet, Slider, Spacer, Stack, SwipeAction, Tab, Tabs, TextAlign, TextArea, TextField,
+    Divider, Element, Fit, Icon, IconView, Image, ImageSource, Insets, Keyboard, Label, List,
+    NativeView, Navigation, Picker, PickerStyle, Progress, Query, Role, Route, Router, Row, Screen,
+    Section, Sheet, Slider, Spacer, Stack, SwipeAction, Tab, Tabs, TextAlign, TextArea, TextField,
     TextStyle, Toggle, Weight,
     element::{Props, Root},
     tree::Draft,
@@ -172,10 +172,13 @@ impl<M: 'static> View<M> {
         }))
     }
 
-    /// Show a picture by its path inside the app's assets folder.
-    pub fn image(&mut self, asset: impl Into<String>) -> Handle<'_, M, Image> {
+    /// Show a picture from the app's assets folder or from an `https://` address.
+    ///
+    /// Pictures from the web are kept in memory, not on disk. Set a height, or a width and a
+    /// height in a row, so the page doesn't move when one arrives.
+    pub fn image(&mut self, source: impl Into<ImageSource>) -> Handle<'_, M, Image> {
         self.add(Element::Image(Image {
-            asset: asset.into(),
+            source: source.into(),
             fit: Fit::Contain,
             radius: 0.0,
         }))

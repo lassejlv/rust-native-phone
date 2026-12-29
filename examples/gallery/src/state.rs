@@ -26,11 +26,12 @@ pub enum Page {
     Haptics,
     Network,
     Search,
+    Photos,
     Native,
 }
 
 impl Page {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Text,
         Self::Buttons,
         Self::Inputs,
@@ -42,6 +43,7 @@ impl Page {
         Self::Haptics,
         Self::Network,
         Self::Search,
+        Self::Photos,
         Self::Native,
     ];
 
@@ -58,6 +60,7 @@ impl Page {
             Self::Haptics => "Haptics",
             Self::Network => "Network and threads",
             Self::Search => "Data from a server",
+            Self::Photos => "Pictures from the web",
             Self::Native => "Your own native views",
         }
     }
@@ -75,6 +78,22 @@ pub struct Crate {
     pub description: Option<String>,
     pub downloads: u64,
 }
+
+/// A photo on picsum.photos.
+#[derive(Debug, Deserialize)]
+pub struct Photo {
+    pub id: String,
+    pub author: String,
+}
+
+impl Photo {
+    /// The address of a copy with this many pixels.
+    pub fn address(&self, width: u32, height: u32) -> String {
+        format!("https://picsum.photos/id/{}/{width}/{height}", self.id)
+    }
+}
+
+const PHOTOS: &str = "https://picsum.photos/v2/list?page=2&limit=60";
 
 /// Look for crates by a word.
 fn search(word: &str) -> Request {
@@ -111,6 +130,7 @@ pub struct State {
     pub measuring: Option<Measure>,
     pub word: String,
     pub found: Query<Crates>,
+    pub photos: Query<Vec<Photo>>,
 }
 
 /// A speed test that is under way.
@@ -150,6 +170,7 @@ impl Default for State {
             measuring: None,
             word: "serde".into(),
             found: Query::new(),
+            photos: Query::new(),
         }
     }
 }
@@ -198,6 +219,8 @@ pub enum Msg {
     Word(String),
     Search,
     Found(Answer<Crates>),
+    LoadPhotos,
+    Photos(Answer<Vec<Photo>>),
     Compute,
     Computed(u64),
     Lifecycle(Lifecycle),
@@ -210,6 +233,9 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
             s.log = "Nothing yet".into();
             if page == Page::Search && s.found.data().is_none() {
                 s.found.fetch(search(&s.word), commands, Msg::Found);
+            }
+            if page == Page::Photos && s.photos.data().is_none() {
+                s.photos.fetch(Request::get(PHOTOS), commands, Msg::Photos);
             }
         }
         Msg::Back => s.open = None,
@@ -341,6 +367,10 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         }
         Msg::Found(answer) => {
             s.found.receive(answer);
+        }
+        Msg::LoadPhotos => s.photos.fetch(Request::get(PHOTOS), commands, Msg::Photos),
+        Msg::Photos(answer) => {
+            s.photos.receive(answer);
         }
         Msg::Compute => {
             s.log = "Counting…".into();

@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::{cell::Cell, rc::Rc};
 
 use block2::RcBlock;
 use objc2::{
@@ -8,9 +8,9 @@ use objc2::{
     sel,
 };
 use objc2_foundation::{
-    NSArray, NSAttributedString, NSAttributedStringKey, NSBundle, NSCalendar,
-    NSCalendarIdentifierGregorian, NSCalendarUnit, NSDate, NSDateComponents, NSDictionary,
-    NSNumber, NSObject, NSString, ns_string,
+    NSArray, NSAttributedString, NSAttributedStringKey, NSCalendar, NSCalendarIdentifierGregorian,
+    NSCalendarUnit, NSDate, NSDateComponents, NSDictionary, NSNumber, NSObject, NSString,
+    ns_string,
 };
 use objc2_quartz_core::kCACornerCurveContinuous;
 use objc2_ui_kit::{
@@ -19,7 +19,7 @@ use objc2_ui_kit::{
     UIActivityIndicatorView, UIActivityIndicatorViewStyle, UIBarButtonItem, UIBarButtonItemStyle,
     UIButton, UIButtonConfiguration, UIButtonConfigurationSize, UIColor,
     UIContentSizeCategoryAdjusting, UIControl, UIControlEvents, UIDatePicker, UIDatePickerMode,
-    UIDatePickerStyle, UIFont, UIGestureRecognizer, UIGestureRecognizerState, UIImage,
+    UIDatePickerStyle, UIFont, UIGestureRecognizer, UIGestureRecognizerState,
     UIImageSymbolConfiguration, UIImageView, UIKeyboardType, UILabel, UILayoutConstraintAxis,
     UILongPressGestureRecognizer, UIMenu, UIMenuElement, UIMenuElementState, UIProgressView,
     UIReturnKeyType, UIScrollViewDelegate, UISegmentedControl, UISlider, UIStackView,
@@ -28,14 +28,15 @@ use objc2_ui_kit::{
     UITextInputTraits, UITextView, UITextViewDelegate, UIView, UIViewContentMode,
 };
 use rust_native_phone_core::{
-    Button, ButtonStyle, Date, DatePicker, Element, Fit, IconView, Image, Keyboard, Label,
-    NativeView, Node, NodeId, Picker, PickerStyle, Progress, Role, Slider, Slot, TextAlign,
-    TextArea, TextField, TextStyle, Toggle, Tree, Value,
+    Button, ButtonStyle, Date, DatePicker, Element, IconView, Keyboard, Label, NativeView, Node,
+    NodeId, Picker, PickerStyle, Progress, Role, Slider, Slot, TextAlign, TextArea, TextField,
+    TextStyle, Toggle, Tree, Value,
 };
 
 use crate::{
     application::{runtime, send},
     backend::Mounted,
+    images::Picture,
     style,
 };
 
@@ -60,7 +61,7 @@ pub(crate) enum Control {
     Divider(Retained<UIView>),
     Label(Retained<UILabel>),
     Icon(Retained<UIImageView>),
-    Image(Retained<UIImageView>),
+    Image(Rc<Picture>),
     Button(
         Retained<UIButton>,
         #[expect(dead_code, reason = "controls don't retain targets")] Retained<Target>,
@@ -134,7 +135,7 @@ impl Control {
             Element::Divider(_) => Self::Divider(new_divider(mtm)),
             Element::Label(_) => Self::Label(new_label(mtm)),
             Element::Icon(_) => Self::Icon(new_image(mtm)),
-            Element::Image(_) => Self::Image(new_image(mtm)),
+            Element::Image(_) => Self::Image(Rc::new(Picture::new(new_image(mtm)))),
             Element::Button(_) => {
                 let target = Target::new(id, mtm);
                 let button = UIButton::new(mtm);
@@ -215,7 +216,8 @@ impl Control {
         match self {
             Self::Spacer(view) | Self::Divider(view) | Self::Native(view) => view.clone(),
             Self::Label(label) => Retained::into_super(label.clone()),
-            Self::Icon(image) | Self::Image(image) => Retained::into_super(image.clone()),
+            Self::Icon(image) => Retained::into_super(image.clone()),
+            Self::Image(picture) => picture.view(),
             Self::Button(button, _) => Retained::into_super(Retained::into_super(button.clone())),
             Self::TextField(field, _) => Retained::into_super(Retained::into_super(field.clone())),
             Self::TextArea { area, .. } => Retained::into_super(Retained::into_super(area.clone())),
@@ -233,11 +235,11 @@ impl Control {
         self.view().becomeFirstResponder();
     }
 
-    pub(crate) fn apply(&self, element: &Element) {
-        match (self, element) {
+    pub(crate) fn apply(&self, node: &Node) {
+        match (self, &node.element) {
             (Self::Label(label), Element::Label(props)) => apply_label(label, props),
             (Self::Icon(view), Element::Icon(props)) => apply_icon(view, props),
-            (Self::Image(view), Element::Image(props)) => apply_image(view, props),
+            (Self::Image(picture), Element::Image(props)) => picture.apply(props, &node.common),
             (Self::Button(button, _), Element::Button(props)) => apply_button(button, props),
             (Self::TextField(field, _), Element::TextField(props)) => {
                 apply_text_field(field, props)
@@ -577,20 +579,6 @@ fn apply_icon(view: &UIImageView, props: &IconView) {
     view.setImage(style::symbol(props.icon).as_deref());
     // SAFETY: The color is valid.
     unsafe { view.setTintColor(Some(&style::color(props.color))) };
-}
-
-fn apply_image(view: &UIImageView, props: &Image) {
-    let path = NSBundle::mainBundle()
-        .resourcePath()
-        .map(|folder| format!("{folder}/assets/{}", props.asset));
-    let image = path.and_then(|path| UIImage::imageWithContentsOfFile(&NSString::from_str(&path)));
-    view.setImage(image.as_deref());
-    view.setContentMode(match props.fit {
-        Fit::Contain => UIViewContentMode::ScaleAspectFit,
-        Fit::Cover => UIViewContentMode::ScaleAspectFill,
-    });
-    round(view, props.radius.into());
-    view.setClipsToBounds(true);
 }
 
 fn apply_button(button: &UIButton, props: &Button) {

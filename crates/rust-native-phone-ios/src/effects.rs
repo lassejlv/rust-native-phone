@@ -150,7 +150,7 @@ fn share(backend: &Uikit, text: &str, mtm: MainThreadMarker) {
 
 /// The app's own session. Unlike the shared one, it saves no answers or cookies, because those
 /// often belong to the user. Android does the same.
-fn session() -> &'static NSURLSession {
+pub(crate) fn session() -> &'static NSURLSession {
     static SESSION: OnceLock<Retained<NSURLSession>> = OnceLock::new();
     SESSION.get_or_init(|| {
         let settings = NSURLSessionConfiguration::ephemeralSessionConfiguration();

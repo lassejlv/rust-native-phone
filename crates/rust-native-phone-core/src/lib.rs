@@ -30,9 +30,9 @@ pub use effect::{
 };
 pub use element::{
     Action, ActionSide, Button, ButtonStyle, Common, Date, DatePicker, Detent, Divider, Element,
-    Fit, IconView, Image, Insets, Keyboard, Label, List, NativeView, Navigation, Picker,
-    PickerStyle, Progress, Role, Row, Screen, Section, Sheet, Slider, Spacer, Stack, SwipeAction,
-    Tab, Tabs, TextArea, TextField, Toggle,
+    Fit, IconView, Image, ImageSource, Insets, Keyboard, Label, List, NativeView, Navigation,
+    Picker, PickerStyle, Progress, Role, Row, Screen, Section, Sheet, Slider, Spacer, Stack,
+    SwipeAction, Tab, Tabs, TextArea, TextField, Toggle,
 };
 pub use icon::Icon;
 pub use query::{Answer, Query};

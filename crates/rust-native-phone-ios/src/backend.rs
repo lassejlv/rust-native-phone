@@ -14,12 +14,13 @@ use objc2::{
 use objc2_foundation::{NSArray, NSObject, NSString};
 use objc2_ui_kit::{
     NSDirectionalEdgeInsets, NSLayoutConstraint, NSObjectUIAccessibility,
-    UIAccessibilityTraitButton, UIBarButtonItem, UIFontTextStyleHeadline,
-    UIFontTextStyleLargeTitle, UIGestureRecognizer, UILayoutConstraintAxis, UINavigationController,
-    UINavigationControllerDelegate, UINavigationItemLargeTitleDisplayMode, UIScrollView,
-    UIScrollViewKeyboardDismissMode, UISheetPresentationControllerDetent, UIStackView,
-    UIStackViewAlignment, UITabBarController, UITabBarControllerDelegate, UITabBarItem, UIView,
-    UIViewController,
+    UIAccessibilityTraitButton, UIAccessibilityTraitImage, UIBarButtonItem,
+    UIFontTextStyleHeadline, UIFontTextStyleLargeTitle, UIGestureRecognizer,
+    UILayoutConstraintAxis, UINavigationController, UINavigationControllerDelegate,
+    UINavigationItemLargeTitleDisplayMode, UIScrollView, UIScrollViewKeyboardDismissMode,
+    UISheetPresentationControllerDetent, UIStackView, UIStackViewAlignment,
+    UIStackViewSpacingUseDefault, UITabBarController, UITabBarControllerDelegate, UITabBarItem,
+    UIView, UIViewController,
 };
 use rust_native_phone_core::{
     Action, ActionSide, Align, Backend, Common, Config, Detent, Effect, EffectKind, Element, Node,
@@ -287,10 +288,21 @@ impl Uikit {
     fn show_row(&self, stack: &UIStackView, id: NodeId, node: &Node, tree: &Tree, fills: bool) {
         let mut views = self.stacked_views(node, tree);
         let stretched = node.children.iter().find(|child| stretches(**child, tree));
-        if stretched.is_none() && fills {
+        let is_filled = stretched.is_none() && fills;
+        if is_filled {
             views.push(self.filler(id));
         }
         arrange(stack, &views);
+        for (place, view) in views.iter().enumerate() {
+            // The empty space needs no gap before it. A wide picture would stop short of the edge.
+            let is_last = is_filled && place + 2 == views.len();
+            let gap = if is_last {
+                0.0
+            } else {
+                UIStackViewSpacingUseDefault
+            };
+            stack.setCustomSpacing_afterView(gap, view);
+        }
         for child in &node.children {
             if let Some(Element::Label(props)) = tree.get(*child).map(|node| &node.element)
                 && let Some(mounted) = self.get(*child)
@@ -555,17 +567,23 @@ impl Backend for Uikit {
             (Mounted::List(list), Element::List(props)) => list.apply(id, props, self.mtm),
             (Mounted::Section, _) => self.mark_list(node.parent),
             (Mounted::Row(row), Element::ListRow(props)) => row.apply(id, props),
-            (Mounted::Control(control), element) => control.apply(element),
+            (Mounted::Control(control), _) => control.apply(node),
             _ => {}
         }
         if let Some(view) = mounted.view().filter(|_| mounted.controller().is_none()) {
             self.apply_frame(id, &view, &node.common);
             if let Some(text) = &node.common.accessibility {
                 view.setAccessibilityLabel(Some(&NSString::from_str(text)), self.mtm);
-                if is_tappable(&node.element) {
+                // SAFETY: The traits are constants that UIKit sets before the app launches.
+                let traits = unsafe {
+                    match &node.element {
+                        Element::Image(_) => Some(UIAccessibilityTraitImage),
+                        element => is_tappable(element).then_some(UIAccessibilityTraitButton),
+                    }
+                };
+                if let Some(traits) = traits {
                     view.setIsAccessibilityElement(true, self.mtm);
-                    // SAFETY: The trait is a constant that UIKit sets before the app launches.
-                    view.setAccessibilityTraits(unsafe { UIAccessibilityTraitButton }, self.mtm);
+                    view.setAccessibilityTraits(traits, self.mtm);
                 }
             }
         }

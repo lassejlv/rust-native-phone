@@ -30,6 +30,7 @@ pub fn app(s: &State, v: &mut View<Msg>) {
         let screen = nav.screen(page.title(), |v| match page {
             Page::LongList => long_list(s, v),
             Page::Search => search(s, v),
+            Page::Photos => photos(s, v),
             _ => {
                 v.scroll(|v| content(page, s, v))
                     .padding(16.0)
@@ -73,7 +74,7 @@ fn content(page: Page, s: &State, v: &mut View<Msg>) {
         Page::Haptics => haptics(s, v),
         Page::Network => network(s, v),
         Page::Native => native_views(v),
-        Page::LongList | Page::Search => {}
+        Page::LongList | Page::Search | Page::Photos => {}
     }
 }
 
@@ -309,6 +310,36 @@ fn result(found: &Crate, rows: &mut Rows<'_, Msg>) {
             .style(TextStyle::Callout)
             .color(Color::Secondary);
     });
+}
+
+fn photos(s: &State, v: &mut View<Msg>) {
+    v.list(|list| {
+        list.query(&s.photos, Msg::LoadPhotos, |photos, list| {
+            let Some((first, rest)) = photos.split_first() else {
+                return;
+            };
+            list.section("", |rows| {
+                rows.row(&first.id, |v| {
+                    v.image(first.address(1200, 800))
+                        .radius(12.0)
+                        .accessibility(format!("Photo by {}", first.author));
+                });
+            });
+            list.section("picsum.photos", |rows| {
+                for photo in rest {
+                    rows.row(&photo.id, |v| {
+                        v.image(photo.address(600, 400))
+                            .fit(Fit::Cover)
+                            .width(56.0)
+                            .height(56.0)
+                            .radius(10.0);
+                        v.label(&photo.author);
+                    });
+                }
+            });
+        });
+    })
+    .on_refresh(s.photos.is_loading(), Msg::LoadPhotos);
 }
 
 fn short(count: u64) -> String {

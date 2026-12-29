@@ -2,8 +2,6 @@ package dev.rustnative.phone;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Paint;
 import android.text.Editable;
 import android.text.InputType;
@@ -31,8 +29,6 @@ import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.google.android.material.slider.Slider;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
-import java.io.IOException;
-import java.io.InputStream;
 import java.text.DateFormat;
 import java.util.Calendar;
 import java.util.Date;
@@ -56,7 +52,7 @@ abstract class ControlElement extends Element {
       case "icon":
         return new IconControl(host, id);
       case "image":
-        return new ImageControl(host, id);
+        return new ImageElement(host, id);
       case "button":
         return new ButtonControl(host, id);
       case "text_field":
@@ -182,44 +178,6 @@ abstract class ControlElement extends Element {
       image.setLayoutParams(new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
       image.setImageDrawable(Palette.icon(host.context(), props.getString("icon")));
       image.setColorFilter(Palette.color(host.context(), props.getString("color")));
-    }
-  }
-
-  private static final class ImageControl extends ControlElement {
-    private final ImageView image;
-    private String asset = "";
-
-    ImageControl(Host host, int id) {
-      super(host, id, "fixed");
-      image = new ImageView(host.context());
-      image.setAdjustViewBounds(true);
-    }
-
-    @Override
-    View view() {
-      return image;
-    }
-
-    @Override
-    void apply(JSONObject props) throws JSONException {
-      String next = props.getString("asset");
-      if (!next.equals(asset)) {
-        asset = next;
-        image.setImageBitmap(load(next));
-      }
-      image.setScaleType(
-          props.getString("fit").equals("cover")
-              ? ImageView.ScaleType.CENTER_CROP
-              : ImageView.ScaleType.FIT_CENTER);
-      StackElement.clip(image, Palette.dp(host.context(), props.getDouble("radius")));
-    }
-
-    private Bitmap load(String path) {
-      try (InputStream file = host.context().getAssets().open(path)) {
-        return BitmapFactory.decodeStream(file);
-      } catch (IOException missing) {
-        return null;
-      }
     }
   }
 

@@ -35,8 +35,10 @@ abstract class Element {
 
   void focus() {}
 
-  private int width = ViewGroup.LayoutParams.WRAP_CONTENT;
-  private int height = ViewGroup.LayoutParams.WRAP_CONTENT;
+  /** In pixels, or {@code WRAP_CONTENT}. */
+  int width = ViewGroup.LayoutParams.WRAP_CONTENT;
+
+  int height = ViewGroup.LayoutParams.WRAP_CONTENT;
 
   /** Apply the settings every element has. */
   final void applyCommon(JSONObject common) throws JSONException {
