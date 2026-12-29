@@ -1,6 +1,6 @@
 use rust_native_phone::{
-    Appearance, Color, Commands, Fit, Gradient, Path, Rows, Shadow, TextAlign, TextStyle, View,
-    Weight,
+    Appearance, BlurStyle, Color, Commands, Fit, Gradient, Path, Rows, Shadow, TextAlign,
+    TextStyle, View, Weight,
 };
 
 use crate::{Msg, Page};
@@ -47,44 +47,63 @@ pub(super) fn entry(rows: &mut Rows<Msg>) {
 pub(super) fn view(s: &State, v: &mut View<Msg>) {
     v.scroll(|v| {
         v.column(|v| {
-            v.row(|v| {
-                v.image("line-four.png")
-                    .width(32.0)
-                    .height(32.0)
-                    .tint(MINT)
-                    .accessibility("Line 4");
-                v.label("Single journey")
-                    .color(PAPER)
-                    .weight(Weight::Medium);
-                v.label("1 adult").color(MINT).style(TextStyle::Callout);
-            });
-            route(v);
-            v.drawing(8.0, |d| {
-                d.path(Path::new(0.0, 0.5).line_to(1.0, 0.5))
-                    .stroke(PAPER, 1.0)
-                    .dash(4.0, 5.0);
-            })
-            .opacity(0.5);
-            v.image("sample-strip.png")
-                .key("ticket-strip")
-                .fit(Fit::Cover)
-                .height(50.0)
-                .tint(PAPER)
-                .blur(if s.revealed { 0.0 } else { 5.0 })
-                .accessibility(if s.revealed {
-                    "Sample code"
-                } else {
-                    "Code hidden"
+            v.column(|v| {
+                v.row(|v| {
+                    v.image("line-four.png")
+                        .width(32.0)
+                        .height(32.0)
+                        .tint(MINT)
+                        .accessibility("Line 4");
+                    v.label("Single journey")
+                        .color(PAPER)
+                        .weight(Weight::Medium);
+                    v.label("1 adult").color(MINT).style(TextStyle::Callout);
                 });
-            v.label("Not valid for travel")
-                .align(TextAlign::Center)
-                .style(TextStyle::Caption)
-                .color(PAPER)
-                .opacity(0.8);
+                route(v);
+                v.drawing(8.0, |d| {
+                    d.path(Path::new(0.0, 0.5).line_to(1.0, 0.5))
+                        .stroke(PAPER, 1.0)
+                        .dash(4.0, 5.0);
+                })
+                .opacity(0.5);
+                v.image("sample-strip.png")
+                    .key("ticket-strip")
+                    .fit(Fit::Cover)
+                    .height(50.0)
+                    .tint(PAPER)
+                    .blur(if s.revealed { 0.0 } else { 5.0 })
+                    .accessibility(if s.revealed {
+                        "Sample code"
+                    } else {
+                        "Code hidden"
+                    });
+                v.label("Not valid for travel")
+                    .align(TextAlign::Center)
+                    .style(TextStyle::Caption)
+                    .color(PAPER)
+                    .opacity(0.8);
+            })
+            .padding(22.0)
+            .spacing(20.0);
+            v.column(|v| {
+                v.rich_label(|text| {
+                    text.link(
+                        if s.revealed { "Hide code" } else { "Show code" },
+                        Msg::Ticket(Action::ToggleCode),
+                    )
+                    .weight(Weight::Medium);
+                    text.span(" or ").color(Color::Secondary);
+                    text.link("view all stops", Msg::Open(Page::Trip));
+                    text.span(" on line 4.").color(Color::Secondary);
+                });
+            })
+            .key("ticket-actions")
+            .padding_xy(22.0, 16.0)
+            .corners([0.0, 0.0, 10.0, 10.0])
+            .backdrop_blur(BlurStyle::Thick);
         })
         .key("ticket-face")
-        .padding(22.0)
-        .spacing(20.0)
+        .spacing(0.0)
         .gradient(Gradient::Diagonal(
             Color::rgb(0x11585b),
             Color::rgb(0x102a39),
@@ -96,16 +115,6 @@ pub(super) fn view(s: &State, v: &mut View<Msg>) {
             opacity: 0.22,
             radius: 9.0,
             offset: [0.0, 5.0],
-        });
-        v.rich_label(|text| {
-            text.link(
-                if s.revealed { "Hide code" } else { "Show code" },
-                Msg::Ticket(Action::ToggleCode),
-            )
-            .weight(Weight::Medium);
-            text.span(" or ").color(Color::Secondary);
-            text.link("view all stops", Msg::Open(Page::Trip));
-            text.span(" on line 4.").color(Color::Secondary);
         });
         v.column(|v| {
             v.label("Appearance").weight(Weight::Medium);
@@ -165,6 +174,16 @@ fn route(v: &mut View<Msg>) {
 mod tests {
     use super::*;
     use rust_native_phone::{EffectKind, Element, Tester};
+
+    #[test]
+    fn links_stay_on_the_material_when_the_code_changes() {
+        let mut app = Tester::new(crate::app());
+        app.tap("ticket");
+        app.tap_link("Show code");
+        assert!(matches!(&app.node("ticket-actions").unwrap().element,
+            Element::Column(stack) if stack.decoration.as_ref().and_then(|d| d.backdrop_blur) == Some(BlurStyle::Thick)));
+        assert!(app.shows("Hide code"));
+    }
 
     #[test]
     fn the_sample_code_can_be_revealed_and_hidden() {

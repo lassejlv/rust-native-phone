@@ -48,7 +48,7 @@ pub use router::{Route, Router, fill_path, is_valid_pattern, match_path};
 pub use runtime::{Event, Runtime};
 pub use secret::SecretError;
 pub use style::{Align, Color, TextAlign, TextStyle, Weight};
-pub use styling::{Appearance, Decoration, Gradient, RichLabel, RichText, Shadow, Span};
+pub use styling::{Appearance, BlurStyle, Decoration, Gradient, RichLabel, RichText, Shadow, Span};
 pub use tester::Tester;
 pub use tree::{ListChanges, ListSection, Node, NodeId, Tree, list_changes};
 pub use view::{Handle, ListBuilder, NavigationBuilder, Rows, Slot, TabsBuilder, Value, View};

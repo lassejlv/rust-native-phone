@@ -37,6 +37,22 @@ pub enum Gradient {
     Diagonal(Color, Color),
 }
 
+/// A light- and dark-aware material between a stack's backdrop and its content.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize),
+    serde(rename_all = "snake_case")
+)]
+pub enum BlurStyle {
+    /// Let more of the backdrop show through.
+    Thin,
+    /// Balance contrast and transparency.
+    Regular,
+    /// Favor readability over transparency.
+    Thick,
+}
+
 /// A soft shadow cast by a stack's outline.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
@@ -63,6 +79,8 @@ pub struct Decoration {
     pub gradient: Option<Gradient>,
     /// A shadow outside the outline.
     pub shadow: Option<Shadow>,
+    /// Blur the backdrop without blurring children.
+    pub backdrop_blur: Option<BlurStyle>,
 }
 
 impl<M> Handle<'_, M, Stack> {
@@ -83,6 +101,12 @@ impl<M> Handle<'_, M, Stack> {
     /// Fill the background with a linear gradient instead of a solid color.
     pub fn gradient(self, gradient: Gradient) -> Self {
         self.decorate(|d| d.gradient = Some(gradient))
+    }
+
+    /// Blur what's behind the children, including this stack's background.
+    /// On Android before 12, show an opaque system surface instead.
+    pub fn backdrop_blur(self, style: BlurStyle) -> Self {
+        self.decorate(|d| d.backdrop_blur = Some(style))
     }
 
     /// Cast a shadow without changing layout. Leave room around the stack for it.

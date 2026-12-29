@@ -162,6 +162,20 @@ v.column(|v| {
 
 Stack corners go clockwise from the top left. `radius` sets all four at once. `Gradient::Horizontal`, `Vertical` and `Diagonal` replace the solid fill. The border sits inside the background; leave space outside for the shadow. The offset is right, then down. Opacity runs from 0 to 1 and affects children too. `blur` softens an image; use 0 for the original. To check a style in a test, inspect `app.node("ticket")` by key.
 
+Use `backdrop_blur` on a row, column or scroll view to soften what's behind its children. Text and controls stay sharp and interactive:
+
+```rust,ignore
+v.row(|v| {
+    v.label("Preview");
+    v.button("Close", Msg::Close).style(ButtonStyle::Plain);
+})
+.padding(12.0)
+.radius(16.0)
+.backdrop_blur(BlurStyle::Regular);
+```
+
+`Thin` shows more of the backdrop. `Thick` gives the content more contrast. Leave the fill unset to see what's behind the panel, or add a gradient to blur that instead. iOS uses a system material. Android 12 and later use a hardware blur of the views behind the panel in the same window; older versions and software rendering use the theme's opaque surface.
+
 ### Drawing
 
 ```rust,ignore
@@ -377,7 +391,7 @@ The key store's password comes from `PHONE_KEYSTORE_PASSWORD`, and the key's fro
 
 ## Limits
 
-Fonts take one face per asset, not a font collection. Stack corners shape the background, not a crop for child views. Gradients have two colors. Blur applies to pictures, not the backdrop, and isn't a way to hide sensitive data. Drawings have one accessibility label and no hit testing per shape. The headless tester checks properties and messages, not pixels.
+Fonts take one face per asset, not a font collection. Stack corners shape the background, not a crop for child views. Gradients have two colors. Blur isn't a way to hide sensitive data. Android backdrop blur doesn't capture separate windows or `SurfaceView` content. Drawings have one accessibility label and no hit testing per shape. The headless tester checks properties and messages, not pixels.
 
 There is no location, push notification or video support yet, and no way to upload to the App Store: `cargo phone` signs iOS apps for development only. Rows can't be reordered by dragging. There is no help for translating an app, and the default OK and Cancel buttons are in English.
 

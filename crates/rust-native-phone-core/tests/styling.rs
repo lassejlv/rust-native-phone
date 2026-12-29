@@ -1,7 +1,8 @@
 //! Native styling as seen by the headless tester and Android's wire format.
 
 use rust_native_phone_core::{
-    App, Color, Element, Gradient, Path, Segment, Shadow, Tester, TextStyle, View, Weight,
+    App, BlurStyle, Color, Element, Gradient, Path, Segment, Shadow, Tester, TextStyle, View,
+    Weight,
 };
 
 fn render(enabled: &bool, v: &mut View<bool>) {
@@ -25,6 +26,7 @@ fn render(enabled: &bool, v: &mut View<bool>) {
     if *enabled {
         stack
             .gradient(Gradient::Vertical(Color::Accent, Color::Background))
+            .backdrop_blur(BlurStyle::Thin)
             .corners([4.0, 8.0, 12.0, 16.0])
             .border(Color::Secondary, 1.0)
             .shadow(Shadow {
@@ -83,6 +85,7 @@ fn inline_links_change_and_reset_a_styled_surface() {
         );
         assert_eq!(decoration.border, Some((Color::Secondary, 1.0)));
         assert_eq!(decoration.shadow.unwrap().offset, [1.0, 2.0]);
+        assert_eq!(decoration.backdrop_blur, Some(BlurStyle::Thin));
         let time = app.node("time").unwrap();
         let Element::Label(label) = &time.element else {
             panic!("expected label")
@@ -137,6 +140,7 @@ fn android_receives_paths_colors_and_link_positions_in_the_expected_shape() {
     assert_eq!(label["spans"][3]["link"], 1);
     assert_eq!(label["spans"][0]["style"], "caption");
     assert_eq!(serialized("icon")["tint"], "#ff0000/#ffffff");
+    assert_eq!(serialized("card")["decoration"]["backdrop_blur"], "thin");
     assert_eq!(
         serialized("card")["decoration"]["gradient"],
         json!({"vertical": ["accent", "background"]})

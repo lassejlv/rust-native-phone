@@ -1,5 +1,5 @@
 use rust_native_phone::{
-    Appearance, Color, Commands, Fit, Gradient, Path, Shadow, TextStyle, View, Weight,
+    Appearance, BlurStyle, Color, Commands, Fit, Gradient, Path, Shadow, TextStyle, View, Weight,
 };
 
 use crate::state::{Msg, State};
@@ -22,54 +22,59 @@ pub fn page(s: &State, v: &mut View<Msg>) {
         Msg::Theme,
     )
     .segmented();
-    v.column(|v| {
-        v.row(|v| {
-            v.image("line-four.png")
-                .tint(tint)
-                .width(32.0)
-                .height(32.0)
-                .accessibility("Line 4");
-            v.label("Departure").weight(Weight::Medium).color(tint);
-            v.label("09:12")
-                .key("digits")
-                .font("platform-digits.ttf")
-                .letter_spacing(1.0)
-                .style(TextStyle::Display)
-                .color(tint);
-        });
-        v.drawing(56.0, |d| {
-            d.rect(0.03, 0.44, 0.97, 0.56).fill(Color::Background);
-            d.path(Path::new(0.03, 0.5).line_to(0.97, 0.5))
-                .stroke(tint, 1.5)
-                .dash(6.0, 4.0);
-            d.path(
-                Path::new(0.03, 0.5)
-                    .quad_to(0.27, -0.2, 0.5, 0.5)
-                    .move_to(0.5, 0.5)
-                    .quad_to(0.72, 1.2, 0.97, 0.5),
-            )
-            .stroke(tint, 2.0);
-            for x in [0.03, 0.5, 0.97] {
-                d.circle(x, 0.5, 5.0).fill(tint);
-            }
+    let panel = v
+        .column(|v| {
+            v.row(|v| {
+                v.image("line-four.png")
+                    .tint(tint)
+                    .width(32.0)
+                    .height(32.0)
+                    .accessibility("Line 4");
+                v.label("Departure").weight(Weight::Medium).color(tint);
+                v.label("09:12")
+                    .key("digits")
+                    .font("platform-digits.ttf")
+                    .letter_spacing(1.0)
+                    .style(TextStyle::Display)
+                    .color(tint);
+            });
+            v.drawing(56.0, |d| {
+                d.rect(0.03, 0.44, 0.97, 0.56).fill(Color::Background);
+                d.path(Path::new(0.03, 0.5).line_to(0.97, 0.5))
+                    .stroke(tint, 1.5)
+                    .dash(6.0, 4.0);
+                d.path(
+                    Path::new(0.03, 0.5)
+                        .quad_to(0.27, -0.2, 0.5, 0.5)
+                        .move_to(0.5, 0.5)
+                        .quad_to(0.72, 1.2, 0.97, 0.5),
+                )
+                .stroke(tint, 2.0);
+                for x in [0.03, 0.5, 0.97] {
+                    d.circle(x, 0.5, 5.0).fill(tint);
+                }
+            })
+            .key("drawing")
+            .accessibility("A curved line connecting three stops");
         })
-        .key("drawing")
-        .accessibility("A curved line connecting three stops");
-    })
-    .key("departure")
-    .padding(16.0)
-    .corners([16.0, 4.0, 16.0, 4.0])
-    .gradient(Gradient::Horizontal(
-        Color::adaptive(0xd9ecff, 0x132b44),
-        Color::adaptive(0xe2f8ef, 0x123838),
-    ))
-    .border(Color::adaptive(0xb7d8ec, 0x255869), 1.0)
-    .shadow(Shadow {
-        color: Color::rgb(0x091e30),
-        opacity: 0.2,
-        radius: 5.0,
-        offset: [0.0, 3.0],
-    });
+        .key("departure")
+        .padding(16.0)
+        .corners([16.0, 4.0, 16.0, 4.0])
+        .gradient(Gradient::Horizontal(
+            Color::adaptive(0xd9ecff, 0x132b44),
+            Color::adaptive(0xe2f8ef, 0x123838),
+        ))
+        .border(Color::adaptive(0xb7d8ec, 0x255869), 1.0)
+        .shadow(Shadow {
+            color: Color::rgb(0x091e30),
+            opacity: 0.2,
+            radius: 5.0,
+            offset: [0.0, 3.0],
+        });
+    if s.blur_panel {
+        panel.backdrop_blur(BlurStyle::Regular);
+    }
+    v.toggle("Blur panel background", s.blur_panel, Msg::PanelBlur);
     v.label("A font and tinted icon from the assets folder.")
         .style(TextStyle::Callout)
         .color(Color::Secondary);
@@ -106,6 +111,25 @@ mod tests {
         state::{Page, update},
     };
     use rust_native_phone::{App, EffectKind, Element, Tester};
+
+    #[test]
+    fn panel_blur_changes_the_backdrop_not_the_contents() {
+        let mut app = Tester::new(App::new(State::default(), pages::app, update));
+        app.tap(Page::Styling.title());
+        let before = app.node("digits").unwrap().clone();
+        for enabled in [true, false] {
+            app.set_toggle("Blur panel background", enabled);
+            let panel = app.node("departure").unwrap();
+            let Element::Column(stack) = &panel.element else {
+                panic!("expected a panel")
+            };
+            assert_eq!(
+                stack.decoration.as_ref().unwrap().backdrop_blur,
+                enabled.then_some(BlurStyle::Regular)
+            );
+            assert_eq!(*app.node("digits").unwrap(), before);
+        }
+    }
 
     #[test]
     fn links_change_the_picture_and_the_appearance_independently() {

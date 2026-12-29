@@ -127,6 +127,7 @@ pub struct State {
     pub size: usize,
     pub theme: usize,
     pub blurred: bool,
+    pub blur_panel: bool,
     pub date: Date,
     pub progress: f32,
     pub rows: u32,
@@ -165,6 +166,7 @@ impl Default for State {
             size: 1,
             theme: 0,
             blurred: false,
+            blur_panel: false,
             date: Date {
                 year: 2026,
                 month: 12,
@@ -201,6 +203,7 @@ pub enum Msg {
     Size(usize),
     Theme(usize),
     ToggleImageBlur,
+    PanelBlur(bool),
     Date(Date),
     StartProgress,
     Tick,
@@ -272,6 +275,7 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Size(index) => s.size = index,
         Msg::Theme(index) => crate::styling::appearance(s, index, commands),
         Msg::ToggleImageBlur => s.blurred = !s.blurred,
+        Msg::PanelBlur(on) => s.blur_panel = on,
         Msg::Date(date) => s.date = date,
         Msg::StartProgress => {
             s.progress = 0.0;

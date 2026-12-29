@@ -1,28 +1,36 @@
 package dev.rustnative.phone
 
-import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.view.View
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
 internal class SurfaceDrawable(
-    context: Context,
+    owner: View,
     props: JSONObject,
     decoration: JSONObject,
     radius: Float,
 ) : GradientDrawable() {
+    private val context = owner.context
     private val density = context.resources.displayMetrics.density
     private val corners = decoration.optJSONArray("corners")
     private val radii = FloatArray(8) {
         if (corners == null) radius else corners.getDouble(it / 2).toFloat() * density
     }
     private val outlinePath = Path()
+    private val material = if (decoration.isNull("backdrop_blur")) null else decoration.getString("backdrop_blur")
+    private val inset = decoration.optJSONArray("border")?.let {
+        if (it.getDouble(1) > 0.0) Palette.dp(context, it.getDouble(1)).coerceAtLeast(1) else 0
+    } ?: 0
+    private val materialPath = Path()
+    private val surfaceColor = Palette.color(context, "surface")
+    private val backdrop: BackdropBlur?
     private val shadow = decoration.optJSONObject("shadow")?.let {
         val color = Palette.color(context, it.getString("color"))
         val offset = it.getJSONArray("offset")
@@ -53,11 +61,37 @@ internal class SurfaceDrawable(
             setColor(Palette.color(context, props.getString("background")))
         }
         decoration.optJSONArray("border")?.let {
-            val width = it.getDouble(1)
-            if (width > 0.0) {
-                setStroke(Palette.dp(context, width).coerceAtLeast(1), Palette.color(context, it.getString(0)))
-            }
+            setStroke(inset, Palette.color(context, it.getString(0)))
         }
+        backdrop = if (Build.VERSION.SDK_INT >= 31 && material != null) {
+            BackdropBlur(owner, material, ::drawBase)
+        } else null
+    }
+
+    private fun drawBase(canvas: Canvas) {
+        super.draw(canvas)
+    }
+
+    override fun draw(canvas: Canvas) {
+        super.draw(canvas)
+        if (material == null) return
+        val area = RectF(bounds)
+        area.inset(inset.toFloat(), inset.toFloat())
+        if (area.isEmpty) return
+        materialPath.rewind()
+        materialPath.addRoundRect(area, radii, Path.Direction.CW)
+        val state = canvas.save()
+        canvas.clipPath(materialPath)
+        if (Build.VERSION.SDK_INT >= 31 && backdrop != null && canvas.isHardwareAccelerated) {
+            backdrop.draw(canvas, surfaceColor)
+        } else {
+            canvas.drawColor(surfaceColor)
+        }
+        canvas.restoreToCount(state)
+    }
+
+    fun close() {
+        if (Build.VERSION.SDK_INT >= 31) backdrop?.close()
     }
 
     fun drawShadow(canvas: Canvas, view: View) {

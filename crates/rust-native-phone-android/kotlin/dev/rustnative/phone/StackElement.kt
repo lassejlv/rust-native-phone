@@ -41,8 +41,9 @@ internal class StackElement(host: Host, id: Int, horizontal: Boolean) : Element(
         fun applySurface(id: Int, view: View, props: JSONObject) {
             val radius = Palette.dp(view.context, props.getDouble("radius")).toFloat()
             val decoration = props.optJSONObject("decoration")
+            (view.background as? SurfaceDrawable)?.close()
             view.background = if (decoration != null) {
-                SurfaceDrawable(view.context, props, decoration, radius)
+                SurfaceDrawable(view, props, decoration, radius)
             } else if (props.isNull("background")) {
                 null
             } else {

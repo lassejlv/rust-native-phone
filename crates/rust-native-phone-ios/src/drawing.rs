@@ -4,11 +4,12 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_se
 use objc2_core_foundation::{CFArray, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{CGContext, CGGradient, CGGradientDrawingOptions};
 use objc2_foundation::NSObject;
+use objc2_quartz_core::CAShapeLayer;
 use objc2_ui_kit::{
-    UIBezierPath, UIGraphicsGetCurrentContext, UIResponder, UIScrollView, UITraitCollection,
-    UIView, UIViewContentMode,
+    UIBezierPath, UIBlurEffect, UIBlurEffectStyle, UIColor, UIGraphicsGetCurrentContext,
+    UIResponder, UIScrollView, UITraitCollection, UIView, UIViewContentMode, UIVisualEffectView,
 };
-use rust_native_phone_core::{Drawing, Gradient, Segment, Stack};
+use rust_native_phone_core::{BlurStyle, Drawing, Gradient, Segment, Stack};
 
 use crate::{controls::round, style::color};
 
@@ -26,6 +27,17 @@ define_class!(
     pub(crate) struct PaintView;
 
     impl PaintView {
+        #[unsafe(method(layoutSubviews))]
+        fn layout(&self) {
+            // SAFETY: Matches UIView's layout callback.
+            let () = unsafe { msg_send![super(self), layoutSubviews] };
+            if let Paint::Surface(stack) = &*self.ivars().borrow()
+                && stack.decoration.as_ref().is_some_and(|d| d.backdrop_blur.is_some())
+            {
+                self.layout_material(stack);
+            }
+        }
+
         #[unsafe(method(drawRect:))]
         fn draw(&self, _: CGRect) {
             let size = self.bounds().size;
@@ -59,6 +71,50 @@ impl PaintView {
     pub(crate) fn apply(&self, drawing: &Drawing) {
         self.ivars().replace(Paint::Drawing(drawing.clone()));
         self.setNeedsDisplay();
+    }
+
+    fn add_material(&self, style: BlurStyle) {
+        let material = match style {
+            BlurStyle::Thin => UIBlurEffectStyle::SystemThinMaterial,
+            BlurStyle::Regular => UIBlurEffectStyle::SystemMaterial,
+            BlurStyle::Thick => UIBlurEffectStyle::SystemThickMaterial,
+        };
+        let effect = UIBlurEffect::effectWithStyle(material, self.mtm());
+        let blur = UIVisualEffectView::initWithEffect(
+            UIVisualEffectView::alloc(self.mtm()),
+            Some(&effect),
+        );
+        self.addSubview(&blur);
+    }
+
+    fn layout_material(&self, stack: &Stack) {
+        let Some(blur) = self.subviews().firstObject() else {
+            return;
+        };
+        let Some(d) = &stack.decoration else { return };
+        let inset = d.border.map_or(0.0, |(_, width)| f64::from(width));
+        let size = self.bounds().size;
+        let size = CGSize::new(
+            (size.width - inset * 2.0).max(0.0),
+            (size.height - inset * 2.0).max(0.0),
+        );
+        let frame = CGRect::new(CGPoint::new(inset, inset), size);
+        if blur.frame() == frame {
+            return;
+        }
+        blur.setFrame(frame);
+        let corners = d.corners.unwrap_or([stack.radius; 4]);
+        if corners.iter().any(|r| *r > 0.0) {
+            let mask = UIView::new(self.mtm());
+            mask.setFrame(blur.bounds());
+            mask.setBackgroundColor(Some(&UIColor::blackColor()));
+            let shape = CAShapeLayer::new();
+            shape.setFrame(mask.bounds());
+            shape.setPath(Some(&outline(size, corners).CGPath()));
+            // SAFETY: This fresh layer has no superlayer or other mask owner.
+            unsafe { mask.layer().setMask(Some(&shape)) };
+            blur.setMaskView(Some(&mask));
+        }
     }
 
     fn draw_surface(&self, stack: &Stack, size: CGSize) {
@@ -111,6 +167,9 @@ pub(crate) fn apply_surface(view: &UIView, stack: &Stack) {
     view.setBackgroundColor(None);
     round(view, 0.0);
     let surface = PaintView::make(Paint::Surface(stack.clone()), view.mtm());
+    if let Some(blur) = stack.decoration.as_ref().and_then(|d| d.backdrop_blur) {
+        surface.add_material(blur);
+    }
     view.insertSubview_atIndex(&surface, 0);
     let frame = view
         .downcast_ref::<UIScrollView>()

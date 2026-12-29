@@ -54,7 +54,8 @@ pub use rust_native_phone_core::{
     TextAlign, TextStyle, View, Weight,
 };
 pub use rust_native_phone_core::{
-    Appearance, Drawing, Element, Gradient, Node, Path, RichText, Segment, Shadow, Shape, Span,
+    Appearance, BlurStyle, Drawing, Element, Gradient, Node, Path, RichText, Segment, Shadow,
+    Shape, Span,
 };
 
 /// Keep code only in iOS builds.
