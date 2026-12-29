@@ -110,6 +110,7 @@ impl Mounted {
 /// Recognizes taps and long presses on views that aren't controls, once they are wanted.
 #[derive(Default)]
 pub(crate) struct Gestures {
+    extra: crate::gestures::Interactions,
     menu: RefCell<Option<crate::menus::ContextMenu>>,
     tap: RefCell<Option<Gesture>>,
     hold: RefCell<Option<Gesture>>,
@@ -121,7 +122,15 @@ struct Gesture {
 }
 
 impl Gestures {
-    pub(crate) fn set(&self, id: NodeId, view: &UIView, tap: bool, hold: bool, titles: &[String]) {
+    pub(crate) fn set(&self, id: NodeId, view: &UIView, element: &Element) {
+        let (tap, hold, titles) = match element {
+            Element::ListRow(row) => (false, row.holdable, &row.menu),
+            Element::Row(stack)
+            | Element::Column(stack)
+            | Element::Scroll(stack)
+            | Element::HorizontalScroll(stack) => (stack.tappable, stack.holdable, &stack.menu),
+            _ => return,
+        };
         if titles.is_empty() {
             if let Some(menu) = self.menu.take() {
                 menu.detach(view);
@@ -132,6 +141,7 @@ impl Gestures {
                 .get_or_insert_with(|| crate::menus::ContextMenu::attach(id, view));
         }
         let hold = hold && titles.is_empty();
+        let tap = tap && !element.gestures().is_some_and(|g| g.double_tap);
         for (gesture, wanted, make) in [
             (&self.tap, tap, Target::tap_recognizer as fn(&Target) -> _),
             (&self.hold, hold, Target::hold_recognizer),
@@ -150,6 +160,7 @@ impl Gestures {
                 gesture.recognizer.setEnabled(wanted);
             }
         }
+        self.extra.apply(id, view, element);
     }
 }
 
@@ -620,7 +631,7 @@ impl Backend for Uikit {
             (Mounted::Stack { stack, gestures }, Element::Column(props) | Element::Row(props)) => {
                 apply_stack(stack, props, matches!(node.element, Element::Row(_)));
                 apply_surface(stack, props);
-                gestures.set(id, stack, props.tappable, props.holdable, &props.menu);
+                gestures.set(id, stack, &node.element);
             }
             (
                 Mounted::Scroll {
@@ -637,12 +648,15 @@ impl Backend for Uikit {
                 );
                 scrolling::keyboard(scroll, props.dismiss_keyboard_on_drag);
                 apply_surface(scroll, props);
-                gestures.set(id, scroll, props.tappable, props.holdable, &props.menu);
+                gestures.set(id, scroll, &node.element);
             }
             (Mounted::List(list), Element::List(props)) => list.apply(id, props, self.mtm),
             (Mounted::Map(map), Element::Map(props)) => map.apply(props),
             (Mounted::Section, _) => self.mark_list(node.parent),
-            (Mounted::Row(row), Element::ListRow(props)) => row.apply(id, props),
+            (Mounted::Row(row), Element::ListRow(props)) => {
+                row.gestures.set(id, row.cell(), &node.element);
+                row.apply(props);
+            }
             (Mounted::Control(control), _) => control.apply(node),
             _ => {}
         }

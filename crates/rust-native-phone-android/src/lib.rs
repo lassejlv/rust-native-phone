@@ -12,6 +12,7 @@ mod adaptive;
 mod animation;
 mod backend;
 mod exports;
+mod gestures;
 mod host;
 mod native;
 mod output;
