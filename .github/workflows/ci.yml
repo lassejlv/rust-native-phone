@@ -52,5 +52,6 @@ jobs:
           codesign --verify --deep --strict "$app"
           test -s "$app/Assets.car"
           test -x "$app/PlugIns/JourneyWidget.appex/JourneyWidget"
+          xcrun nm -u "$app/PlugIns/JourneyWidget.appex/JourneyWidget" | grep -w _NSExtensionMain
           plutil -lint "$app/PrivacyInfo.xcprivacy" "$app/da.lproj/InfoPlist.strings"
           cargo run --locked --package cargo-phone -- phone export ios -p journey --check
