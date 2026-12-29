@@ -32,6 +32,9 @@ pub enum EffectKind {
     Dialog(Dialog),
     /// Tap the user's finger.
     Haptic(Haptic),
+    /// Control the player with this view key.
+    #[cfg(feature = "media")]
+    Media(String, crate::MediaCommand),
     /// Change the app's light or dark appearance.
     Appearance(crate::Appearance),
     /// Put text on the clipboard.
@@ -95,6 +98,8 @@ impl EffectKind {
     pub(crate) fn has_reply(&self) -> bool {
         match self {
             Self::Dialog(dialog) => !dialog.choices.is_empty(),
+            #[cfg(feature = "media")]
+            Self::Media(..) => false,
             #[cfg(not(target_os = "android"))]
             Self::Activity(_) => true,
             #[cfg(not(target_os = "ios"))]

@@ -7,6 +7,14 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+media = [
+    "rust-native-phone-core/media", "dep:objc2-core-media", "dep:objc2-avf-audio",
+    "objc2-av-foundation/AVPlayer", "objc2-av-foundation/AVPlayerItem",
+    "objc2-av-foundation/AVPlayerLayer", "objc2-av-foundation/objc2-core-media",
+    "objc2-av-foundation/objc2-quartz-core",
+]
+
 [target.'cfg(target_os = "ios")'.dependencies]
 block2 = "0.6"
 dispatch2 = "0.3"
@@ -20,6 +28,8 @@ objc2-authentication-services = { version = "0.3", default-features = false, fea
     "ASAuthorizationRequest", "ASWebAuthenticationSession",
 ] }
 objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "AVCaptureDevice", "AVMediaFormat"] }
+objc2-avf-audio = { version = "0.3", optional = true, default-features = false, features = ["std", "AVAudioSession", "AVAudioSessionTypes"] }
+objc2-core-media = { version = "0.3", optional = true, default-features = false, features = ["std", "CMTime", "objc2"] }
 objc2-core-foundation = "0.3"
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGDataProvider", "CGFont", "CGGradient", "CGContext"] }
 objc2-core-image = { version = "0.3", default-features = false, features = ["std", "CIImage", "objc2-core-foundation", "objc2-core-graphics"] }

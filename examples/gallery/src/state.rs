@@ -39,13 +39,14 @@ pub enum Page {
     Search,
     Photos,
     Camera,
+    Media,
     Layers,
     Native,
     Maps,
 }
 
 impl Page {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 28] = [
         Self::Bundle,
         Self::Text,
         Self::Styling,
@@ -70,6 +71,7 @@ impl Page {
         Self::Search,
         Self::Photos,
         Self::Camera,
+        Self::Media,
         Self::Layers,
         Self::Native,
         Self::Maps,
@@ -104,6 +106,7 @@ impl Page {
             Self::Search => "Data from a server",
             Self::Photos => "Pictures from the web",
             Self::Camera => "Photo library and camera",
+            Self::Media => "Audio and video",
             Self::Layers => "Layers and draggable sheets",
             Self::Native => "Your own native views",
             Self::Maps => "Maps and location",
@@ -183,6 +186,7 @@ pub struct State {
     pub word: String,
     pub found: Query<Crates>,
     pub streaming: crate::streaming::State,
+    pub media: crate::media::State,
     pub photos: Query<Vec<WebPhoto>>,
     pub photo: Option<Photo>,
     pub push: crate::push::State,
@@ -235,6 +239,7 @@ impl Default for State {
             word: "serde".into(),
             found: Query::new(),
             streaming: crate::streaming::State::default(),
+            media: crate::media::State::default(),
             photos: Query::new(),
             photo: None,
             push: crate::push::State::default(),
@@ -299,6 +304,7 @@ pub enum Msg {
     Fetch(&'static str),
     Fetched(Result<Response, FetchError>),
     Streaming(crate::streaming::Msg),
+    Media(crate::media::Msg),
     Word(String),
     Search,
     Found(Answer<Crates>),
@@ -342,10 +348,12 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Controls(edit) => crate::controls::update(&mut s.controls, edit, commands),
         Msg::Back => match s.open.take() {
             Some(Page::Streaming) => s.streaming.cancel(commands),
+            Some(Page::Media) => s.media = crate::media::State::default(),
             Some(Page::Search) => s.found.cancel(commands),
             _ => {}
         },
         Msg::Streaming(msg) => s.streaming.update(msg, commands),
+        Msg::Media(msg) => s.media.update(msg, commands),
         Msg::Press => s.presses += 1,
         Msg::Name(text) => s.name = text,
         Msg::Email(text) => s.email = text,

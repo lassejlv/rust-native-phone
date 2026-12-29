@@ -108,6 +108,25 @@ impl<S: 'static, M: 'static> Tester<S, M> {
         }
     }
 
+    /// Inspect an audio or video player without opening the source.
+    #[cfg(feature = "media")]
+    pub fn media(&self, key: &str) -> Option<crate::Media> {
+        let tree = self.runtime.renderer().tree();
+        match &tree.get(tree.find_key(key)?)?.element {
+            Element::Media(media) => Some(media.clone()),
+            _ => None,
+        }
+    }
+
+    /// Deliver a native playback snapshot to the keyed player.
+    ///
+    /// # Panics
+    /// If no such player is present.
+    #[cfg(feature = "media")]
+    pub fn media_event(&mut self, key: &str, event: crate::MediaEvent) {
+        self.input(key, Slot::Media, Value::Media(event));
+    }
+
     /// Whether a screen is currently listening for positions.
     pub fn is_watching_location(&self) -> bool {
         self.runtime.is_watching_location()
@@ -566,6 +585,8 @@ fn accepts(element: &Element, slot: Slot, value: &Value) -> bool {
         #[cfg(not(target_os = "android"))]
         (Element::AppleSignInButton(_), Slot::Press) => true,
         (Element::Native(view), Slot::NativeEvent) => view.listens,
+        #[cfg(feature = "media")]
+        (Element::Media(_), Slot::Media) => true,
         (Element::Action(action), Slot::Press) => action.enabled,
         (Element::ListRow(row), Slot::Press) => row.tappable,
         (Element::ListRow(row), Slot::LongPress) => row.holdable && row.menu.is_empty(),

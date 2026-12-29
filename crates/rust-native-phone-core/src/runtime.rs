@@ -144,6 +144,10 @@ impl<B: Backend> Runtime<B> {
                 *date = picker.clamp(*date);
             }
             let touched = match &event {
+                #[cfg(feature = "media")]
+                Event::Input {
+                    slot: Slot::Media, ..
+                } => None,
                 Event::Input {
                     slot: Slot::Location,
                     ..

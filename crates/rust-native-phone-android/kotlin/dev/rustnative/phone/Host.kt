@@ -100,6 +100,7 @@ internal class Host(private val activity: AppCompatActivity) {
             "layers" -> LayersElement(this, id)
             "drag_sheet" -> DragSheetElement(this, id)
             "map" -> mapElement(this, id)
+            "media" -> MediaElement(this, id, node.getJSONObject("element"))
             "scroll", "horizontal_scroll" -> ScrollElement(this, id, kind == "horizontal_scroll")
             "grid" -> GridElement(this, id)
             "list" -> ListElement(this, id)
@@ -146,6 +147,7 @@ internal class Host(private val activity: AppCompatActivity) {
         val shown = ArrayList<Element>(ids.size)
         for (child in ids) {
             val found = elements[child] ?: continue
+            if (found is MediaElement && found.view() == null) continue
             if (found is Presentation) sheets.add(found) else shown.add(found)
         }
         element.setChildren(shown)
@@ -185,6 +187,10 @@ internal class Host(private val activity: AppCompatActivity) {
     fun focus(id: Int) {
         val element = elements[id] ?: return
         element.view()?.post(element::focus)
+    }
+
+    fun media(id: Int, command: Int, millis: Long) {
+        (elements[id] as? MediaElement)?.control(command, millis)
     }
 
     fun scrollTo(container: Int, child: Int) {

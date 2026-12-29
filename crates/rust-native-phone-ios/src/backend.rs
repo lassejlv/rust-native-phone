@@ -73,6 +73,8 @@ pub(crate) enum Mounted {
     },
     List(ListHost),
     Map(Retained<crate::map::MapHost>),
+    #[cfg(feature = "media")]
+    Media(crate::media::Player),
     Section,
     Row(RowHost),
     Control(Control),
@@ -99,6 +101,8 @@ impl Mounted {
             Self::DragSheet(panel) => Some(panel.view()),
             Self::List(list) => Some(list.view()),
             Self::Map(map) => Some(Retained::into_super(map.clone())),
+            #[cfg(feature = "media")]
+            Self::Media(player) => player.view(),
             Self::Control(control) => Some(control.view()),
             Self::Action { .. } | Self::Section | Self::Row(_) => None,
         }
@@ -591,6 +595,8 @@ impl Backend for Uikit {
             Element::Scroll(_) | Element::HorizontalScroll(_) => new_scroll(&node.element, mtm),
             Element::List(_) => Mounted::List(ListHost::new(mtm)),
             Element::Map(_) => Mounted::Map(crate::map::MapHost::new(mtm)),
+            #[cfg(feature = "media")]
+            Element::Media(media) => Mounted::Media(crate::media::Player::new(id, media, mtm)),
             Element::Section(_) => Mounted::Section,
             Element::ListRow(_) => Mounted::Row(RowHost::new(mtm)),
             _ => Mounted::Control(Control::new(id, node, tree, mtm)),
@@ -652,6 +658,8 @@ impl Backend for Uikit {
                 let traits = unsafe {
                     match &node.element {
                         Element::Image(_) | Element::Drawing(_) => Some(UIAccessibilityTraitImage),
+                        #[cfg(feature = "media")]
+                        Element::Media(_) => Some(UIAccessibilityTraitImage),
                         element => is_tappable(element).then_some(UIAccessibilityTraitButton),
                     }
                 };
@@ -727,6 +735,8 @@ impl Backend for Uikit {
             }
             Mounted::List(_) => self.mark_list(id),
             Mounted::Map(map) => map.markers(self.stacked_views(node, tree)),
+            #[cfg(feature = "media")]
+            Mounted::Media(_) => {}
             Mounted::Section => self.mark_list(node.parent),
             Mounted::Action { .. } | Mounted::Control(_) => {}
         }

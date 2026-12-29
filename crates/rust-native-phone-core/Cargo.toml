@@ -12,6 +12,7 @@ repository.workspace = true
 json = ["dep:serde", "dep:serde_json"]
 # Lets backends send elements to another language.
 serde = ["dep:serde"]
+media = []
 
 [dependencies]
 base64 = "0.22"

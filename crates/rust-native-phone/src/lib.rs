@@ -72,6 +72,10 @@ pub use rust_native_phone_core::{
 pub use rust_native_phone_core::{Coordinate, Map, MapBuilder, MapCamera, MapLine, MapStyle};
 pub use rust_native_phone_core::{DateTime, Time};
 pub use rust_native_phone_core::{LocationError, LocationPermission};
+#[cfg(feature = "media")]
+pub use rust_native_phone_core::{
+    Media, MediaCommand, MediaError, MediaEvent, MediaSource, MediaState,
+};
 pub use rust_native_phone_core::{Strings, StringsError};
 
 /// Keep code only in iOS builds.

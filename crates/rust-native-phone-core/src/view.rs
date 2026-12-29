@@ -47,6 +47,9 @@ pub enum Slot {
     Location,
     /// A link in a rich label; the value is its index among the links.
     TextLink,
+    /// A playback update.
+    #[cfg(feature = "media")]
+    Media,
 }
 
 /// The new value that came with an event.
@@ -70,6 +73,9 @@ pub enum Value {
     Time(Time),
     /// A picked calendar day and time.
     DateTime(DateTime),
+    /// A playback snapshot.
+    #[cfg(feature = "media")]
+    Media(crate::MediaEvent),
 }
 
 pub(crate) type Handler<M> = Box<dyn FnOnce(Value) -> Option<M>>;

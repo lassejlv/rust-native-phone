@@ -12,6 +12,8 @@ mod animation;
 mod backend;
 mod exports;
 mod host;
+#[cfg(feature = "media")]
+mod media;
 mod native;
 mod output;
 

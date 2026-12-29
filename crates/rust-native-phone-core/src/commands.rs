@@ -52,7 +52,7 @@ impl<M: 'static> Commands<M> {
         }
     }
 
-    fn push(&mut self, kind: EffectKind) {
+    pub(crate) fn push(&mut self, kind: EffectKind) {
         self.pending.push(Pending {
             effect: Effect {
                 token: next_token(),
