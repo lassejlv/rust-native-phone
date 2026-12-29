@@ -194,10 +194,19 @@ impl<B: Backend> Runtime<B> {
 
     /// Deliver an update to the active foreground watch, if any.
     pub fn location(&self, result: Result<crate::Coordinate, crate::LocationError>) {
+        self.location_fix(result.map(crate::LocationFix::from));
+    }
+
+    /// Deliver a foreground position with its accuracy estimate to the active watch.
+    pub fn location_fix(&self, result: Result<crate::LocationFix, crate::LocationError>) {
         if self.foreground.get()
             && let Some(node) = self.location_listener.get()
         {
-            self.send(Event::input(node, Slot::Location, Value::Location(result)));
+            self.send(Event::input(
+                node,
+                Slot::Location,
+                Value::LocationFix(result),
+            ));
         }
     }
 

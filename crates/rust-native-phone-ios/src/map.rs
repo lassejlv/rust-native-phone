@@ -1,3 +1,6 @@
+mod style;
+mod user;
+
 use std::{
     cell::{Cell, RefCell},
     ptr::NonNull,
@@ -5,26 +8,32 @@ use std::{
 
 use objc2::{
     AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class, msg_send,
-    rc::Retained, runtime::NSObjectProtocol,
+    rc::Retained, runtime::NSObjectProtocol, sel,
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_location::CLLocationCoordinate2D;
-use objc2_foundation::{NSArray, NSNumber, NSObject, ns_string};
+use objc2_foundation::{
+    NSArray, NSNotification, NSNotificationCenter, NSNumber, NSObject, ns_string,
+};
 use objc2_map_kit::{
-    MKMapPoint, MKMapRect, MKMapSize, MKMapType, MKPointAnnotation, MKPolyline, MKPolylineRenderer,
+    MKMapPoint, MKMapRect, MKMapSize, MKPointAnnotation, MKPolyline, MKPolylineRenderer,
+    MKUserTrackingMode,
 };
 use objc2_ui_kit::{
-    NSLayoutConstraint, UIAccessibilityIsReduceMotionEnabled, UIEdgeInsets, UIResponder,
-    UIUserInterfaceLayoutDirection, UIView,
+    NSLayoutConstraint, UIAccessibilityIsReduceMotionEnabled, UIApplication,
+    UIApplicationDidBecomeActiveNotification, UIApplicationDidEnterBackgroundNotification,
+    UIApplicationState, UIEdgeInsets, UIResponder, UIUserInterfaceLayoutDirection, UIView,
 };
-use rust_native_phone_core::{Coordinate, Icon, Map, MapCamera, MapLine, MapStyle};
+use rust_native_phone_core::{Coordinate, Icon, Map, MapCamera, MapLine, MarkerAnchor};
 
-use crate::style;
+use crate::style as ui;
+use user::User;
 
 struct Marker {
     view: Retained<UIView>,
     x: Retained<NSLayoutConstraint>,
     y: Retained<NSLayoutConstraint>,
+    anchor: MarkerAnchor,
 }
 
 pub(crate) struct MapState {
@@ -32,6 +41,7 @@ pub(crate) struct MapState {
     props: RefCell<Option<Map>>,
     markers: RefCell<Vec<Marker>>,
     user: RefCell<Option<Retained<MKPointAnnotation>>>,
+    user_display: Cell<User>,
     lines: RefCell<Vec<(Retained<MKPolyline>, Retained<MKPolylineRenderer>)>>,
     camera_pending: Cell<bool>,
     size: Cell<CGSize>,
@@ -49,6 +59,18 @@ define_class!(
     unsafe impl NSObjectProtocol for MapHost {}
 
     impl MapHost {
+        #[unsafe(method(didMoveToWindow))]
+        fn window_changed(&self) {
+            // SAFETY: Same selector and signature as UIView.
+            let () = unsafe { msg_send![super(self), didMoveToWindow] };
+            self.sync_user();
+        }
+
+        #[unsafe(method(rnpMapActivityChanged:))]
+        fn activity_changed(&self, _notification: &NSNotification) {
+            self.sync_user();
+        }
+
         #[unsafe(method(layoutSubviews))]
         fn layout(&self) {
             // SAFETY: Same selector and signature as UIView.
@@ -91,7 +113,7 @@ impl MapHost {
         if !std::ptr::eq(Retained::as_ptr(user.as_ref()?).cast::<NSObject>(), item) {
             return None;
         }
-        let glyph = style::symbol(Icon::Symbol("location.fill"));
+        let glyph = ui::symbol(Icon::Symbol("location.fill"));
         // SAFETY: This is our MKPointAnnotation. MKMarkerAnnotationView is a UIView on iOS.
         unsafe {
             let view: objc2::rc::Allocated<UIView> =
@@ -111,6 +133,7 @@ impl MapHost {
             props: RefCell::default(),
             markers: RefCell::default(),
             user: RefCell::default(),
+            user_display: Cell::default(),
             lines: RefCell::default(),
             camera_pending: Cell::new(false),
             size: Cell::new(CGSize::ZERO),
@@ -122,6 +145,20 @@ impl MapHost {
         this.addSubview(&this.ivars().map);
         // SAFETY: The host implements the optional MKMapViewDelegate selectors above.
         let () = unsafe { msg_send![&*this.ivars().map, setDelegate: &*this] };
+        // SAFETY: UIKit posts these on the main thread. The center holds a weak observer.
+        unsafe {
+            for notification in [
+                UIApplicationDidBecomeActiveNotification,
+                UIApplicationDidEnterBackgroundNotification,
+            ] {
+                NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+                    &this,
+                    sel!(rnpMapActivityChanged:),
+                    Some(notification),
+                    None,
+                );
+            }
+        }
         this
     }
 
@@ -129,32 +166,32 @@ impl MapHost {
         let state = self.ivars();
         let old = state.props.replace(Some(props.clone()));
         let map = &*state.map;
-        if old.as_ref().is_none_or(|old| old.style != props.style) {
-            let style = match props.style {
-                MapStyle::Muted => MKMapType::MutedStandard,
-                MapStyle::Satellite => MKMapType::Satellite,
-            };
-            // SAFETY: MKMapView accepts the corresponding MKMapType values on iOS.
-            let () = unsafe { msg_send![map, setMapType: style] };
+        if old.as_ref().is_none_or(|old| {
+            old.style != props.style
+                || old.shows_points_of_interest != props.shows_points_of_interest
+        }) {
+            style::apply(map, props);
         }
-        if old
-            .as_ref()
-            .is_none_or(|old| old.gestures != props.gestures)
-        {
+        if old.as_ref().is_none_or(|old| {
+            old.gesture_options != props.gesture_options
+                || old.shows_compass != props.shows_compass
+                || old.shows_scale != props.shows_scale
+        }) {
+            let gestures = props.gesture_options;
             // SAFETY: These are BOOL setters on MKMapView.
             unsafe {
-                let () = msg_send![map, setScrollEnabled: props.gestures];
-                let () = msg_send![map, setZoomEnabled: props.gestures];
-                let () = msg_send![map, setRotateEnabled: props.gestures];
-                let () = msg_send![map, setPitchEnabled: props.gestures];
+                let () = msg_send![map, setScrollEnabled: gestures.pan];
+                let () = msg_send![map, setZoomEnabled: gestures.zoom];
+                let () = msg_send![map, setRotateEnabled: gestures.rotate];
+                let () = msg_send![map, setPitchEnabled: gestures.pitch];
+                let () = msg_send![map, setShowsCompass: props.shows_compass];
+                let () = msg_send![map, setShowsScale: props.shows_scale];
             }
         }
         if old.as_ref().is_none_or(|old| old.lines != props.lines) {
             self.set_lines(&props.lines);
         }
-        if old.as_ref().and_then(|old| old.user_position) != props.user_position {
-            self.set_position(props.user_position);
-        }
+        self.sync_user();
         if old.as_ref().is_none_or(|old| {
             old.camera != props.camera
                 || (props.camera == Some(MapCamera::Follow)
@@ -163,6 +200,49 @@ impl MapHost {
             state.camera_pending.set(true);
         }
         self.setNeedsLayout();
+    }
+
+    fn sync_user(&self) {
+        let state = self.ivars();
+        let display = state.props.borrow().as_ref().map_or(User::Hidden, |props| {
+            User::for_map(props, || {
+                self.window().is_some()
+                    && UIApplication::sharedApplication(self.mtm()).applicationState()
+                        == UIApplicationState::Active
+                    && crate::location::can_show_user(self.mtm())
+            })
+        });
+        let previous = state.user_display.replace(display);
+        if display == previous {
+            return;
+        }
+        if matches!(previous, User::Pin(_)) || matches!(display, User::Pin(_)) {
+            self.set_position(match display {
+                User::Pin(point) => Some(point),
+                _ => None,
+            });
+        }
+        if !display.native() && !previous.native() {
+            return;
+        }
+        let mode = match display {
+            User::Tracking { heading: true, .. } => MKUserTrackingMode::FollowWithHeading,
+            User::Tracking { .. } => MKUserTrackingMode::Follow,
+            _ => MKUserTrackingMode::None,
+        };
+        let animated = display.native() && !UIAccessibilityIsReduceMotionEnabled();
+        // SAFETY: MKMapView's own annotation gets the default view from the delegate.
+        // Only enable its provider while attached, active and already authorized.
+        unsafe {
+            let map = &*state.map;
+            if display.native() && !previous.native() {
+                let () = msg_send![map, setShowsUserLocation: true];
+            }
+            let () = msg_send![map, setUserTrackingMode: mode, animated: animated];
+            if !display.native() {
+                let () = msg_send![map, setShowsUserLocation: false];
+            }
+        }
     }
 
     fn set_position(&self, point: Option<Coordinate>) {
@@ -199,7 +279,7 @@ impl MapHost {
         }
         for path in paths {
             let mut points: Vec<_> = path.points.iter().copied().map(coordinate).collect();
-            let stroke = style::color(path.color);
+            let stroke = ui::color(path.color);
             let dashes: Vec<_> = path
                 .dashes
                 .iter()
@@ -241,7 +321,12 @@ impl MapHost {
                 .constraintEqualToAnchor(&self.topAnchor());
             x.setActive(true);
             y.setActive(true);
-            state.markers.borrow_mut().push(Marker { view, x, y });
+            state.markers.borrow_mut().push(Marker {
+                view,
+                x,
+                y,
+                anchor: MarkerAnchor::Center,
+            });
         }
         self.setNeedsLayout();
     }
@@ -250,7 +335,23 @@ impl MapHost {
         let state = self.ivars();
         let props = state.props.borrow();
         let Some(props) = props.as_ref() else { return };
-        for (marker, at) in state.markers.borrow().iter().zip(&props.markers) {
+        for ((marker, at), &anchor) in state
+            .markers
+            .borrow_mut()
+            .iter_mut()
+            .zip(&props.markers)
+            .zip(&props.marker_anchors)
+        {
+            if marker.anchor != anchor {
+                marker.y.setActive(false);
+                let target = match anchor {
+                    MarkerAnchor::Center => marker.view.centerYAnchor(),
+                    MarkerAnchor::Bottom => marker.view.bottomAnchor(),
+                };
+                marker.y = target.constraintEqualToAnchor(&self.topAnchor());
+                marker.y.setActive(true);
+                marker.anchor = anchor;
+            }
             // SAFETY: This is MKMapView's coordinate conversion to the hosting UIView.
             let point: CGPoint = unsafe {
                 msg_send![&*state.map, convertCoordinate: coordinate(*at), toPointToView: self]
@@ -275,7 +376,7 @@ impl MapHost {
         let (points, insets) = match &props.camera {
             Some(MapCamera::Fit { points, insets, .. }) => (points.as_slice(), *insets),
             Some(MapCamera::Follow) => (props.user_position.as_slice(), Default::default()),
-            None => return,
+            Some(MapCamera::Track { .. }) | None => return,
         };
         let Some(rect) = bounds(points) else { return };
         let size = state.size.get();

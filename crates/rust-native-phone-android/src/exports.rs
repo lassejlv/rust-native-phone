@@ -222,36 +222,18 @@ extern "system" fn Java_dev_rustnative_phone_Native_position<'local>(
     status: jint,
     latitude: jdouble,
     longitude: jdouble,
+    accuracy: jdouble,
 ) {
-    use rust_native_phone_core::{Coordinate, LocationError, LocationPermission};
     env.with_env(|_| -> Result<()> {
-        let token = token.cast_unsigned();
-        let result = match status {
-            0 => Ok(Coordinate::new(latitude, longitude)),
-            1 => Err(LocationError::Denied),
-            2 => Err(LocationError::Timeout),
-            4..=6 => {
-                let permission = match status {
-                    4 => LocationPermission::Granted,
-                    5 => LocationPermission::Denied,
-                    _ => LocationPermission::NotDetermined,
-                };
-                send(Event::Reply {
-                    token,
-                    reply: Reply::LocationPermission(permission),
-                });
-                return Ok(());
-            }
-            _ => Err(LocationError::Unavailable),
-        };
+        let reply = crate::location::position(status, latitude, longitude, accuracy);
         if watch {
-            if let Some(runtime) = runtime() {
-                runtime.location(result);
+            if let (Some(runtime), Reply::LocationFix(result)) = (runtime(), reply) {
+                runtime.location_fix(result);
             }
         } else {
             send(Event::Reply {
-                token,
-                reply: Reply::Location(result),
+                token: token.cast_unsigned(),
+                reply,
             });
         }
         Ok(())

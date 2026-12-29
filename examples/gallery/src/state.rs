@@ -54,13 +54,14 @@ pub enum Page {
     LinkedSheet,
     Native,
     Maps,
+    MapControls,
     Bluetooth,
     Nfc,
     BackgroundLocation,
 }
 
 impl Page {
-    pub const ALL: [Self; 42] = [
+    pub const ALL: [Self; 43] = [
         Self::Bundle,
         Self::Text,
         Self::Styling,
@@ -100,6 +101,7 @@ impl Page {
         Self::LinkedSheet,
         Self::Native,
         Self::Maps,
+        Self::MapControls,
         Self::Bluetooth,
         Self::Nfc,
         Self::BackgroundLocation,
@@ -149,6 +151,7 @@ impl Page {
             Self::LinkedSheet => "Linked sheet",
             Self::Native => "Your own native views",
             Self::Maps => "Maps and location",
+            Self::MapControls => "Map controls",
             Self::Bluetooth => "Bluetooth accessories",
             Self::Nfc => "NFC tags",
             Self::BackgroundLocation => "Background location",
@@ -244,6 +247,7 @@ pub struct State {
     pub push: crate::push::State,
     pub activities: crate::activities::State,
     pub maps: crate::maps::State,
+    pub map_controls: crate::map_controls::Demo,
     pub radios: crate::radios::State,
     pub background_location: crate::background_location::Demo,
 }
@@ -309,6 +313,7 @@ impl Default for State {
             push: crate::push::State::default(),
             activities: crate::activities::State::default(),
             maps: crate::maps::State::default(),
+            map_controls: crate::map_controls::Demo::default(),
             radios: crate::radios::State::default(),
             background_location: crate::background_location::Demo::default(),
         }
@@ -322,6 +327,7 @@ pub enum Msg {
     Link(String),
     PreviewLink(String),
     Maps(crate::maps::Msg),
+    MapControls(crate::map_controls::Edit),
     Radio(crate::radios::Msg),
     BackgroundLocation(crate::background_location::Step),
     Account(crate::account::Action),
@@ -402,6 +408,7 @@ pub enum Msg {
 pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
     match msg {
         Msg::Maps(msg) => crate::maps::update(&mut s.maps, msg, commands),
+        Msg::MapControls(edit) => s.map_controls.update(edit),
         Msg::Documents(msg) => crate::documents::update(&mut s.documents, msg, commands),
         Msg::Radio(msg) => s.radios.update(s.open, msg, commands),
         Msg::PreviewLink(url) => s.links.preview = url,
