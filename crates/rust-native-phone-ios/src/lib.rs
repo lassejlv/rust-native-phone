@@ -34,6 +34,7 @@ mod network;
 mod notifications;
 mod page;
 mod photos;
+mod purchases;
 mod push;
 #[cfg_attr(
     any(target_abi = "sim", target_arch = "x86_64"),

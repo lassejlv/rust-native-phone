@@ -82,6 +82,7 @@ pub(crate) fn perform(backend: &Uikit, effect: Effect, mtm: MainThreadMarker) {
         EffectKind::CancelJob => reply(token, Reply::Job(crate::background::cancel())),
         EffectKind::Notify(notification) => notifications::show(token, notification),
         EffectKind::Activity(operation) => crate::activity::perform(token, &operation),
+        EffectKind::Store(request) => crate::purchases::perform(token, &request),
         EffectKind::CancelNotification(id) => notifications::cancel(&id),
         EffectKind::NotificationPermission => push::permission(token),
         EffectKind::RequestNotificationPermission => push::request_permission(token),

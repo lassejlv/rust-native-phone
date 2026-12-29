@@ -42,6 +42,8 @@ internal object Native {
     const val AUTHENTICATION_AVAILABILITY = 130
     const val AUTHENTICATION = 131
     const val RADIO = 160
+    const val STORE = 170
+    const val PURCHASE_UPDATE = 171
 
     init {
         System.loadLibrary("app")

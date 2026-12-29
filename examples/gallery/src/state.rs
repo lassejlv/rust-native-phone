@@ -38,6 +38,7 @@ pub enum Page {
     Activities,
     Account,
     Biometrics,
+    Purchases,
     Haptics,
     Network,
     Streaming,
@@ -56,7 +57,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 38] = [
+    pub const ALL: [Self; 39] = [
         Self::Bundle,
         Self::Text,
         Self::Styling,
@@ -80,6 +81,7 @@ impl Page {
         Self::Activities,
         Self::Account,
         Self::Biometrics,
+        Self::Purchases,
         Self::Haptics,
         Self::Network,
         Self::Streaming,
@@ -125,6 +127,7 @@ impl Page {
             },
             Self::Account => "Sign-in and preferences",
             Self::Biometrics => "Biometrics",
+            Self::Purchases => "Purchases and subscriptions",
             Self::Haptics => "Haptics",
             Self::Network => "Network and threads",
             Self::Streaming => "Streaming and cancellation",
@@ -188,6 +191,7 @@ pub struct State {
     pub layers: crate::layers::State,
     pub account: crate::account::Account,
     pub biometrics: crate::biometrics::State,
+    pub purchases: crate::purchases::Store,
     pub open: Option<Page>,
     pub translations: crate::translations::State,
     pub log: String,
@@ -246,6 +250,7 @@ impl Default for State {
             open: None,
             account: crate::account::Account::default(),
             biometrics: crate::biometrics::State::default(),
+            purchases: crate::purchases::Store::default(),
             translations: crate::translations::State::default(),
             log: "Nothing yet".into(),
             presses: 0,
@@ -302,6 +307,7 @@ pub enum Msg {
     Radio(crate::radios::Msg),
     Account(crate::account::Action),
     Biometrics(crate::biometrics::Msg),
+    Purchases(crate::purchases::Action),
     Open(Page),
     Back,
     Press,
@@ -381,6 +387,7 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Radio(msg) => s.radios.update(s.open, msg, commands),
         Msg::Account(action) => crate::account::update(&mut s.account, action, commands),
         Msg::Biometrics(msg) => s.biometrics.update(msg, commands),
+        Msg::Purchases(action) => s.purchases.update(action, commands),
         Msg::Open(page) => {
             s.open = Some(page);
             if page == Page::Maps {

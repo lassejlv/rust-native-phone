@@ -14,6 +14,7 @@ assets = "assets"
 notifications = true
 background-jobs = true
 websockets = true
+purchases = true
 
 [package.metadata.phone.ios]
 resources = ["resources/PrivacyInfo.xcprivacy", "resources/da.lproj"]

@@ -60,6 +60,8 @@ pub enum EffectKind {
     },
     /// Dismiss this local authentication prompt.
     CancelAuthentication(Token),
+    /// Query or interact with the app store.
+    Store(crate::StoreRequest),
     /// Read a typed value from the app's preferences.
     ReadPreference(String),
     /// Hand text to another app.
@@ -134,6 +136,7 @@ impl EffectKind {
                 request,
                 crate::RadioRequest::CloseBle | crate::RadioRequest::CancelNdef
             ),
+            Self::Store(request) => !matches!(request, crate::StoreRequest::Observe),
             #[cfg(not(target_os = "android"))]
             Self::Activity(_) => true,
             #[cfg(not(target_os = "ios"))]
@@ -176,6 +179,8 @@ impl EffectKind {
 /// What came back from an effect.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Reply {
+    /// Answer from StoreKit or Google Play.
+    Store(crate::StoreReply),
     /// It happened.
     Done,
     /// Whether the scheduler accepted a request, not the work's eventual result.
