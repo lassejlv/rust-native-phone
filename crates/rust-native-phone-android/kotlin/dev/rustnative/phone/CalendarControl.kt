@@ -18,6 +18,8 @@ internal class CalendarControl(host: Host, id: Int) : ControlElement.TitledContr
     private val button = menuButton()
     private val utc = TimeZone.getTimeZone("UTC")
 
+    override fun accessibilityTarget() = button
+
     init {
         add(button, "fixed")
     }

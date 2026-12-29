@@ -4,6 +4,7 @@
 //! crate that are useful in app code.
 #![cfg(target_os = "ios")]
 
+mod accessibility;
 mod account;
 mod activity;
 mod adaptive;

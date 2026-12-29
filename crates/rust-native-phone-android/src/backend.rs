@@ -178,6 +178,18 @@ impl Backend for Views {
         });
     }
 
+    fn accessibility_focus(&self, id: NodeId) {
+        call(|env, host| {
+            env.call_method(
+                host,
+                jni_str!("accessibilityFocus"),
+                jni_sig!("(I)V"),
+                &[java_id(id)],
+            )?;
+            Ok(())
+        });
+    }
+
     fn scroll_to(&self, container: NodeId, child: NodeId) {
         call(|env, host| {
             env.call_method(
@@ -275,6 +287,7 @@ fn perform(env: &mut Env<'_>, host: &JObject<'_>, effect: &Effect) -> Result<()>
             send_text(env, host, jni_str!("appearance"), name.trim_matches('"'))?;
         }
         EffectKind::Copy(text) => send_text(env, host, jni_str!("copy"), text)?,
+        EffectKind::Announce(text) => send_text(env, host, jni_str!("announce"), text)?,
         EffectKind::Share(text) => send_text(env, host, jni_str!("share"), text)?,
         EffectKind::Toast(text) => send_text(env, host, jni_str!("toast"), text)?,
         EffectKind::Paste => {

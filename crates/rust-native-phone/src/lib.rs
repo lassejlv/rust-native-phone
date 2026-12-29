@@ -48,6 +48,7 @@ pub use platform::{device, run};
 #[cfg(not(target_os = "ios"))]
 pub use rust_native_phone_core::GoogleCredential;
 pub use rust_native_phone_core::routes;
+pub use rust_native_phone_core::{Accessibility, AccessibilityGroup};
 pub use rust_native_phone_core::{
     Action, Align, Answer, App, ButtonStyle, Color, Commands, Confirm, Date, Detent, Device,
     EffectKind, FetchError, Fit, Haptic, Icon, ImageSource, Insets, Keyboard, Lifecycle,

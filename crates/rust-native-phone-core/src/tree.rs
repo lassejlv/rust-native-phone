@@ -151,6 +151,10 @@ impl Tree {
         }
         let nodes = drafts
             .into_iter()
+            .map(|mut draft| {
+                draft.resolve_actions();
+                draft
+            })
             .zip(parents)
             .map(|(draft, parent)| Node {
                 element: draft.element,

@@ -130,6 +130,15 @@ impl<B: Backend> Runtime<B> {
 
     fn drain(&self) {
         while let Some(mut event) = self.next_event() {
+            if let Event::Input {
+                node,
+                slot: Slot::AccessibilityAction,
+                value,
+            } = &event
+                && !matches!(value, Value::Text(title) if self.renderer.tree().accepts_action(*node, title))
+            {
+                continue;
+            }
             if let Event::Lifecycle(change) = event {
                 let before = self.is_watching_location();
                 self.foreground.set(change == Lifecycle::Foreground);
@@ -207,6 +216,12 @@ impl<B: Backend> Runtime<B> {
             .and_then(|key| self.renderer.tree().find_key(&key))
         {
             self.backend().focus(id);
+        }
+        if let Some(key) = outcome.accessibility_focus.filter(|key| !key.is_empty())
+            && let Some(id) = self.renderer.tree().find_key(&key)
+            && self.renderer.tree().accessibility_target(id)
+        {
+            self.backend().accessibility_focus(id);
         }
         for effect in outcome.effects {
             self.backend().perform(effect);

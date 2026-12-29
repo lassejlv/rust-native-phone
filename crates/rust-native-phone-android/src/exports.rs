@@ -191,6 +191,7 @@ fn slot_from(code: jint) -> Option<Slot> {
         32 => Slot::NativeEvent,
         48 => Slot::TextLink,
         56 => Slot::Menu,
+        100 => Slot::AccessibilityAction,
         _ => return None,
     })
 }

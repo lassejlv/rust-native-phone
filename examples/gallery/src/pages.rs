@@ -86,6 +86,7 @@ fn content(page: Page, s: &State, v: &mut View<Msg>) {
         Page::Progress => progress(s, v),
         Page::Motion => s.motion.view(v),
         Page::Gestures => s.gestures.view(v),
+        Page::Accessibility => s.accessibility.view(v),
         Page::Dialogs => dialogs(s, v),
         Page::Translations => crate::translations::view(&s.translations, v),
         Page::Phone => phone(s, v),
