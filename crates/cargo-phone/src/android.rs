@@ -316,6 +316,7 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
                 ("build", config.build.to_string()),
                 ("version", quote(&project.version)),
                 ("java", quote_paths(&[backend.join("java")])),
+                ("kotlin", quote_paths(&[backend.join("kotlin")])),
                 ("resources", quote_paths(&resources)),
                 ("assets", quote_paths(&assets)),
                 ("rules", quote_paths(&rules)),

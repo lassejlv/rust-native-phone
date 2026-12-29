@@ -1,0 +1,351 @@
+package dev.rustnative.phone
+
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.DialogInterface
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.util.SparseArray
+import android.view.View
+import android.view.ViewGroup.LayoutParams
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
+import java.util.concurrent.Executors
+import org.json.JSONObject
+
+/** Rust calls these methods by their JVM names. Keep JNI entry points public on this internal class. */
+internal class Host(private val activity: AppCompatActivity) {
+    companion object {
+        private const val ROOT = 1
+        private val main = Handler(Looper.getMainLooper())
+        val NETWORK = Executors.newCachedThreadPool()
+
+        fun read(input: InputStream): ByteArray = input.use { it.readBytes() }
+    }
+
+    private val elements = SparseArray<Element>()
+    private val changedLists = linkedSetOf<ListElement>()
+    private val sheets = linkedSetOf<SheetElement>()
+    private val dialogs = mutableListOf<AlertDialog>()
+    private val back = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            backTarget()?.goBack()
+        }
+    }
+
+    var titleWeight: String? = null
+        private set
+
+    init {
+        activity.onBackPressedDispatcher.addCallback(activity, back)
+    }
+
+    fun context(): Context = activity
+    fun activity(): AppCompatActivity = activity
+    operator fun get(id: Int): Element? = elements[id]
+
+    /** Unlike View.isShown, this also works before Android attaches the activity's window. */
+    fun isOpen(view: View): Boolean {
+        val root = elements[ROOT]?.view() ?: return false
+        var part = view
+        while (part.visibility == View.VISIBLE) {
+            if (part === root) return true
+            part = part.parent as? View ?: return false
+        }
+        return false
+    }
+
+    private fun backTarget(): NavigationElement? {
+        for (i in elements.size() - 1 downTo 0) {
+            val element = elements.valueAt(i)
+            if (element is NavigationElement && element.canGoBack()) return element
+        }
+        return null
+    }
+
+    fun configure(weight: String) {
+        titleWeight = weight
+    }
+
+    fun create(id: Int, props: String, inRow: Boolean) {
+        val node = JSONObject(props)
+        val kind = node.getJSONObject("element").getString("kind")
+        val element = when (kind) {
+            "root", "tab" -> PageElement(this, id)
+            "column", "row" -> StackElement(this, id, kind == "row")
+            "scroll" -> ScrollElement(this, id)
+            "list" -> ListElement(this, id)
+            "section" -> SectionElement(this, id)
+            "list_row" -> RowElement(this, id)
+            "navigation" -> NavigationElement(this, id)
+            "screen" -> ScreenElement(this, id)
+            "action" -> ActionElement(this, id)
+            "tabs" -> TabsElement(this, id)
+            "sheet" -> SheetElement(this, id)
+            else -> ControlElement.create(this, id, kind, inRow)
+        }
+        elements.put(id, element)
+        if (id == ROOT) {
+            activity.setContentView(
+                requireNotNull(element.view()),
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
+            )
+        }
+        applyNode(element, node)
+    }
+
+    private fun applyNode(element: Element, node: JSONObject) {
+        element.applyCommon(node.getJSONObject("common"))
+        element.apply(node.getJSONObject("element"))
+    }
+
+    fun update(id: Int, props: String, parent: Int) {
+        val element = elements[id] ?: return
+        applyNode(element, JSONObject(props))
+        val container = elements[parent]
+        when {
+            element is PageElement && container is TabsElement -> container.show()
+            element is SectionElement && container is ListElement -> changedLists.add(container)
+            element is SheetElement -> element.show()
+        }
+    }
+
+    fun children(id: Int, ids: IntArray) {
+        val element = elements[id] ?: return
+        val shown = ArrayList<Element>(ids.size)
+        for (child in ids) {
+            val found = elements[child] ?: continue
+            if (found is SheetElement) sheets.add(found) else shown.add(found)
+        }
+        element.setChildren(shown)
+    }
+
+    fun sections(id: Int, flat: IntArray) {
+        val list = elements[id] as? ListElement ?: return
+        list.setSections(flat)
+        changedLists.add(list)
+    }
+
+    fun attach(id: Int, view: View) {
+        (elements[id] as? ControlElement.PlainControl)?.fill(view)
+    }
+
+    fun remove(id: Int) {
+        val element = elements[id] ?: return
+        elements.remove(id)
+        element.close()
+        when (element) {
+            is ListElement -> changedLists.remove(element)
+            is SheetElement -> sheets.remove(element)
+        }
+    }
+
+    fun commit() {
+        val lists = changedLists.toList()
+        changedLists.clear()
+        lists.forEach { it.commit() }
+        sheets.forEach { it.show() }
+        back.isEnabled = backTarget() != null
+    }
+
+    fun focus(id: Int) {
+        val element = elements[id] ?: return
+        element.view()?.post(element::focus)
+    }
+
+    /** The activity is going away. The app's state lives on in Rust. */
+    fun close() {
+        sheets.forEach { it.close() }
+        for (dialog in dialogs.toList()) {
+            dialog.setOnCancelListener(null)
+            dialog.dismiss()
+        }
+    }
+
+    fun wake() {
+        main.post(Native::wake)
+    }
+
+    fun dialog(token: Int, props: String) {
+        val dialog = JSONObject(props)
+        val choices = dialog.getJSONArray("choices")
+        val count = choices.length()
+        fun title(index: Int) = choices.getJSONObject(index).getString("title")
+        fun pick(index: Int) = Native.reply(token, Native.PICKED, index, null)
+        val builder = MaterialAlertDialogBuilder(activity).setTitle(dialog.getString("title"))
+        val message = dialog.getString("message")
+        if (message.isNotEmpty()) builder.setMessage(message)
+        val cancel = dialog.getString("cancel")
+        if (count == 0) {
+            builder.setPositiveButton(cancel) { shown, _ -> shown.cancel() }
+        } else {
+            builder.setNegativeButton(cancel) { shown, _ -> shown.cancel() }
+            if (count <= 2) {
+                builder.setPositiveButton(title(0)) { _, _ -> pick(0) }
+                if (count == 2) builder.setNeutralButton(title(1)) { _, _ -> pick(1) }
+            } else {
+                builder.setItems(Array(count, ::title)) { _, which -> pick(which) }
+            }
+        }
+        val shown = builder.create()
+        dialogs.add(shown)
+        shown.setOnCancelListener { Native.reply(token, Native.CANCELLED, 0, null) }
+        shown.setOnDismissListener { dialogs.remove(shown) }
+        shown.show()
+        if (count in 1..2) {
+            for (index in 0 until count) {
+                if (choices.getJSONObject(index).optString("role") != "destructive") continue
+                val button = if (index == 0) DialogInterface.BUTTON_POSITIVE else DialogInterface.BUTTON_NEUTRAL
+                shown.getButton(button).setTextColor(Palette.color(activity, "destructive"))
+            }
+        }
+    }
+
+    fun haptic(kind: String) {
+        Haptics.play(activity.window.decorView, kind)
+    }
+
+    private fun clipboard() = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+
+    fun copy(text: String) {
+        clipboard().setPrimaryClip(ClipData.newPlainText(null, text))
+    }
+
+    fun paste(): String? {
+        val clip = clipboard().primaryClip ?: return null
+        if (clip.itemCount == 0) return null
+        return clip.getItemAt(0).coerceToText(activity)?.toString()
+    }
+
+    fun openUrl(url: String): Boolean = try {
+        activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: SecurityException) {
+        false
+    }
+
+    fun share(text: String) {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        activity.startActivity(Intent.createChooser(send, null))
+    }
+
+    fun notify(token: Int, props: String, time: Long) {
+        Notifications.show(activity, token, props, time)
+    }
+
+    fun cancelNotification(id: String) {
+        Notifications.cancel(activity, id)
+    }
+
+    fun pickPhoto(token: Int) {
+        Photos.pick(activity, token)
+    }
+
+    fun takePhoto(token: Int) {
+        Photos.take(activity, token)
+    }
+
+    fun folder(): String = activity.filesDir.path
+
+    fun after(token: Int, delay: Long) {
+        main.postDelayed({ Native.reply(token, Native.DONE, 0, null) }, delay)
+    }
+
+    fun hideKeyboard() {
+        val focused = activity.currentFocus
+        if (focused != null) {
+            ControlElement.hideKeyboard(focused)
+        } else {
+            WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+                .hide(WindowInsetsCompat.Type.ime())
+        }
+    }
+
+    fun toast(text: String) {
+        Toast.makeText(activity, text, Toast.LENGTH_SHORT).show()
+    }
+
+    fun fetch(
+        token: Int,
+        method: String,
+        url: String,
+        headers: Array<String>,
+        body: ByteArray,
+        timeout: Int,
+    ) {
+        NETWORK.execute {
+            fun failed(error: Exception) {
+                val reason = error.message ?: error.toString()
+                main.post { Native.response(token, 0, byteArrayOf(), reason) }
+            }
+            try {
+                val connection = URL(url).openConnection() as HttpURLConnection
+                try {
+                    connection.connectTimeout = timeout
+                    connection.readTimeout = timeout
+                    connection.requestMethod = method
+                    for (i in 0 until headers.lastIndex step 2) {
+                        connection.setRequestProperty(headers[i], headers[i + 1])
+                    }
+                    if (body.isNotEmpty()) {
+                        connection.doOutput = true
+                        connection.outputStream.use { it.write(body) }
+                    }
+                    val status = connection.responseCode
+                    val input = if (status >= 400) connection.errorStream else connection.inputStream
+                    val answer = input?.let(::read) ?: byteArrayOf()
+                    main.post { Native.response(token, status, answer, null) }
+                } finally {
+                    connection.disconnect()
+                }
+            } catch (failure: IOException) {
+                failed(failure)
+            } catch (failure: RuntimeException) {
+                failed(failure)
+            }
+        }
+    }
+
+    private fun preferences() = activity.getSharedPreferences("app", Context.MODE_PRIVATE)
+
+    fun load(key: String): String? = preferences().getString(key, null)
+
+    fun save(key: String, value: String) {
+        preferences().edit().putString(key, value).apply()
+    }
+
+    fun forget(key: String) {
+        preferences().edit().remove(key).apply()
+    }
+
+    fun loadSecret(key: String): String? = Secrets.load(activity, key)
+    fun saveSecret(key: String, value: String) = Secrets.save(activity, key, value)
+    fun forgetSecret(key: String) = Secrets.forget(activity, key)
+
+    fun device(part: Int): String = when (part) {
+        0 -> Build.VERSION.RELEASE
+        1 -> Build.MODEL
+        2 -> Locale.getDefault().toLanguageTag()
+        else -> Haptics.isAvailable(activity).toString()
+    }
+}

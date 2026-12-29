@@ -1,0 +1,57 @@
+package dev.rustnative.phone
+
+import android.view.View
+
+/** Calls into Rust. Keep these static methods in sync with src/exports.rs. */
+internal object Native {
+    const val PRESS = 0
+    const val CHANGE = 1
+    const val SUBMIT = 2
+    const val DISMISS = 3
+    const val BACK = 4
+    const val REFRESH = 5
+    const val LONG_PRESS = 6
+    const val SWIPE = 16
+
+    const val NONE = 0
+    const val TEXT = 1
+    const val BOOL = 2
+    const val NUMBER = 3
+    const val INDEX = 4
+    const val DATE = 5
+
+    const val DONE = 0
+    const val CANCELLED = 1
+    const val PICKED = 2
+    const val READ = 3
+    const val FLAG = 4
+    const val PHOTO = 5
+
+    init {
+        System.loadLibrary("app")
+    }
+
+    @JvmStatic external fun start(host: Host)
+    @JvmStatic external fun input(id: Int, slot: Int, type: Int, number: Double, text: String?)
+    @JvmStatic external fun mount(id: Int)
+    @JvmStatic external fun reply(token: Int, kind: Int, index: Int, text: String?)
+    @JvmStatic external fun response(token: Int, status: Int, body: ByteArray, error: String?)
+    @JvmStatic external fun lifecycle(foreground: Boolean)
+    @JvmStatic external fun link(link: String)
+    @JvmStatic external fun wake()
+
+    fun hold(view: View, id: Int, enabled: Boolean) {
+        val listener = if (enabled) {
+            View.OnLongClickListener {
+                send(id, LONG_PRESS)
+                true
+            }
+        } else null
+        view.setOnLongClickListener(listener)
+        view.isLongClickable = enabled
+    }
+
+    fun send(id: Int, slot: Int) {
+        input(id, slot, NONE, 0.0, null)
+    }
+}

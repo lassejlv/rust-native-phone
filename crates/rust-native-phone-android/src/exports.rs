@@ -65,7 +65,7 @@ pub fn run<S: 'static, M: 'static>(app: App<S, M>) {
     });
 }
 
-/// Refer to everything Java looks up by name, so the linker keeps it.
+/// Refer to everything the JVM looks up by name, so the linker keeps it.
 fn keep_exports() {
     hint::black_box([
         Java_dev_rustnative_phone_Native_start as *const (),
@@ -142,7 +142,7 @@ extern "system" fn Java_dev_rustnative_phone_Native_input<'local>(
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "Java only sends small whole numbers here"
+    reason = "Kotlin only sends small whole numbers here"
 )]
 fn whole(number: f64) -> usize {
     number as usize
@@ -163,7 +163,7 @@ fn slot_from(code: jint) -> Option<Slot> {
     })
 }
 
-/// Java sends dates as `yyyymmdd`.
+/// Kotlin sends dates as `yyyymmdd`.
 fn unpack_date(packed: usize) -> Date {
     Date {
         year: i32::try_from(packed / 10_000).unwrap_or(1970),

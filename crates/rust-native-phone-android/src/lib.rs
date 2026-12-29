@@ -3,8 +3,8 @@
 //! Apps use the `rust-native-phone` crate. Its `android` module re-exports the parts of
 //! this crate that are useful in app code.
 //!
-//! The `java` and `res` folders next to this crate hold the activity and the views. The
-//! build tool compiles them into every app, so apps don't contain any Java themselves.
+//! The `kotlin` and `res` folders next to this crate hold the activity and the views.
+//! `cargo phone` compiles them into each app, so app authors only write Rust.
 #![cfg(target_os = "android")]
 
 mod backend;
