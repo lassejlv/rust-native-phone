@@ -9,6 +9,7 @@ mod activity;
 mod animation;
 mod application;
 mod backend;
+mod biometrics;
 mod calendar;
 mod controls;
 mod drag_sheet;

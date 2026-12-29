@@ -438,6 +438,46 @@ Try this with your own public client settings on Gallery's Sign-in and preferenc
 
 On a computer, `Tester` supports both platforms' controls and replies. `take_sign_ins()` returns the pending requests. For a browser request, copy `state` from its URL into a test callback and `answer` with `Reply::BrowserSignIn(Ok(BrowserLink(link)))`.
 
+## Biometrics
+
+Use local authentication to ask the phone to verify its owner before an action. Opt in on each platform. Add the Android permission to any you already declare. Reinstall `cargo-phone` when upgrading: it removes biometric permissions contributed by AndroidX from apps that haven't requested them.
+
+```toml
+[package.metadata.phone.ios.info-plist]
+NSFaceIDUsageDescription = "Verify the device owner before showing a private note."
+
+[package.metadata.phone.android]
+permissions = ["android.permission.USE_BIOMETRIC"]
+```
+
+`AuthenticationPolicy::BiometricsOnly` requires Face ID or Touch ID on iOS, or a strong (Class 3) biometric on Android. `BiometricsOrDeviceCredential` also accepts the device passcode, PIN, pattern or password. It can succeed **without** a biometric enrolled. Check the same policy you intend to use.
+
+```rust,ignore
+// In update, with s.prompt: Option<AuthenticationId>
+let policy = AuthenticationPolicy::BiometricsOnly;
+match msg {
+    Msg::Check => commands.authentication_availability(policy, Msg::Availability),
+    Msg::Availability(result) => s.available = result.is_ok(),
+    Msg::ShowNote => {
+        s.prompt = Some(commands.authenticate(policy, "Show the private note", Msg::Verified));
+    }
+    Msg::Verified(result) => {
+        s.prompt = None;
+        s.show_note = result.is_ok();
+    }
+    Msg::Leave => {
+        s.show_note = false;
+        if let Some(id) = s.prompt.take() {
+            commands.cancel_authentication(id);
+        }
+    }
+}
+```
+
+Both messages carry `Result<(), AuthenticationError>`. The availability check never prompts or verifies anyone. Call `authenticate` after a user action with a nonblank, localized reason. LocalAuthentication on iOS and AndroidX BiometricPrompt on Android own the prompt and retries. `NotConfigured` means the app didn't opt in. `NotEnrolled`, `LockedOut`, `Denied` and `Unavailable` describe different failures. iOS may report disabled Face ID access as `Unavailable`. Don't silently retry with a weaker policy.
+
+User dismissal returns `Cancelled`; a system interruption can return `Interrupted`. An overlapping prompt returns `Busy`. Cancelling by id suppresses the message, including a late success. See [Gallery → Biometrics](../examples/gallery/src/biometrics.rs) for both policies. In `Tester`, use `reply(Reply::AuthenticationAvailability(Ok(())))` for a check and `reply(Reply::Authentication(Err(AuthenticationError::LockedOut)))` for a failed prompt. `take_authentications()` lets you inspect and `answer` them individually.
+
 ## Pictures from the web
 
 Give `v.image` an address that starts with `https://`:
@@ -727,6 +767,7 @@ In `Tester`, answer the same stream with `Reply::Response(Ok(Response { status: 
 | `copy`, `paste`, `share`, `open_url` | Work with other apps |
 | `open_web_page`, `sign_in_with_browser` | Show a page or start an OAuth authorization code flow |
 | `sign_in_with_apple`, `apple_credential_state`, `sign_in_with_google` | Use Apple on iOS or Google Credential Manager on Android |
+| `authentication_availability`, `authenticate`, `cancel_authentication` | Check, request or cancel [local authentication](#biometrics) |
 | `read_preference(key, Msg::Loaded)` | Read a typed value saved by this app |
 | `focus("name")`, `hide_keyboard()` | Move the keyboard to the field with that key, or close it |
 | `scroll_to("day-14")` | Bring a keyed child or list row into view |
@@ -894,6 +935,8 @@ Install the distribution certificate with its private key in Keychain. Install a
 - `open_url` opens whatever app handles the link. Check links that come from other people first.
 
 ## Limits
+
+Local authentication doesn't identify an app account, sign in to a server or protect a key or saved secret. Success only means the phone accepted the requested policy. Android requires API 28 or newer, and API 30 for device credential fallback. On older supported versions AndroidX can return `Indeterminate` for a check; the prompt can still be attempted. Lockout may only be reported when prompting.
 
 Browser sign-in supports custom-scheme redirects with a query, not HTTPS redirects or a fragment. Restart sign-in if the system kills the app. Android needs a browser with Custom Tabs and a Google credential provider for Google sign-in. The framework doesn't exchange authorization codes or validate tokens for your server.
 

@@ -290,7 +290,9 @@ impl<S: 'static, M: 'static> Running<S, M> {
             outcome.scroll = commands.scroll;
         }
         for Pending { effect, reply } in commands.pending {
-            if let EffectKind::CancelRequest(token) = effect.kind {
+            if let EffectKind::CancelRequest(token) | EffectKind::CancelAuthentication(token) =
+                effect.kind
+            {
                 if self.replies.remove(&token).is_none() {
                     continue;
                 }

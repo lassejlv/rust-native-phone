@@ -2,6 +2,7 @@
 
 mod account;
 mod activities;
+mod biometrics;
 mod controls;
 mod layers;
 mod maps;

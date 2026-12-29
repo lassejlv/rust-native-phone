@@ -65,6 +65,7 @@ pub use rust_native_phone_core::{
 };
 #[cfg(not(target_os = "android"))]
 pub use rust_native_phone_core::{AppleCredential, AppleCredentialState};
+pub use rust_native_phone_core::{AuthenticationError, AuthenticationId, AuthenticationPolicy};
 pub use rust_native_phone_core::{Bar, Layer};
 pub use rust_native_phone_core::{
     BrowserLink, OAuth, OAuthCallback, Preference, SignInError, SignInRequest, sign_in_nonce,

@@ -472,7 +472,22 @@ impl<S: 'static, M: 'static> Tester<S, M> {
             .collect()
     }
 
-    /// Answer one of the [requests](Self::take_requests).
+    /// Take availability checks and authentication prompts to inspect and answer individually.
+    pub fn take_authentications(&mut self) -> Vec<Effect> {
+        self.runtime
+            .backend()
+            .effects
+            .borrow_mut()
+            .extract_if(.., |effect| {
+                matches!(
+                    effect.kind,
+                    EffectKind::AuthenticationAvailability(_) | EffectKind::Authenticate { .. }
+                )
+            })
+            .collect()
+    }
+
+    /// Answer a specific effect taken from the tester, ignoring cancelled or completed ones.
     pub fn answer(&mut self, request: &Effect, reply: Reply) {
         let token = request.token;
         self.runtime.send(Event::Reply { token, reply });

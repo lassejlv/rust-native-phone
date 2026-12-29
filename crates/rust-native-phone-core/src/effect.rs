@@ -44,6 +44,17 @@ pub enum EffectKind {
     OpenWebPage(String),
     /// Request a browser or native credential, or check one.
     SignIn(crate::SignInRequest),
+    /// Check a local authentication policy without prompting.
+    AuthenticationAvailability(crate::AuthenticationPolicy),
+    /// Ask the system to verify the device owner.
+    Authenticate {
+        /// Which methods the system may accept.
+        policy: crate::AuthenticationPolicy,
+        /// Localized explanation of why the app is asking.
+        reason: String,
+    },
+    /// Dismiss this local authentication prompt.
+    CancelAuthentication(Token),
     /// Read a typed value from the app's preferences.
     ReadPreference(String),
     /// Hand text to another app.
@@ -103,6 +114,8 @@ impl EffectKind {
             | Self::OpenUrl(_)
             | Self::OpenWebPage(_)
             | Self::SignIn(_)
+            | Self::AuthenticationAvailability(_)
+            | Self::Authenticate { .. }
             | Self::ReadPreference(_)
             | Self::Fetch(_)
             | Self::StreamLines(_)
@@ -117,6 +130,7 @@ impl EffectKind {
             Self::Haptic(_)
             | Self::Appearance(_)
             | Self::CancelRequest(_)
+            | Self::CancelAuthentication(_)
             | Self::Copy(_)
             | Self::Share(_)
             | Self::HideKeyboard
@@ -141,6 +155,10 @@ pub enum Reply {
     Text(Option<String>),
     /// Whether it worked.
     Flag(bool),
+    /// Whether the policy can be attempted. This never authenticates the user.
+    AuthenticationAvailability(Result<(), crate::AuthenticationError>),
+    /// Terminal result of a local authentication prompt.
+    Authentication(Result<(), crate::AuthenticationError>),
     /// The current authorization for showing notifications.
     NotificationPermission(NotificationPermission),
     /// The answer to an HTTP request.
