@@ -173,7 +173,53 @@ Android needs this setting:
 notifications = true
 ```
 
-These come from the app itself. Push notifications from a server aren't supported yet.
+### Permission and push
+
+You can check permission without prompting or ask without scheduling anything:
+
+```rust,ignore
+Msg::Check => commands.notification_permission(Msg::Status),
+Msg::Allow => commands.request_notification_permission(Msg::Decided),
+Msg::Status(status) => s.permission = status,
+Msg::Decided(status) => {
+    s.permission = status;
+    if status.is_authorized() {
+        commands.register_push();
+    }
+}
+```
+
+`NotificationPermission` distinguishes `NotDetermined`, `Denied`, `Authorized` and `Unavailable`. On iOS, quiet (`Provisional`) and temporary (`Ephemeral`) permission also count as authorized. Android 13 and later can prompt. Android doesn't distinguish a first request from every kind of refusal, so the app remembers whether the user has answered.
+
+For notifications from a server, subscribe once, not on each screen:
+
+```rust,ignore
+App::new(state, view, update).on_push(Msg::Push)
+
+// in update
+Msg::Push(PushEvent::Registered { service, token }) => {
+    // Send both to your server over HTTPS whenever the token changes.
+    s.registration = Some((service, token));
+}
+Msg::Push(PushEvent::RegistrationFailed(error)) => s.problem = Some(error.to_string()),
+Msg::Push(PushEvent::Received(json)) => s.latest = Some(json),
+Msg::Push(PushEvent::Opened(json)) => open_alert(s, &json),
+```
+
+`on_push` registers again at launch if permission is already granted. It never prompts. `register_push()` retries explicitly. An unconfigured build reports `PushError::NotConfigured`; local notifications still work. `Received` is for deliveries while the app is open. `Opened` is for taps, even when the tap starts the app. Both carry JSON, not just a link. Treat it as untrusted input. Don't log payloads or tokens.
+
+On iOS, enable Push Notifications for the app ID and sign with a matching profile and `aps-environment` entitlement. `PushService::ApnsSandbox` and `PushService::ApnsProduction` follow the signing environment, not the Rust build profile. APNs tokens are lowercase hex. The payload is the complete `userInfo` dictionary, including `aps`.
+
+On Android, download the matching Android **client** configuration from Firebase. Keep it out of version control. Never put server credentials in the app.
+
+```toml
+[package.metadata.phone.android]
+google-services = "android/google-services.json"
+```
+
+Only this setting adds Firebase Messaging, its Gradle plugin and service. It also enables notifications. `PushService::Fcm` tokens are opaque strings. Send FCM **data messages** with `title`, `body` and any other string fields, for example `{"data":{"title":"Line 4","body":"Use platform 2","trip":"4"}}`. Journey shows the body. The framework shows a notification if either title or body is present and passes the full data through on a tap, along with FCM metadata. If you send a separate `notification` block, Firebase itself handles background display and removes display fields before the tap reaches the app. Put everything the app needs in `data`.
+
+In a test, answer permission commands with `app.reply(Reply::NotificationPermission(NotificationPermission::Authorized))`. Use `app.push_event(PushEvent::Opened(json))` to simulate a tap. See [Journey's trip alerts](../examples/journey/src/alerts.rs).
 
 ## Data from a server
 
@@ -230,6 +276,7 @@ Answers and cookies aren't saved on the phone. To show something before the firs
 | `after(delay, Msg::Tick)` | Wait |
 | `haptic(Haptic::Success)` | Tap the user's finger |
 | `notify(notification, Msg::Allowed)`, `cancel_notification("id")` | Show a notification now or later, or take it back |
+| `notification_permission`, `request_notification_permission`, `register_push` | Check permission, ask for it, or register for remote notifications |
 | `pick_photo(Msg::Photo)`, `take_photo(Msg::Photo)` | Get a photo from the user's library or camera |
 | `copy`, `paste`, `share`, `open_url` | Work with other apps |
 | `focus("name")`, `hide_keyboard()` | Move the keyboard to the field with that key, or close it |
@@ -340,7 +387,7 @@ Install the distribution certificate with its private key in Keychain. Install a
 
 ## Limits
 
-There is no location, push notification or video support yet. Rows can't be reordered by dragging. There is no help for translating an app, and the default OK and Cancel buttons are in English.
+There is no location or video support yet. Push doesn't run Rust work in the background or send notifications from a server for you. Rows can't be reordered by dragging. There is no help for translating an app, and the default OK and Cancel buttons are in English.
 
 ## How it works
 

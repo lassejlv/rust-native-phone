@@ -288,6 +288,23 @@ fn perform(env: &mut Env<'_>, host: &JObject<'_>, effect: &Effect) -> Result<()>
         EffectKind::CancelNotification(id) => {
             send_text(env, host, jni_str!("cancelNotification"), id)?;
         }
+        EffectKind::NotificationPermission | EffectKind::RequestNotificationPermission => {
+            let request = matches!(effect.kind, EffectKind::RequestNotificationPermission);
+            env.call_method(
+                host,
+                jni_str!("notificationPermission"),
+                jni_sig!("(IZ)V"),
+                &[JValue::Int(token), JValue::Bool(request)],
+            )?;
+        }
+        EffectKind::RegisterPush { at_launch } => {
+            env.call_method(
+                host,
+                jni_str!("registerPush"),
+                jni_sig!("(Z)V"),
+                &[JValue::Bool(*at_launch)],
+            )?;
+        }
         EffectKind::PickPhoto | EffectKind::TakePhoto => {
             let method = match effect.kind {
                 EffectKind::PickPhoto => jni_str!("pickPhoto"),

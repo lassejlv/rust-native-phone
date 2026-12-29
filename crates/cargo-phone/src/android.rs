@@ -296,7 +296,7 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
         .signing
         .as_ref()
         .map_or_else(String::new, |signing| signing_block(project, signing));
-    let dependencies =
+    let mut dependencies =
         config
             .android
             .dependencies
@@ -305,6 +305,20 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
                 let _ = writeln!(lines, "    implementation {}", quote(dependency));
                 lines
             });
+    let mut kotlin = vec![backend.join("kotlin")];
+    let google_services = gradle.join("app/google-services.json");
+    let fcm = config.android.google_services.is_some();
+    if let Some(path) = &config.android.google_services {
+        let path = project.dir.join(path);
+        let client = fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
+        write(&google_services, client)?;
+        kotlin.push(backend.join("fcm"));
+        dependencies
+            .push_str("    implementation 'com.google.firebase:firebase-messaging:25.1.3'\n");
+    } else if google_services.exists() {
+        fs::remove_file(google_services)?;
+    }
+    let when_fcm = |text: &str| if fcm { text.to_owned() } else { String::new() };
     write(
         &gradle.join("app/build.gradle"),
         fill(
@@ -316,7 +330,8 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
                 ("build", config.build.to_string()),
                 ("version", quote(&project.version)),
                 ("java", quote_paths(&[backend.join("java")])),
-                ("kotlin", quote_paths(&[backend.join("kotlin")])),
+                ("kotlin", quote_paths(&kotlin)),
+                ("google_services", when_fcm(GOOGLE_SERVICES_PLUGIN)),
                 ("resources", quote_paths(&resources)),
                 ("assets", quote_paths(&assets)),
                 ("rules", quote_paths(&rules)),
@@ -335,7 +350,7 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
         ),
     )?;
 
-    let needed = config.notifications.then_some(NOTIFICATION_PERMISSIONS);
+    let needed = (config.notifications || fcm).then_some(NOTIFICATION_PERMISSIONS);
     let permissions = needed
         .iter()
         .flatten()
@@ -355,10 +370,12 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
             include_str!("../templates/android/AndroidManifest.xml"),
             &[
                 ("permissions", permissions),
+                ("application", when_fcm(FCM_APPLICATION)),
+                ("push", when_fcm(FCM_SERVICE)),
                 ("links", link_filter(config.scheme.as_deref())),
                 (
                     "notifications",
-                    if config.notifications {
+                    if config.notifications || fcm {
                         NOTIFICATION_RECEIVER.to_owned()
                     } else {
                         String::new()
@@ -377,6 +394,23 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
     )?;
     write_resources(project, &main.join("res"), icon.as_ref())
 }
+
+const GOOGLE_SERVICES_PLUGIN: &str = "    id 'com.google.gms.google-services' version '4.6.0'\n";
+const FCM_APPLICATION: &str = "        android:name=\"dev.rustnative.phone.FcmApplication\"\n";
+const FCM_SERVICE: &str = r#"        <meta-data
+            android:name="firebase_messaging_auto_init_enabled"
+            android:value="false" />
+        <meta-data
+            android:name="firebase_messaging_notification_delegation_enabled"
+            android:value="false" />
+        <service
+            android:name="dev.rustnative.phone.FcmService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+"#;
 
 const NOTIFICATION_PERMISSIONS: [&str; 2] = [
     "android.permission.POST_NOTIFICATIONS",
@@ -686,6 +720,63 @@ pub(crate) fn print_devices(tools: &Toolchain) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn firebase_is_only_in_opted_in_builds() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path();
+        let tools = Toolchain {
+            sdk: root.join("sdk"),
+            ndk: root.join("ndk"),
+            java: "java".into(),
+        };
+        let mut project = Project {
+            package: "example".into(),
+            version: "1.0".into(),
+            config: crate::config::Config::parse(
+                &serde_json::json!({"phone": {
+                    "id": "com.example.app",
+                    "android": { "google-services": "client.json" }
+                }}),
+                "example",
+            )?,
+            dir: root.into(),
+            binary: "example".into(),
+            target: root.join("target"),
+            android_backend: Some(root.join("backend")),
+            sources: Vec::new(),
+        };
+        let gradle = root.join("gradle");
+        let client = gradle.join("app/google-services.json");
+        let build = gradle.join("app/build.gradle");
+        let manifest = gradle.join("app/src/main/AndroidManifest.xml");
+        assert!(write_project(&project, &tools, &gradle).is_err());
+        fs::write(root.join("client.json"), "{}")?;
+        write_project(&project, &tools, &gradle)?;
+        assert_eq!(fs::read_to_string(&client)?, "{}");
+        let enabled = fs::read_to_string(&build)?;
+        assert!(enabled.contains("com.google.gms.google-services"));
+        assert!(enabled.contains("firebase-messaging:"));
+        let source = quote_paths(&[root.join("backend").join("fcm")]);
+        assert!(enabled.contains(&source));
+        let xml = fs::read_to_string(&manifest)?;
+        assert!(xml.contains("phone.FcmApplication"));
+        assert!(xml.contains("phone.FcmService"));
+        assert!(xml.contains("POST_NOTIFICATIONS"));
+
+        project.config.android.google_services = None;
+        project.config.notifications = true;
+        write_project(&project, &tools, &gradle)?;
+        assert!(!client.exists());
+        let disabled = fs::read_to_string(build)?;
+        assert!(!disabled.contains("firebase"));
+        assert!(!disabled.contains("google-services"));
+        assert!(!disabled.contains(&source));
+        let xml = fs::read_to_string(manifest)?;
+        assert!(!xml.contains("Fcm"));
+        assert!(xml.contains("phone.Notifications"));
+        Ok(())
+    }
 
     #[test]
     fn lists_only_devices_that_are_ready() {

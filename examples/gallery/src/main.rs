@@ -2,6 +2,7 @@
 
 mod native;
 mod pages;
+mod push;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -11,6 +12,7 @@ use rust_native_phone::App;
 fn main() {
     rust_native_phone::run(
         App::new(state::State::default(), pages::app, state::update)
+            .on_push(push::event)
             .on_lifecycle(state::Msg::Lifecycle),
     );
 }

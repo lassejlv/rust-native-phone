@@ -6,8 +6,8 @@ use std::{
 };
 
 use crate::{
-    App, Backend, Config, Effect, EffectKind, Element, Event, Node, NodeId, Reply, Runtime, Slot,
-    Token, Tree, Value, app::Running,
+    App, Backend, Config, Effect, EffectKind, Element, Event, Node, NodeId, PushEvent, Reply,
+    Runtime, Slot, Token, Tree, Value, app::Running,
 };
 
 /// Runs an app without a phone, so `cargo test` can press its buttons.
@@ -168,6 +168,11 @@ impl<S: 'static, M: 'static> Tester<S, M> {
             .expect("there is a screen to go back from");
         self.runtime
             .send(Event::input(navigation, Slot::Back, Value::None));
+    }
+
+    /// Deliver a push event just as the platform would, including taps at launch.
+    pub fn push_event(&mut self, event: PushEvent) {
+        self.runtime.send(Event::Push(event));
     }
 
     /// Open the app through a link.

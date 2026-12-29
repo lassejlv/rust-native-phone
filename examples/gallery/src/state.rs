@@ -24,6 +24,7 @@ pub enum Page {
     LongList,
     Dialogs,
     Phone,
+    Push,
     Haptics,
     Network,
     Search,
@@ -33,7 +34,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Bundle,
         Self::Text,
         Self::Buttons,
@@ -43,6 +44,7 @@ impl Page {
         Self::LongList,
         Self::Dialogs,
         Self::Phone,
+        Self::Push,
         Self::Haptics,
         Self::Network,
         Self::Search,
@@ -62,6 +64,7 @@ impl Page {
             Self::LongList => "Long list",
             Self::Dialogs => "Dialogs and sheets",
             Self::Phone => "Phone features",
+            Self::Push => "Push notifications",
             Self::Haptics => "Haptics",
             Self::Network => "Network and threads",
             Self::Search => "Data from a server",
@@ -138,6 +141,7 @@ pub struct State {
     pub found: Query<Crates>,
     pub photos: Query<Vec<WebPhoto>>,
     pub photo: Option<Photo>,
+    pub push: crate::push::State,
 }
 
 /// A speed test that is under way.
@@ -179,6 +183,7 @@ impl Default for State {
             found: Query::new(),
             photos: Query::new(),
             photo: None,
+            push: crate::push::State::default(),
         }
     }
 }
@@ -223,6 +228,7 @@ pub enum Msg {
     Notify,
     Notified(bool),
     CancelNotification,
+    Push(crate::push::Msg),
     OpenUrl(&'static str),
     Opened(bool),
     Fetch(&'static str),
@@ -245,6 +251,9 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Open(page) => {
             s.open = Some(page);
             s.log = "Nothing yet".into();
+            if page == Page::Push {
+                crate::push::update(&mut s.push, crate::push::Msg::ReadPermission, commands);
+            }
             if page == Page::Search && s.found.data().is_none() {
                 s.found.fetch(search(&s.word), commands, Msg::Found);
             }
@@ -253,6 +262,7 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
             }
         }
         Msg::Back => s.open = None,
+        Msg::Push(message) => crate::push::update(&mut s.push, message, commands),
         Msg::Press => s.presses += 1,
         Msg::Name(text) => s.name = text,
         Msg::Email(text) => s.email = text,

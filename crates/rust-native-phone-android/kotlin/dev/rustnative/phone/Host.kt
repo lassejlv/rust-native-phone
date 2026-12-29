@@ -249,6 +249,21 @@ internal class Host(private val activity: AppCompatActivity) {
         activity.startActivity(Intent.createChooser(send, null))
     }
 
+    fun notificationPermission(token: Int, request: Boolean) {
+        Notifications.permission(activity, token, request)
+    }
+
+    fun registerPush(atLaunch: Boolean) {
+        val provider = activity.application as? PushProvider
+        if (Notifications.permission(activity) != "authorized") {
+            if (!atLaunch) Native.push("not_authorized", "")
+        } else if (provider == null) {
+            Native.push("not_configured", "")
+        } else {
+            provider.registerPush()
+        }
+    }
+
     fun notify(token: Int, props: String, time: Long) {
         Notifications.show(activity, token, props, time)
     }

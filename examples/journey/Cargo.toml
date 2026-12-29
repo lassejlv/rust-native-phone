@@ -11,6 +11,7 @@ id = "dev.rustnative.journey"
 name = "Journey"
 scheme = "journey"
 icon = "icon.png"
+notifications = true
 accent = { light = "#171717", dark = "#ededed" }
 
 [package.metadata.phone.ios]

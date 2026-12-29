@@ -46,7 +46,26 @@ class Notifications : BroadcastReceiver() {
         /** What to show once the user has decided. This outlives the activity. */
         private val WAITING = mutableListOf<Waiting>()
 
-        private class Waiting(val token: Int, val about: JSONObject)
+        private class Waiting(val token: Int, val about: JSONObject?)
+
+        private fun decisions(context: Context) =
+            context.getSharedPreferences("rnp_notification_permission", Context.MODE_PRIVATE)
+
+        fun permission(context: Context): String = when {
+            !isDeclared(context) -> "unavailable"
+            NotificationManagerCompat.from(context).areNotificationsEnabled() -> "authorized"
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !decisions(context).getBoolean("asked", false) -> "not_determined"
+            else -> "denied"
+        }
+
+        fun permission(activity: AppCompatActivity, token: Int, request: Boolean) {
+            if (request && isDeclared(activity)) {
+                ask(activity, Waiting(token, null))
+            } else {
+                Native.notificationPermission(token, permission(activity))
+            }
+        }
 
         fun show(activity: AppCompatActivity, token: Int, props: String, time: Long) {
             val about = JSONObject(props).put(TIME, time)
@@ -55,10 +74,13 @@ class Notifications : BroadcastReceiver() {
                 Native.reply(token, Native.FLAG, 0, null)
                 return
             }
+            ask(activity, Waiting(token, about))
+        }
+
+        private fun ask(activity: AppCompatActivity, one: Waiting) {
             val mustAsk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
                 PackageManager.PERMISSION_GRANTED
-            val one = Waiting(token, about)
             if (!mustAsk) {
                 finish(activity, one)
                 return
@@ -79,14 +101,19 @@ class Notifications : BroadcastReceiver() {
             false
         }
 
-        fun decided(context: Context, request: Int) {
+        fun decided(context: Context, request: Int, answered: Boolean) {
             if (request != ASK) return
+            if (answered) decisions(context).edit().putBoolean("asked", true).apply()
             val ready = WAITING.toList()
             WAITING.clear()
             for (one in ready) finish(context, one)
         }
 
         private fun finish(context: Context, one: Waiting) {
+            if (one.about == null) {
+                Native.notificationPermission(one.token, permission(context))
+                return
+            }
             val allowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
             if (allowed) schedule(context, one.about)
             Native.reply(one.token, Native.FLAG, if (allowed) 1 else 0, null)
@@ -136,7 +163,7 @@ class Notifications : BroadcastReceiver() {
             }
         }
 
-        private fun post(context: Context, about: JSONObject) {
+        fun post(context: Context, about: JSONObject, tap: PendingIntent = open(context, about)) {
             val manager = NotificationManagerCompat.from(context)
             if (!manager.areNotificationsEnabled()) return
 
@@ -148,7 +175,7 @@ class Notifications : BroadcastReceiver() {
             val builder = NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.rnp_notifications)
                 .setContentTitle(about.optString("title"))
-                .setContentIntent(open(context, about))
+                .setContentIntent(tap)
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
             if (body.isNotEmpty()) {

@@ -5,27 +5,33 @@ use std::{
     sync::Arc,
 };
 
+use block2::DynBlock;
 use dispatch2::DispatchQueue;
 use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::{Allocated, Retained},
     runtime::NSObjectProtocol,
 };
-use objc2_foundation::{NSDictionary, NSObject, NSSet, NSString, ns_string};
+use objc2_foundation::{NSData, NSDictionary, NSError, NSObject, NSSet, NSString, ns_string};
 use objc2_ui_kit::{
-    UIApplication, UIApplicationDelegate, UIApplicationLaunchOptionsKey, UIOpenURLContext,
-    UIResponder, UIScene, UISceneConfiguration, UISceneConnectionOptions, UISceneDelegate,
-    UISceneSession, UIWindow, UIWindowScene, UIWindowSceneDelegate,
+    UIApplication, UIApplicationDelegate, UIApplicationLaunchOptionsKey, UIApplicationState,
+    UIBackgroundFetchResult, UIOpenURLContext, UIResponder, UIScene, UISceneConfiguration,
+    UISceneConnectionOptions, UISceneDelegate, UISceneSession, UIWindow, UIWindowScene,
+    UIWindowSceneDelegate,
 };
-use rust_native_phone_core::{App, Event, Lifecycle, NodeId, Runtime, Slot, Value};
+use rust_native_phone_core::{App, Event, Lifecycle, NodeId, PushError, Runtime, Slot, Value};
 
-use crate::{backend::Uikit, notifications::NotificationListener, style};
+use crate::{
+    backend::Uikit,
+    notifications::{self, NotificationListener},
+    push, style,
+};
 
 thread_local! {
     static RUNTIME: OnceCell<Rc<Runtime<Uikit>>> = const { OnceCell::new() };
     static LISTENER: Cell<Option<Retained<NotificationListener>>> = const { Cell::new(None) };
-    /// Links that arrived before the app had a window.
-    static EARLY_LINKS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// Links and push events that arrived before the app had a window.
+    static EARLY_EVENTS: RefCell<Vec<Event>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The running app. UIKit only calls back after [`run`] has set it.
@@ -92,6 +98,29 @@ define_class!(
             true
         }
 
+        #[unsafe(method(application:didRegisterForRemoteNotificationsWithDeviceToken:))]
+        fn registered(&self, _application: &UIApplication, token: &NSData) {
+            push::registered(token);
+        }
+
+        #[unsafe(method(application:didFailToRegisterForRemoteNotificationsWithError:))]
+        fn registration_failed(&self, _application: &UIApplication, error: &NSError) {
+            push::failed(PushError::Failed(error.localizedDescription().to_string()));
+        }
+
+        #[unsafe(method(application:didReceiveRemoteNotification:fetchCompletionHandler:))]
+        fn received(
+            &self,
+            application: &UIApplication,
+            info: &NSDictionary,
+            done: &DynBlock<dyn Fn(UIBackgroundFetchResult)>,
+        ) {
+            if application.applicationState() == UIApplicationState::Active {
+                push::receive_silent(info);
+            }
+            done.call((UIBackgroundFetchResult::NoData,));
+        }
+
         #[unsafe(method_id(application:configurationForConnectingSceneSession:options:))]
         fn scene_configuration(
             &self,
@@ -114,17 +143,16 @@ define_class!(
 fn open_links(links: &NSSet<UIOpenURLContext>) {
     for link in links {
         if let Some(link) = link.URL().absoluteString() {
-            open_link(link.to_string());
+            send_when_ready(Event::Link(link.to_string()));
         }
     }
 }
 
-/// Tell the app about a link, once it has started.
-pub(crate) fn open_link(link: String) {
+pub(crate) fn send_when_ready(event: Event) {
     if runtime().backend().has_begun() {
-        runtime().send(Event::Link(link));
+        runtime().send(event);
     } else {
-        EARLY_LINKS.with_borrow_mut(|links| links.push(link));
+        EARLY_EVENTS.with_borrow_mut(|events| events.push(event));
     }
 }
 
@@ -178,7 +206,10 @@ define_class!(
                 runtime.start();
             }
             self.ivars().window.get_or_init(|| window);
-            EARLY_LINKS.take().into_iter().for_each(open_link);
+            EARLY_EVENTS.take().into_iter().for_each(send_when_ready);
+            if let Some(response) = options.notificationResponse() {
+                notifications::respond(&response);
+            }
             // SAFETY: The method takes nothing. UIKit returns null when no link opened the app,
             // although its header promises a set.
             let links: Option<Retained<NSSet<UIOpenURLContext>>> =
