@@ -55,7 +55,7 @@ mod view;
 pub use account::*;
 #[cfg(not(target_os = "android"))]
 pub use activity::{ActivityContent, ActivityOperation, ActivityToken, LiveActivity};
-pub use animation::{Animation, Motion, Pressed};
+pub use animation::{Animation, Motion, PressFeedback, Pressed, Spring};
 pub use app::{App, Config, Lifecycle, Program};
 #[cfg(feature = "background-jobs")]
 pub use background::{JobContext, JobError};
@@ -103,7 +103,10 @@ pub use secret::SecretError;
 pub use socket::{SocketError, SocketEvent, SocketId, SocketMessage, SocketOperation};
 pub use strings::{Strings, StringsError};
 pub use style::{Align, Color, TextAlign, TextStyle, Weight};
-pub use styling::{Appearance, BlurStyle, Decoration, Gradient, RichLabel, RichText, Shadow, Span};
+pub use styling::{
+    Appearance, BlurStyle, Decoration, Gradient, GradientDirection, GradientStop, RichLabel,
+    RichText, Shadow, Span,
+};
 #[cfg(feature = "async")]
 pub use tasks::{TaskId, sleep};
 pub use tester::Tester;

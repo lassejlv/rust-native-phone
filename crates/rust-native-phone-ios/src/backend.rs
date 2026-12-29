@@ -11,7 +11,7 @@ use objc2::{
     rc::Retained,
     runtime::{NSObjectProtocol, ProtocolObject},
 };
-use objc2_foundation::{NSArray, NSObject, NSString};
+use objc2_foundation::{NSArray, NSObject, NSString, ns_string};
 use objc2_ui_kit::{
     NSDirectionalEdgeInsets, NSLayoutConstraint, NSObjectUIAccessibility, UIBarButtonItem,
     UIFontTextStyleHeadline, UIFontTextStyleLargeTitle, UIGestureRecognizer,
@@ -333,12 +333,44 @@ impl Uikit {
 
     fn show_row(&self, stack: &UIStackView, id: NodeId, node: &Node, tree: &Tree, fills: bool) {
         let mut views = self.stacked_views(node, tree);
-        let stretched = node.children.iter().find(|child| stretches(**child, tree));
-        let is_filled = stretched.is_none() && fills;
+        let weight = |child: &NodeId| tree.get(*child)?.common.width_weight;
+        let weighted = crate::row_widths::relative(node.children.iter().filter_map(|child| {
+            let share = weight(child)?;
+            let view = self.get(*child)?.view()?;
+            views.contains(&view).then_some((view, share))
+        }));
+        let stretched = if weighted.is_empty() {
+            node.children.iter().find(|child| stretches(**child, tree))
+        } else {
+            None
+        };
+        let is_filled = weighted.is_empty() && stretched.is_none() && fills;
         if is_filled {
             views.push(self.filler(id));
         }
         arrange(stack, &views);
+        let name = ns_string!("rnp-width-weight");
+        for old in stack.constraints() {
+            if old.identifier().is_some_and(|id| &*id == name) {
+                old.setActive(false);
+            }
+        }
+        if let Some((anchor, _)) = weighted.first() {
+            let grow = anchor
+                .widthAnchor()
+                .constraintEqualToAnchor(&stack.widthAnchor());
+            grow.setPriority(700.0);
+            grow.setIdentifier(Some(name));
+            grow.setActive(true);
+            for (view, ratio) in weighted.iter().skip(1) {
+                let width = view
+                    .widthAnchor()
+                    .constraintEqualToAnchor_multiplier(&anchor.widthAnchor(), *ratio);
+                width.setPriority(999.0);
+                width.setIdentifier(Some(name));
+                width.setActive(true);
+            }
+        }
         for (place, view) in views.iter().enumerate() {
             // The empty space needs no gap before it. A wide picture would stop short of the edge.
             let is_last = is_filled && place + 2 == views.len();
@@ -354,7 +386,11 @@ impl Uikit {
                 && let Some(mounted) = self.get(*child)
                 && let Mounted::Control(Control::Label(label)) = &*mounted
             {
-                fit_in_row(label, props, stretched == Some(child));
+                fit_in_row(
+                    label,
+                    props,
+                    stretched == Some(child) || weight(child).is_some(),
+                );
             }
         }
     }
@@ -912,7 +948,7 @@ fn new_stack(element: &Element, mtm: MainThreadMarker) -> Retained<UIStackView> 
 
 fn new_scroll(element: &Element, mtm: MainThreadMarker) -> Mounted {
     let horizontal = matches!(element, Element::HorizontalScroll(_));
-    let scroll = UIScrollView::new(mtm);
+    let scroll = crate::drawing::SurfaceScroll::make(mtm);
     scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
     scroll.setAlwaysBounceVertical(!horizontal);
     scroll.setAlwaysBounceHorizontal(horizontal);

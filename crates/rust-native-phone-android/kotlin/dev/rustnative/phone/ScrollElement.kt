@@ -1,6 +1,7 @@
 package dev.rustnative.phone
 
 import android.animation.ValueAnimator
+import android.graphics.Canvas
 import android.graphics.Rect
 import android.view.MotionEvent
 import android.view.View
@@ -17,6 +18,11 @@ internal class ScrollElement(host: Host, id: Int, val horizontal: Boolean) : Ele
     private val drag = KeyboardDrag(host, horizontal)
     private val scroll: FrameLayout = if (horizontal) {
         object : HorizontalScrollView(host.context()) {
+            override fun dispatchDraw(canvas: Canvas) {
+                (background as? SurfaceDrawable)?.clipContents(canvas, this)
+                super.dispatchDraw(canvas)
+            }
+
             override fun dispatchTouchEvent(event: MotionEvent): Boolean {
                 drag.track(event)
                 return super.dispatchTouchEvent(event)
@@ -24,6 +30,11 @@ internal class ScrollElement(host: Host, id: Int, val horizontal: Boolean) : Ele
         }
     } else {
         object : NestedScrollView(host.context()) {
+            override fun dispatchDraw(canvas: Canvas) {
+                (background as? SurfaceDrawable)?.clipContents(canvas, this)
+                super.dispatchDraw(canvas)
+            }
+
             init {
                 isFillViewport = true
             }

@@ -15,6 +15,7 @@ internal abstract class Element(val host: Host, val id: Int) {
 
     /** In pixels, or `WRAP_CONTENT`. */
     var width = WRAP_CONTENT
+    private var widthWeight = 0.0
     var height = WRAP_CONTENT
     var layer: JSONObject? = null
     var aboveSheet = false
@@ -57,6 +58,7 @@ internal abstract class Element(val host: Host, val id: Int) {
         val view = view() ?: return
         view.alpha = common.optDouble("opacity", 1.0).toFloat()
         width = size(common, "width")
+        widthWeight = common.optDouble("width_weight", 0.0)
         height = size(common, "height")
         layer = common.optJSONObject("layer")
         aboveSheet = common.optBoolean("above_sheet")
@@ -73,6 +75,7 @@ internal abstract class Element(val host: Host, val id: Int) {
         params.growth = growth
         params.motion = motion
         params.fixedWidth = width
+        params.widthWeight = widthWeight
         params.fixedHeight = height
         stack.requestLayout()
     }

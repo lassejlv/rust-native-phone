@@ -42,7 +42,7 @@ Events are messages too: `.on_tap(Msg::Open)` and `.on_long_press(Msg::Copy)` on
 
 A page without a list or scroll view gets padding and spacing by itself. With one, the list reaches the edges and the other elements need their own `.padding(16.0)`.
 
-In a row, spacers take the spare width, then fields and sliders, then the first text.
+In a row, spacers take the spare width, then fields and sliders, then the first text. To choose the split yourself, set `.width_weight(2.0)` on one child and `.width_weight(1.0)` on another. They get two thirds and one third of the width left after padding, gaps and unweighted siblings, ahead of automatic spacers. The last valid `width` or `width_weight` wins. Weights must be positive and finite; the range is 0.001 to 1000.
 
 ### Window size and split views
 
@@ -224,6 +224,25 @@ v.button("Refresh", Msg::Refresh)
 Use `.pressed(Pressed::Dim)` or `.pressed(Pressed::Scale)` on a button or a stack or list row with `.on_tap` or `.on_long_press`. Lifting or cancelling releases it. Opacity alone doesn't disable a control.
 
 With Reduce Motion on iOS or animations turned off on Android, updates are immediate, placeholders are still and presses dim instead of scaling. `Tester::motion("minutes")` returns the requested settings and target number without waiting. Call `.reduced()` on the settings to check the reduced variant. Try **Motion** in Gallery or **Departure updates** in Journey.
+
+### Sliding and press feedback
+
+```rust,ignore
+v.button("Move", Msg::Move)
+    .translate(if moved { 12.0 } else { 0.0 }, 0.0)
+    .animate(Animation::Spring)
+    .spring(0.32, 0.8)
+    .press_feedback(0.97, 0.85);
+
+if moved {
+    v.label("Moved").key("notice").slide(0.0, 8.0, Animation::EaseOut);
+}
+```
+
+`translate(x, y)` shifts the view right and down in points without moving its siblings. `slide` replaces a fade with a fade plus movement from that extra offset on insertion and back to it on removal. Reinsert the same key in the same stack before the exit finishes to reverse from the current offset and opacity. With reduced motion the target translation still applies, but the slide is skipped.
+
+`spring(response, damping_ratio)` tunes the view's springs, including press feedback. Response is the undamped period in seconds (0.1 to 2); a shorter period moves faster. Damping ranges from 0.2 to 1, where 1 stops without bouncing. `press_feedback(scale, opacity)` sets the size and opacity relative to the resting view, not a new tap handler. Use it instead of `pressed` on the same controls.
+
 ### Dates and times
 
 ```rust,ignore
@@ -833,6 +852,26 @@ v.column(|v| {
 ```
 
 Stack corners go clockwise from the top left. `radius` sets all four at once. `Gradient::Horizontal`, `Vertical` and `Diagonal` replace the solid fill. The border sits inside the background; leave space outside for the shadow. The offset is right, then down. Opacity runs from 0 to 1 and affects children too. `blur` softens an image; use 0 for the original. To check a style in a test, inspect `app.node("ticket")` by key.
+
+For more than two colors, or to fade the background without dimming the content, give each stop a position, color and alpha. Add `clip()` on the parent to cut its children to the same outline as the fill:
+
+```rust,ignore
+v.row(|v| {
+    v.column(|_| {}).height(80.0).width_weight(2.0)
+        .linear_gradient(GradientDirection::Horizontal, [
+            GradientStop::new(0.0, Color::Accent, 1.0),
+            GradientStop::new(0.4, Color::Accent, 0.5),
+            GradientStop::new(1.0, Color::Secondary, 0.2),
+        ]);
+    v.spacer().width(12.0);
+    v.column(|_| {}).height(80.0).width_weight(1.0).background(Color::Accent);
+})
+.spacing(4.0)
+.corners([20.0, 4.0, 20.0, 4.0])
+.clip();
+```
+
+`GradientDirection` also has `Vertical` and `Diagonal`. Positions and alpha are clamped to 0–1. Stops are sorted and the outer colors extend to the edges. One stop fills the stack; an empty set falls back to its background. See [Gallery → Color balance](../examples/gallery/src/surface.rs) for reusable swatches.
 
 Use `backdrop_blur` on a row, column or scroll view to soften what's behind its children. Text and controls stay sharp and interactive:
 
@@ -1682,6 +1721,8 @@ Grids create all their cells up front. Use lists for thousands of items. Menus a
 Window measurements describe the app window, not a sheet, pane or individual view. Safe area excludes the keyboard and app bars. Android reports the maximum window bounds as the screen size; the OS can restrict that area. Split views rebuild their native stacks when switching layouts. Keep selection and edits in Rust, not in native scroll position or focus.
 
 Motion applies to individual stack children, not entire navigation, sheet or list transitions. Resizing scales the view’s contents while it moves. Animated numbers are signed 32-bit integers; use a separate label for units.
+
+Width weights need a row with a bounded width, not a horizontal scrolling strip. Clipping is visual, not a custom hit area. Put shadows on an outer stack to keep them outside the clip. Gradients are linear, and changing the stops swaps the fill immediately. Use a native view for arbitrary masks, radial fills or custom transition paths.
 
 Screen readers decide whether to move focus or speak a hint, value or announcement. Focus a visible keyed element, not a container or an offscreen list row. Native controls with multiple internal accessibility elements may expose them separately. `Tester` checks requests and properties, not spoken output or the native traversal order.
 

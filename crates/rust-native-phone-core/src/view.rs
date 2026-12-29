@@ -602,7 +602,20 @@ impl<M: 'static, E> Handle<'_, M, E> {
 
     /// Fix the width in points.
     pub fn width(self, points: f32) -> Self {
-        self.view.drafts[self.index].common.width = Some(points);
+        let common = &mut self.view.drafts[self.index].common;
+        common.width = Some(points);
+        common.width_weight = None;
+        self
+    }
+
+    /// Share the row's spare width in proportion to positive weights, after gaps,
+    /// padding and unweighted siblings. Replaces a fixed width.
+    pub fn width_weight(self, weight: f32) -> Self {
+        if weight.is_finite() && weight > 0.0 {
+            let common = &mut self.view.drafts[self.index].common;
+            common.width = None;
+            common.width_weight = Some(weight.clamp(0.001, 1000.0));
+        }
         self
     }
 
@@ -617,6 +630,18 @@ impl<M: 'static, E> Handle<'_, M, E> {
         let opacity = alpha.is_finite().then_some(alpha.clamp(0.0, 1.0));
         self.view.drafts[self.index].common.opacity = opacity;
         self.motion(|m| m.opacity = opacity.unwrap_or(1.0))
+    }
+
+    /// Tune springs on this view, including scale feedback. Response is the undamped
+    /// period in seconds (0.1–2). Damping ratio ranges from 0.2 (bouncy) to 1 (critical).
+    pub fn spring(self, response: f32, damping_ratio: f32) -> Self {
+        self.motion(|m| {
+            m.spring =
+                (response.is_finite() && damping_ratio.is_finite()).then_some(crate::Spring {
+                    response: response.clamp(0.1, 2.0),
+                    damping_ratio: damping_ratio.clamp(0.2, 1.0),
+                });
+        })
     }
 
     pub(crate) fn handle(
@@ -657,9 +682,22 @@ macro_rules! motion {
                 self.motion(|m| m.animation = Some(animation))
             }
 
+            /// Shift right and down in points without moving siblings. Animate with `animate`.
+            pub fn translate(self, x: f32, y: f32) -> Self {
+                self.motion(|m| m.translation = [x, y].map(crate::styling::finite))
+            }
+
             /// Fade this view in and out when inserted into or removed from a stack.
             pub fn transition(self, animation: Animation) -> Self {
-                self.motion(|m| m.transition = Some(animation))
+                self.slide(0.0, 0.0, animation)
+            }
+
+            /// Fade and slide from this offset on insertion and back to it on removal.
+            pub fn slide(self, x: f32, y: f32, animation: Animation) -> Self {
+                self.motion(|m| {
+                    m.transition = Some(animation);
+                    m.slide = [x, y].map(crate::styling::finite);
+                })
             }
         }
     )*};
@@ -675,7 +713,22 @@ macro_rules! press_feedback {
         impl<M: 'static> Handle<'_, M, $element> {
             /// Show feedback while pressed. This does not add a tap handler.
             pub fn pressed(self, feedback: Pressed) -> Self {
-                self.motion(|m| m.pressed = Some(feedback))
+                self.motion(|m| {
+                    m.pressed = Some(feedback);
+                    m.press_feedback = None;
+                })
+            }
+
+            /// Spring to this relative size and opacity while pressed. With reduced
+            /// motion, dim immediately instead. Does not add a tap handler.
+            pub fn press_feedback(self, scale: f32, opacity: f32) -> Self {
+                self.motion(|m| {
+                    m.pressed = Some(Pressed::Scale);
+                    m.press_feedback = Some(crate::PressFeedback {
+                        scale: if scale.is_finite() { scale.clamp(0.01, 1.0) } else { 1.0 },
+                        opacity: if opacity.is_finite() { opacity.clamp(0.0, 1.0) } else { 1.0 },
+                    });
+                })
             }
         }
     )*};

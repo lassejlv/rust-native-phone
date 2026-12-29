@@ -1,4 +1,6 @@
-use std::{cell::RefCell, collections::HashMap};
+mod players;
+
+use std::cell::RefCell;
 
 use jni::{
     EnvUnowned,
@@ -6,28 +8,32 @@ use jni::{
     objects::{JClass, JDoubleArray},
     sys::{jboolean, jdouble, jint},
 };
-use rust_native_phone_core::{Motion, NodeId, playback::Playback};
+use players::Players;
+use rust_native_phone_core::{Node, NodeId};
 
 thread_local! {
-    static PLAYERS: RefCell<HashMap<NodeId, Playback>> = RefCell::default();
+    static PLAYERS: RefCell<Players> = RefCell::default();
 }
 
 pub(crate) fn reset() {
-    PLAYERS.with_borrow_mut(HashMap::clear);
+    PLAYERS.set(Players::default());
 }
 
-pub(crate) fn set(id: NodeId, settings: Option<&Motion>, created: bool) {
-    PLAYERS.with_borrow_mut(|players| {
-        if let Some(&settings) = settings {
-            if !created && let Some(player) = players.get_mut(&id) {
-                player.update(settings);
-            } else {
-                players.insert(id, Playback::new(settings));
-            }
-        } else {
-            players.remove(&id);
-        }
-    });
+pub(crate) fn set(id: NodeId, node: &Node, created: bool) {
+    PLAYERS.with_borrow_mut(|players| players.set(id, node, created));
+}
+
+pub(crate) fn remove(id: NodeId) {
+    PLAYERS.with_borrow_mut(|players| players.remove(id));
+}
+
+#[unsafe(no_mangle)]
+pub(crate) extern "system" fn Java_dev_rustnative_phone_Native_motionExit(
+    _env: EnvUnowned<'_>,
+    _class: JClass<'_>,
+    id: jint,
+) -> jboolean {
+    PLAYERS.with_borrow_mut(|players| players.exit(id.cast_unsigned()))
 }
 
 #[unsafe(no_mangle)]
@@ -43,17 +49,19 @@ pub(crate) extern "system" fn Java_dev_rustnative_phone_Native_motionFrame<'loca
 ) -> jboolean {
     env.with_env(|env| -> Result<jboolean> {
         PLAYERS.with_borrow_mut(|players| {
-            let Some(player) = players.get_mut(&id.cast_unsigned()) else {
-                return Ok(false);
-            };
-            if layout {
+            let id = id.cast_unsigned();
+            let bounds = if layout {
                 let mut before = [0.0; 4];
                 let mut after = [0.0; 4];
                 values.get_region(env, 0, &mut before)?;
                 values.get_region(env, 4, &mut after)?;
-                player.layout(before, after);
-            }
-            let frame = player.frame(seconds, down, reduced);
+                Some([before, after])
+            } else {
+                None
+            };
+            let Some(frame) = players.frame(id, seconds, down, reduced, bounds) else {
+                return Ok(false);
+            };
             values.set_region(
                 env,
                 0,
