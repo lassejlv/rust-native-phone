@@ -108,6 +108,7 @@ fn content(page: Page, s: &State, v: &mut View<Msg>) {
         Page::Maps => crate::maps::view(&s.maps, v),
         Page::Bluetooth => s.radios.bluetooth(v),
         Page::Nfc => s.radios.nfc(v),
+        Page::BackgroundLocation => s.background_location.view(v),
         Page::LongList
         | Page::Adaptive
         | Page::Reorder

@@ -154,6 +154,10 @@ pub(crate) struct Android {
     pub bluetooth: bool,
     /// Foreground NDEF reader mode.
     pub nfc: bool,
+    /// User-started location updates with a visible notification.
+    pub background_location: bool,
+    /// System proximity alerts outside user-started sessions.
+    pub geofencing: bool,
     /// Libraries from Google's or Maven's repositories, for use through JNI.
     pub dependencies: Vec<String>,
     /// Firebase Android client configuration. Omit to build without FCM.
@@ -170,6 +174,8 @@ impl Default for Android {
             permissions: Vec::new(),
             bluetooth: false,
             nfc: false,
+            background_location: false,
+            geofencing: false,
             dependencies: Vec::new(),
             google_services: None,
             signing: None,

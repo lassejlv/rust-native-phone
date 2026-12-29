@@ -463,6 +463,11 @@ impl<S: 'static, M: 'static> Tester<S, M> {
         self.runtime.send(Event::Push(event));
     }
 
+    /// Send a synthetic position, geofence transition or background service event.
+    pub fn background_location_event(&mut self, event: crate::BackgroundLocationEvent) {
+        self.runtime.send(Event::BackgroundLocation(event));
+    }
+
     /// Open the app through a link.
     pub fn open_link(&mut self, link: &str) {
         self.runtime.send(Event::Link(link.to_owned()));
@@ -974,6 +979,30 @@ fn first_label<'tree>(tree: &'tree Tree, node: &Node) -> Option<&'tree str> {
 mod location_tests {
     use super::*;
     use crate::{Coordinate, Lifecycle};
+
+    #[test]
+    fn background_sessions_are_independent_of_foreground_watch_lifetime() {
+        use crate::BackgroundLocationEvent as Update;
+        let mut app = Tester::new(
+            App::new(
+                Vec::new(),
+                |_, v| v.watch_location(|_| Update::Stopped),
+                |events, event, _| events.push(event),
+            )
+            .on_background_location(|event| event),
+        );
+        let point = Coordinate::new(50.0, 1.0);
+        app.runtime.send(Event::Lifecycle(Lifecycle::Background));
+        app.location(Ok(point));
+        app.background_location_event(Update::Position(point));
+        app.background_location_event(Update::Entered("Garden".into()));
+        app.runtime.send(Event::Lifecycle(Lifecycle::Foreground));
+        assert!(app.is_watching_location());
+        assert_eq!(
+            *app.state(),
+            [Update::Position(point), Update::Entered("Garden".into())]
+        );
+    }
 
     #[test]
     fn a_watch_pauses_without_an_app_lifecycle_handler() {
