@@ -32,7 +32,12 @@ impl NavigationBar {
             return;
         };
         Self::will_show(controller, &shown, false);
-        let Some(pop) = controller.interactivePopGestureRecognizer() else {
+        let content_pop = if objc2::available!(ios = 26.0) {
+            controller.interactiveContentPopGestureRecognizer()
+        } else {
+            None
+        };
+        let Some(pop) = content_pop.or_else(|| controller.interactivePopGestureRecognizer()) else {
             return;
         };
         if let Some(page) = shown.downcast_ref::<Page>()
