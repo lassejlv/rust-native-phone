@@ -76,6 +76,34 @@ On selection, save the ID and set `s.pane = SplitPane::Detail`. On `Msg::Back(Sp
 
 Try **Adaptive layout** in Gallery. Select **Safe area**, narrow the window, then widen it again. In tests, call `app.resize(metrics)` and check `app.is_split()`. `WindowMetrics::android(screen, window, insets)` calculates Android classes on Android and in host tests.
 
+### VoiceOver and TalkBack
+
+Controls already have native roles and names. Use `.accessibility("Save")` for an icon-only button, `.accessibility_value(...)` for a changing value and `.accessibility_hint(...)` to explain what activation does. Keep the name stable.
+
+```rust
+v.label("Reading list").accessibility_header(true);
+v.row(|v| {
+    v.icon(Icon::Bookmark).accessibility_hidden(true);
+    v.label("A walk by the sea");
+    v.label("Unread");
+})
+.key("article")
+.accessibility_group("A walk by the sea")
+.accessibility_value("Unread")
+.accessibility_selected(saved)
+.accessibility_hint("Toggles the bookmark")
+.accessibility_actions([("Mark as read", Msg::Read)])
+.on_tap(Msg::ToggleBookmark);
+```
+
+`accessibility_group` reads a row, column or list row with static contents as one item. The label replaces the children's text, so include any important details in the name or value. With controls, links, headings, nested groups or interactive descendants it keeps a container instead. Put focus and custom actions on the individual controls in that case. Scroll views always stay containers. `accessibility_hidden(true)` hides a whole subtree from screen readers, so use it only for decoration.
+
+Give actions distinct titles and a visible alternative. The screen reader's actions menu sends the same messages as buttons. A row keeps its swipe actions; a swipe title takes precedence over a custom action of the same name. `accessibility_disabled(true)` reports unavailability and removes custom actions. It doesn't change touch handling: use `.enabled(false)` on a control or omit the tap handler too.
+
+In `update`, use `commands.accessibility_focus("article")` to move the reading cursor after the view changes, or `commands.announce("Article saved")` for a short status update. Neither opens the keyboard. Try both in [Gallery → Accessibility](../examples/gallery/src/accessibility.rs).
+
+`Tester` exposes the overrides through `app.semantics("article")`. Call `app.accessibility_action("article", "Mark as read")`, inspect `app.accessibility_focused()` and check `app.take_effects()` for `EffectKind::Announce`.
+
 ### Layers and pinned bars
 
 Draw the background first. Children fill the safe area unless you place them with `.layer(horizontal, vertical)` or let them reach behind system bars with `.ignore_safe_area()`. Both settings go on the direct children of `v.layers`.
@@ -819,6 +847,7 @@ In `Tester`, answer the same stream with `Reply::Response(Ok(Response { status: 
 | `sign_in_with_apple`, `apple_credential_state`, `sign_in_with_google` | Use Apple on iOS or Google Credential Manager on Android |
 | `read_preference(key, Msg::Loaded)` | Read a typed value saved by this app |
 | `focus("name")`, `hide_keyboard()` | Move the keyboard to the field with that key, or close it |
+| `accessibility_focus("article")`, `announce("Saved")` | Request screen reader focus or an announcement |
 | `scroll_to("day-14")` | Bring a keyed child or list row into view |
 | `toast("Saved")` | Show a short message, only in Android builds |
 
@@ -994,6 +1023,8 @@ Grids create all their cells up front. Use lists for thousands of items. Calenda
 Window measurements describe the app window, not a sheet, pane or individual view. Safe area excludes the keyboard and app bars. Android reports the maximum window bounds as the screen size; the OS can restrict that area. Split views rebuild their native stacks when switching layouts. Keep selection and edits in Rust, not in native scroll position or focus.
 
 Motion applies to individual stack children, not entire navigation, sheet or list transitions. Resizing scales the view’s contents while it moves. Animated numbers are signed 32-bit integers; use a separate label for units.
+
+Screen readers decide whether to move focus or speak a hint, value or announcement. Focus a visible keyed element, not a container or an offscreen list row. Native controls with multiple internal accessibility elements may expose them separately. `Tester` checks requests and properties, not spoken output or the native traversal order.
 
 Pinned bars and draggable sheets are direct children of `v.layers`. Use one bar per edge. Drag the sheet by its handle, not by its scrolling content. `Tester` checks placement and events, not pixel positions or gesture physics.
 

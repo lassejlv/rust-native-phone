@@ -13,8 +13,7 @@ use objc2::{
 };
 use objc2_foundation::{NSArray, NSObject, NSString};
 use objc2_ui_kit::{
-    NSDirectionalEdgeInsets, NSLayoutConstraint, NSObjectUIAccessibility,
-    UIAccessibilityTraitButton, UIAccessibilityTraitImage, UIBarButtonItem,
+    NSDirectionalEdgeInsets, NSLayoutConstraint, NSObjectUIAccessibility, UIBarButtonItem,
     UIFontTextStyleHeadline, UIFontTextStyleLargeTitle, UIGestureRecognizer,
     UILayoutConstraintAxis, UIModalPresentationStyle, UINavigationController,
     UINavigationControllerDelegate, UINavigationItemLargeTitleDisplayMode, UIScrollView,
@@ -186,6 +185,7 @@ pub(crate) struct Uikit {
     changed_lists: RefCell<BTreeSet<NodeId>>,
     overlays: RefCell<Overlays>,
     focus: Cell<Option<NodeId>>,
+    accessibility: crate::accessibility::Overrides,
 }
 
 impl Uikit {
@@ -202,6 +202,7 @@ impl Uikit {
             changed_lists: RefCell::default(),
             overlays: RefCell::default(),
             focus: Cell::new(None),
+            accessibility: Default::default(),
         }
     }
 
@@ -615,6 +616,7 @@ impl Backend for Uikit {
 
     fn update(&self, id: NodeId, node: &Node, tree: &Tree) {
         let Some(mounted) = self.get(id) else { return };
+        self.accessibility.reset(id);
         match (&*mounted, &node.element) {
             (Mounted::Page(page), _) => self.apply_page(page, node),
             (Mounted::DragSheet(panel), Element::DragSheet(props)) => panel.apply(props),
@@ -663,25 +665,8 @@ impl Backend for Uikit {
         if let Some(view) = mounted.view().filter(|_| mounted.controller().is_none()) {
             self.apply_frame(id, &view, &node.common);
             view.setAlpha(node.common.opacity.unwrap_or(1.0).into());
-            if let Some(text) = &node.common.accessibility {
-                view.setAccessibilityLabel(Some(&NSString::from_str(text)), self.mtm);
-                // SAFETY: The traits are constants that UIKit sets before the app launches.
-                let traits = unsafe {
-                    match &node.element {
-                        Element::Image(_) | Element::Drawing(_) => Some(UIAccessibilityTraitImage),
-                        element => is_tappable(element).then_some(UIAccessibilityTraitButton),
-                    }
-                };
-                if let Some(traits) = traits {
-                    view.setIsAccessibilityElement(true, self.mtm);
-                    view.setAccessibilityTraits(traits, self.mtm);
-                }
-            }
         }
-        if let (Mounted::Row(row), Some(text)) = (&*mounted, &node.common.accessibility) {
-            row.cell()
-                .setAccessibilityLabel(Some(&NSString::from_str(text)), self.mtm);
-        }
+        self.accessibility.apply(id, node, &mounted);
         self.animations.apply(id, node, &mounted);
         let _ = tree;
     }
@@ -753,6 +738,7 @@ impl Backend for Uikit {
     }
 
     fn remove(&self, id: NodeId) {
+        self.accessibility.reset(id);
         self.animations.remove(id);
         let removed = self.mounted.borrow_mut().remove(&id);
         if let Some(Mounted::DragSheet(panel)) = removed.as_deref() {
@@ -791,6 +777,10 @@ impl Backend for Uikit {
     fn focus(&self, id: NodeId) {
         self.focus.set(Some(id));
         self.flush_focus();
+    }
+
+    fn accessibility_focus(&self, id: NodeId) {
+        crate::accessibility::focus(id);
     }
 
     fn scroll_to(&self, container: NodeId, child: NodeId) {
@@ -858,13 +848,6 @@ fn sheets(tree: &Tree) -> Vec<NodeId> {
     let mut found = Vec::new();
     visit(Tree::ROOT, tree, &mut found);
     found
-}
-
-fn is_tappable(element: &Element) -> bool {
-    matches!(
-        element,
-        Element::Column(stack) | Element::Row(stack) | Element::Scroll(stack) | Element::HorizontalScroll(stack) if stack.tappable
-    )
 }
 
 fn apply_action(item: &UIBarButtonItem, action: &Action) {

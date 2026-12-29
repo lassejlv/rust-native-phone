@@ -1,5 +1,6 @@
 use std::{fmt, marker::PhantomData, ops::RangeInclusive};
 
+pub(crate) mod accessibility;
 pub(crate) mod adaptive;
 mod calendar;
 pub(crate) mod gestures;
@@ -61,6 +62,8 @@ pub enum Slot {
     Drop,
     /// A row moved within this section.
     Reorder,
+    /// A custom screen reader action; the value is its title.
+    AccessibilityAction,
 }
 
 /// The new value that came with an event.

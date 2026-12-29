@@ -35,6 +35,9 @@ pub trait Backend {
     /// Open the keyboard for a text field.
     fn focus(&self, id: NodeId);
 
+    /// Request screen reader focus independently of keyboard focus.
+    fn accessibility_focus(&self, _id: NodeId) {}
+
     /// Bring a descendant of a scroll view or a row in a list into view.
     fn scroll_to(&self, container: NodeId, child: NodeId);
 

@@ -32,6 +32,7 @@ struct Headless {
     language: RefCell<String>,
     effects: RefCell<Vec<Effect>>,
     focused: RefCell<Option<NodeId>>,
+    accessibility_focus: RefCell<Option<NodeId>>,
     scrolled: RefCell<Option<NodeId>>,
 }
 
@@ -50,6 +51,10 @@ impl Backend for Headless {
 
     fn focus(&self, id: NodeId) {
         *self.focused.borrow_mut() = Some(id);
+    }
+
+    fn accessibility_focus(&self, id: NodeId) {
+        *self.accessibility_focus.borrow_mut() = Some(id);
     }
 
     fn scroll_to(&self, _: NodeId, child: NodeId) {
@@ -253,6 +258,43 @@ impl<S: 'static, M: 'static> Tester<S, M> {
         self.input(name, Slot::Menu, Value::Text(command.to_owned()));
     }
 
+    /// Inspect additional accessibility properties by key or name. Use keys for hidden views.
+    pub fn semantics(&self, name: &str) -> Option<crate::Accessibility> {
+        let id = self.find(|node, tree, id| {
+            node.common
+                .semantics
+                .as_ref()
+                .is_some_and(|s| node.key == name || (!s.hidden && names(tree, id).contains(&name)))
+        })?;
+        self.runtime
+            .renderer()
+            .tree()
+            .get(id)?
+            .common
+            .semantics
+            .as_deref()
+            .cloned()
+    }
+
+    /// Invoke a named custom action by element key or accessible name.
+    ///
+    /// # Panics
+    /// If the element or action isn't available to the screen reader.
+    #[track_caller]
+    pub fn accessibility_action(&mut self, name: &str, title: &str) {
+        let id = self
+            .find(|node, tree, id| {
+                tree.accepts_action(id, title)
+                    && (node.key == name || names(tree, id).contains(&name))
+            })
+            .unwrap_or_else(|| panic!("no accessibility action {title:?} on {name:?}"));
+        self.runtime.send(Event::input(
+            id,
+            Slot::AccessibilityAction,
+            Value::Text(title.to_owned()),
+        ));
+    }
+
     /// Replace the text in a field.
     ///
     /// # Panics
@@ -437,6 +479,15 @@ impl<S: 'static, M: 'static> Tester<S, M> {
     pub fn focused(&self) -> Option<String> {
         let id = (*self.runtime.backend().focused.borrow())?;
         Some(self.runtime.renderer().tree().get(id)?.key.clone())
+    }
+
+    /// Last requested screen reader focus, if the element is still accessible.
+    pub fn accessibility_focused(&self) -> Option<String> {
+        let id = (*self.runtime.backend().accessibility_focus.borrow())?;
+        let tree = self.runtime.renderer().tree();
+        tree.get(id)
+            .filter(|_| tree.accessibility_target(id))
+            .map(|node| node.key.clone())
     }
 
     /// Deliver an iOS Live Activity token, including a rotation or a token from before launch.

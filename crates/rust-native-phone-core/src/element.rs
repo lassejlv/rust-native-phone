@@ -179,6 +179,9 @@ pub struct Common {
     pub motion: Option<Box<crate::Motion>>,
     /// What a screen reader says instead of the visible text.
     pub accessibility: Option<String>,
+    /// Additional screen reader properties, only allocated when requested.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    pub semantics: Option<Box<crate::Accessibility>>,
     /// A fixed width in points.
     pub width: Option<f32>,
     /// A fixed height in points.
