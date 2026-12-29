@@ -1,15 +1,15 @@
 #[cfg(target_os = "android")]
 pub(crate) use rust_native_phone_android::{
-    secret_get, secret_remove, secret_set, storage_get, storage_remove, storage_set,
+    folder, secret_get, secret_remove, secret_set, storage_get, storage_remove, storage_set,
 };
 #[cfg(target_os = "ios")]
 pub(crate) use rust_native_phone_ios::{
-    secret_get, secret_remove, secret_set, storage_get, storage_remove, storage_set,
+    folder, secret_get, secret_remove, secret_set, storage_get, storage_remove, storage_set,
 };
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub(crate) use host::{
-    secret_get, secret_remove, secret_set, storage_get, storage_remove, storage_set,
+    folder, secret_get, secret_remove, secret_set, storage_get, storage_remove, storage_set,
 };
 
 use rust_native_phone_core::{App, Device};
@@ -48,13 +48,19 @@ pub fn device() -> Device {
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod host {
-    use std::{cell::RefCell, collections::HashMap, process};
+    use std::{cell::RefCell, collections::HashMap, env, fs, path::PathBuf, process};
 
     use rust_native_phone_core::{App, Device, SecretError};
 
     thread_local! {
         static SECRETS: RefCell<HashMap<String, String>> = RefCell::default();
         static STORAGE: RefCell<HashMap<String, String>> = RefCell::default();
+    }
+
+    pub(crate) fn folder() -> PathBuf {
+        let folder = env::temp_dir().join(format!("rust-native-phone-{}", process::id()));
+        fs::create_dir_all(&folder).expect("there is a folder for temporary files");
+        folder
     }
 
     pub(crate) fn storage_get(key: &str) -> Option<String> {
@@ -95,7 +101,7 @@ mod host {
 
     pub(crate) fn device() -> Device {
         Device {
-            system: std::env::consts::OS.to_owned(),
+            system: env::consts::OS.to_owned(),
             version: String::new(),
             model: "Computer".to_owned(),
             language: "en".to_owned(),

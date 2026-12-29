@@ -1,11 +1,11 @@
 use std::{
-    thread,
+    fs, thread,
     time::{Duration, Instant},
 };
 
 use rust_native_phone::{
-    Answer, Commands, Confirm, Date, FetchError, Haptic, Lifecycle, Query, Request, Response, Role,
-    SecretError, secrets,
+    Answer, Commands, Confirm, Date, FetchError, Haptic, Lifecycle, Photo, PhotoError, Query,
+    Request, Response, Role, SecretError, secrets,
 };
 use serde::Deserialize;
 
@@ -27,11 +27,12 @@ pub enum Page {
     Network,
     Search,
     Photos,
+    Camera,
     Native,
 }
 
 impl Page {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Text,
         Self::Buttons,
         Self::Inputs,
@@ -44,6 +45,7 @@ impl Page {
         Self::Network,
         Self::Search,
         Self::Photos,
+        Self::Camera,
         Self::Native,
     ];
 
@@ -61,6 +63,7 @@ impl Page {
             Self::Network => "Network and threads",
             Self::Search => "Data from a server",
             Self::Photos => "Pictures from the web",
+            Self::Camera => "Photo library and camera",
             Self::Native => "Your own native views",
         }
     }
@@ -81,12 +84,12 @@ pub struct Crate {
 
 /// A photo on picsum.photos.
 #[derive(Debug, Deserialize)]
-pub struct Photo {
+pub struct WebPhoto {
     pub id: String,
     pub author: String,
 }
 
-impl Photo {
+impl WebPhoto {
     /// The address of a copy with this many pixels.
     pub fn address(&self, width: u32, height: u32) -> String {
         format!("https://picsum.photos/id/{}/{width}/{height}", self.id)
@@ -130,7 +133,8 @@ pub struct State {
     pub measuring: Option<Measure>,
     pub word: String,
     pub found: Query<Crates>,
-    pub photos: Query<Vec<Photo>>,
+    pub photos: Query<Vec<WebPhoto>>,
+    pub photo: Option<Photo>,
 }
 
 /// A speed test that is under way.
@@ -171,6 +175,7 @@ impl Default for State {
             word: "serde".into(),
             found: Query::new(),
             photos: Query::new(),
+            photo: None,
         }
     }
 }
@@ -220,7 +225,10 @@ pub enum Msg {
     Search,
     Found(Answer<Crates>),
     LoadPhotos,
-    Photos(Answer<Vec<Photo>>),
+    Photos(Answer<Vec<WebPhoto>>),
+    PickPhoto,
+    TakePhoto,
+    GotPhoto(Result<Photo, PhotoError>),
     Compute,
     Computed(u64),
     Lifecycle(Lifecycle),
@@ -372,6 +380,15 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Photos(answer) => {
             s.photos.receive(answer);
         }
+        Msg::PickPhoto => commands.pick_photo(Msg::GotPhoto),
+        Msg::TakePhoto => commands.take_photo(Msg::GotPhoto),
+        Msg::GotPhoto(Ok(photo)) => {
+            let size = fs::metadata(photo.path()).map_or(0, |about| about.len());
+            s.log = format!("A JPEG of {} KB", size / 1000);
+            s.photo = Some(photo);
+        }
+        Msg::GotPhoto(Err(PhotoError::Cancelled)) => s.log = "You changed your mind".into(),
+        Msg::GotPhoto(Err(error)) => s.log = format!("Failed: {error}"),
         Msg::Compute => {
             s.log = "Counting…".into();
             commands.run(|| {

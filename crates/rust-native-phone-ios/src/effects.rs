@@ -1,12 +1,13 @@
-use std::{ptr::NonNull, sync::OnceLock};
+use std::{path::PathBuf, ptr::NonNull, sync::OnceLock};
 
 use block2::RcBlock;
 use dispatch2::{DispatchQueue, DispatchTime};
 use objc2::{MainThreadMarker, MainThreadOnly, rc::Retained, runtime::AnyObject};
 use objc2_core_haptics::{CHHapticDeviceCapability, CHHapticEngine};
 use objc2_foundation::{
-    NSArray, NSData, NSDictionary, NSError, NSHTTPURLResponse, NSLocale, NSMutableURLRequest,
-    NSString, NSURL, NSURLResponse, NSURLSession, NSURLSessionConfiguration, NSUserDefaults,
+    NSArray, NSData, NSDictionary, NSError, NSFileManager, NSHTTPURLResponse, NSLocale,
+    NSMutableURLRequest, NSSearchPathDirectory, NSSearchPathDomainMask, NSString, NSURL,
+    NSURLResponse, NSURLSession, NSURLSessionConfiguration, NSUserDefaults,
 };
 use objc2_ui_kit::{
     UIActivityViewController, UIAlertAction, UIAlertActionStyle, UIAlertController,
@@ -19,13 +20,13 @@ use rust_native_phone_core::{
     Token,
 };
 
-use crate::{application::runtime, backend::Uikit};
+use crate::{application::runtime, backend::Uikit, photos};
 
-fn reply(token: Token, reply: Reply) {
+pub(crate) fn reply(token: Token, reply: Reply) {
     runtime().send(Event::Reply { token, reply });
 }
 
-fn reply_from_any_thread(token: Token, answer: Reply) {
+pub(crate) fn reply_from_any_thread(token: Token, answer: Reply) {
     DispatchQueue::main().exec_async(move || reply(token, answer));
 }
 
@@ -48,6 +49,8 @@ pub(crate) fn perform(backend: &Uikit, effect: Effect, mtm: MainThreadMarker) {
         EffectKind::OpenUrl(url) => open_url(token, &url, mtm),
         EffectKind::Share(text) => share(backend, &text, mtm),
         EffectKind::Fetch(request) => fetch(token, &request),
+        EffectKind::PickPhoto => photos::pick(token, mtm),
+        EffectKind::TakePhoto => photos::take(token, mtm),
         EffectKind::After(delay) => {
             let time = DispatchTime::try_from(delay).unwrap_or(DispatchTime::NOW);
             let scheduled = DispatchQueue::main().after(time, move || reply(token, Reply::Done));
@@ -202,6 +205,25 @@ fn fetch(token: Token, request: &Request) {
     // SAFETY: The block only uses values that may move to another thread.
     let task = unsafe { session().dataTaskWithRequest_completionHandler(&native, &finished) };
     task.resume();
+}
+
+/// The app's own folder, which stays when the app closes and is part of backups.
+///
+/// # Panics
+///
+/// If iOS can't make the folder.
+#[must_use]
+pub fn folder() -> PathBuf {
+    let folder = NSFileManager::defaultManager()
+        .URLForDirectory_inDomain_appropriateForURL_create_error(
+            NSSearchPathDirectory::ApplicationSupportDirectory,
+            NSSearchPathDomainMask::UserDomainMask,
+            None,
+            true,
+        )
+        .expect("every app can have a support folder");
+    let path = folder.path().expect("the folder is on this phone");
+    PathBuf::from(path.to_string())
 }
 
 /// Read a value saved with [`storage_set`].

@@ -5,11 +5,12 @@ import android.graphics.ImageDecoder;
 import android.view.View;
 import android.widget.ImageView;
 import com.google.android.material.R;
+import java.io.File;
 import java.io.IOException;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** A picture from the app's assets or from the web. */
+/** A picture from the app's assets, the web or a file. */
 final class ImageElement extends ControlElement {
   private final ImageView image;
 
@@ -43,8 +44,11 @@ final class ImageElement extends ControlElement {
       }
       return;
     }
-    String address = source.getString("web");
-    String name = frame + " " + address;
+    boolean isFile = source.has("file");
+    String address = source.getString(isFile ? "file" : "web");
+    // A file can change while its name stays the same.
+    long changed = isFile ? new File(address).lastModified() : 0;
+    String name = frame + " " + changed + " " + address;
     if (!want(name)) {
       return;
     }
@@ -52,7 +56,13 @@ final class ImageElement extends ControlElement {
     show(kept);
     if (kept == null) {
       image.setBackgroundColor(Palette.attr(host.context(), R.attr.colorSurfaceContainerHighest));
-      Pictures.load(name, address, frame, this);
+      Pictures.load(
+          name,
+          isFile
+              ? () -> ImageDecoder.createSource(new File(address))
+              : () -> Pictures.download(address),
+          frame,
+          this);
     }
   }
 
@@ -71,7 +81,7 @@ final class ImageElement extends ControlElement {
     image.setBackground(null);
   }
 
-  /** A picture from the web arrived, or didn't when it is null. */
+  /** A picture arrived, or didn't when it is null. */
   void receive(Bitmap picture) {
     if (picture == null) {
       // The next time the view changes or scrolls into sight tries again.

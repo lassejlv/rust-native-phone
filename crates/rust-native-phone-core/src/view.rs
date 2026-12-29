@@ -172,7 +172,7 @@ impl<M: 'static> View<M> {
         }))
     }
 
-    /// Show a picture from the app's assets folder or from an `https://` address.
+    /// Show a picture from the app's assets folder, an `https://` address or a file.
     ///
     /// Pictures from the web are kept in memory, not on disk. Set a height, or a width and a
     /// height in a row, so the page doesn't move when one arrives.

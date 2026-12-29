@@ -9,7 +9,7 @@
 | `v.spacer()`, `v.divider()` | Spare space, a line |
 | `v.label("Hi")` | Text, sized from the platform's type scale |
 | `v.icon(Icon::Star)` | A symbol |
-| `v.image("photo.png")`, `v.image(&user.picture_url)` | A picture from the assets folder or the web |
+| `v.image("photo.png")`, `v.image(&user.picture_url)` | A picture from the assets folder, the web or a file |
 | `v.button("Save", Msg::Save)` | A button |
 | `v.text_field(&s.name, Msg::Name)`, `v.text_area(…)` | Editable text |
 | `v.toggle("Wi-Fi", s.on, Msg::On)` | A switch |
@@ -122,6 +122,35 @@ A quiet background shows until the picture arrives, and stays if it doesn't. Set
 
 Pictures load in the background, shrink to the size they are shown at, and stay in memory while there is room. Rows that scroll away stop loading theirs. Like other answers, pictures aren't saved on the phone, so they load again after a restart.
 
+## Photos
+
+```rust,ignore
+// in update
+Msg::Choose => commands.pick_photo(Msg::Photo),
+Msg::Photo(Ok(photo)) => s.photo = Some(photo),
+Msg::Photo(Err(error)) => s.problem = Some(error.to_string()),
+
+// in view
+v.image(photo).height(240.0);
+```
+
+`pick_photo` opens the phone's own picker and needs no permission, because the app only gets the photo the user picks. `take_photo` opens the camera. iOS asks the user first, so say why the app needs it:
+
+```toml
+[package.metadata.phone.ios.info-plist]
+NSCameraUsageDescription = "To add a picture to a task."
+```
+
+Android uses the phone's camera app, so it needs nothing. Leave `android.permission.CAMERA` out unless your own code uses the camera, because Android then refuses until the user allows it.
+
+A photo arrives as an upright JPEG of at most 4096 pixels on its longest side, without the place it was taken. The phone deletes it some time after the app closes. Copy it to keep it:
+
+```rust,ignore
+fs::copy(photo.path(), files::folder().join("avatar.jpg"))?;
+```
+
+To upload it, send `fs::read(photo.path())?` as the `body` of a request.
+
 ## Data from a server
 
 Keep a `Query` in the state for data that a screen shows. It decodes JSON into your own types:
@@ -176,6 +205,7 @@ Answers and cookies aren't saved on the phone. To show something before the firs
 | `sender()` | Get a handle for sending messages from any thread, for sockets and sync loops |
 | `after(delay, Msg::Tick)` | Wait |
 | `haptic(Haptic::Success)` | Tap the user's finger |
+| `pick_photo(Msg::Photo)`, `take_photo(Msg::Photo)` | Get a photo from the user's library or camera |
 | `copy`, `paste`, `share`, `open_url` | Work with other apps |
 | `focus("name")`, `hide_keyboard()` | Move the keyboard to the field with that key, or close it |
 | `toast("Saved")` | Show a short message, only in Android builds |
@@ -186,7 +216,23 @@ Answers and cookies aren't saved on the phone. To show something before the firs
 
 ## Keeping data
 
-`storage` keeps small values, unencrypted. `secrets` keeps passwords and tokens in the Keychain on iOS, and encrypts them with a Keystore key on Android. Secrets don't move to another phone in a backup.
+`storage` keeps small values, unencrypted. `files::folder()` is the app's own folder, for photos and documents. `secrets` keeps passwords and tokens in the Keychain on iOS, and encrypts them with a Keystore key on Android. Secrets don't move to another phone in a backup.
+
+### Databases
+
+SQLite works through the [`rusqlite`](https://docs.rs/rusqlite) crate. Its `bundled` feature compiles SQLite into the app, so every phone gets the same version:
+
+```sh
+cargo add rusqlite --features bundled
+```
+
+```rust,ignore
+let database = Connection::open(files::folder().join("app.db"))?;
+```
+
+Open it in `main`, keep the connection in the state and use it in `update`. Move slow queries to `commands.run`, with a connection of their own. The database isn't encrypted, so keep passwords in `secrets`.
+
+The app gets about 1.7 MB larger for each processor type. `cargo phone check ios` then needs a Mac, because SQLite is written in C.
 
 ## Settings
 
@@ -230,7 +276,7 @@ The key store's password comes from `PHONE_KEYSTORE_PASSWORD`, and the key's fro
 
 ## Limits
 
-There is no camera, location, notification or database support yet, and no way to upload to the App Store: `cargo phone` signs iOS apps for development only. Rows can't be reordered by dragging. There is no help for translating an app, and the default OK and Cancel buttons are in English.
+There is no location, notification or video support yet, and no way to upload to the App Store: `cargo phone` signs iOS apps for development only. Rows can't be reordered by dragging. There is no help for translating an app, and the default OK and Cancel buttons are in English.
 
 ## How it works
 

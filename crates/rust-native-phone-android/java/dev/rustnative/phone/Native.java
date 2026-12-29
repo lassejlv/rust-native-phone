@@ -23,6 +23,7 @@ final class Native {
   static final int PICKED = 2;
   static final int READ = 3;
   static final int FLAG = 4;
+  static final int PHOTO = 5;
 
   static {
     System.loadLibrary("app");

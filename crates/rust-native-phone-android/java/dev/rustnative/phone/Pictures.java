@@ -18,7 +18,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 /**
- * Pictures from the web. They load in the background, shrink to the size they are shown at and stay
+ * Pictures from the web and from files. They load in the background, shrink to the size they are shown at and stay
  * in memory for the next time. Everything but the loading happens on the main thread.
  */
 final class Pictures {
@@ -76,7 +76,7 @@ final class Pictures {
     return KEPT.get(name);
   }
 
-  static void load(String name, String address, Frame frame, ImageElement element) {
+  static void load(String name, Origin origin, Frame frame, ImageElement element) {
     Loading same = LOADING.get(name);
     if (same != null) {
       same.waiting.add(element);
@@ -88,7 +88,7 @@ final class Pictures {
     loading.work =
         LOADERS.submit(
             () -> {
-              Bitmap picture = fetch(address, frame);
+              Bitmap picture = decode(origin, frame);
               MAIN.post(() -> finish(name, loading, picture));
             });
   }
@@ -112,20 +112,29 @@ final class Pictures {
     }
   }
 
-  private static Bitmap fetch(String address, Frame frame) {
+  /** Something that can take a while to open. */
+  interface Origin {
+    ImageDecoder.Source open() throws IOException;
+  }
+
+  private static Bitmap decode(Origin origin, Frame frame) {
     try {
-      HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
-      connection.setConnectTimeout(TIMEOUT);
-      connection.setReadTimeout(TIMEOUT);
-      if (connection.getResponseCode() / 100 != 2) {
-        connection.disconnect();
-        return null;
-      }
-      byte[] content = Host.read(connection.getInputStream());
-      return decode(ImageDecoder.createSource(ByteBuffer.wrap(content)), frame);
+      return decode(origin.open(), frame);
     } catch (IOException | RuntimeException failure) {
       return null;
     }
+  }
+
+  static ImageDecoder.Source download(String address) throws IOException {
+    HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
+    connection.setConnectTimeout(TIMEOUT);
+    connection.setReadTimeout(TIMEOUT);
+    int status = connection.getResponseCode();
+    if (status / 100 != 2) {
+      connection.disconnect();
+      throw new IOException("the server answered with status " + status);
+    }
+    return ImageDecoder.createSource(ByteBuffer.wrap(Host.read(connection.getInputStream())));
   }
 
   /**

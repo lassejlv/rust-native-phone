@@ -1,4 +1,4 @@
-use rust_native_phone::{App, EffectKind, FetchError, Reply, Response, Tester};
+use rust_native_phone::{App, EffectKind, FetchError, Photo, PhotoError, Reply, Response, Tester};
 
 use crate::{
     pages,
@@ -85,4 +85,17 @@ fn search_shows_what_the_server_found() {
             .into(),
     })));
     assert!(app.shows("No description"));
+}
+
+#[test]
+fn a_chosen_photo_shows_and_a_change_of_mind_keeps_it() {
+    let mut app = launch();
+    app.tap(Page::Camera.title());
+    app.tap("Choose a photo");
+    app.reply(Reply::Photo(Ok(Photo::new("photo.jpg"))));
+    assert!(app.state().photo.is_some());
+    app.tap("Take a photo");
+    app.reply(Reply::Photo(Err(PhotoError::Cancelled)));
+    assert!(app.state().photo.is_some());
+    assert!(app.shows("You changed your mind"));
 }

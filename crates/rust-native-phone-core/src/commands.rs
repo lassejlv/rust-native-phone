@@ -5,7 +5,10 @@ use std::{
     time::Duration,
 };
 
-use crate::{Choice, Dialog, EffectKind, FetchError, Haptic, Reply, Request, Response, Role};
+use crate::{
+    Choice, Dialog, EffectKind, FetchError, Haptic, Photo, PhotoError, Reply, Request, Response,
+    Role,
+};
 
 /// Wakes the UI thread so it picks up messages sent from other threads.
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
@@ -145,6 +148,31 @@ impl<M: 'static> Commands<M> {
                     .and_then(Response::ok)
                     .and_then(|response| response.json()),
             )
+        });
+    }
+
+    /// Let the user pick one of their photos.
+    ///
+    /// The app needs no permission, because it only gets the photo they pick.
+    pub fn pick_photo(&mut self, message: impl FnOnce(Result<Photo, PhotoError>) -> M + 'static) {
+        self.ask_for_photo(EffectKind::PickPhoto, message);
+    }
+
+    /// Let the user take a photo.
+    ///
+    /// iOS asks the user first, with the text that the app has for `NSCameraUsageDescription`.
+    pub fn take_photo(&mut self, message: impl FnOnce(Result<Photo, PhotoError>) -> M + 'static) {
+        self.ask_for_photo(EffectKind::TakePhoto, message);
+    }
+
+    fn ask_for_photo(
+        &mut self,
+        kind: EffectKind,
+        message: impl FnOnce(Result<Photo, PhotoError>) -> M + 'static,
+    ) {
+        self.ask(kind, |reply| match reply {
+            Reply::Photo(photo) => Some(message(photo)),
+            _ => None,
         });
     }
 
