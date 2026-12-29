@@ -5,7 +5,7 @@ use std::{
 
 use objc2::{
     DefinedClass, MainThreadOnly, Message, define_class, msg_send,
-    rc::Retained,
+    rc::{Retained, Weak},
     runtime::{NSObjectProtocol, ProtocolObject},
     sel,
 };
@@ -22,7 +22,10 @@ use rust_native_phone_core::{Element, Motion, Node, NodeId, Tree, playback::Play
 use crate::backend::Mounted;
 
 #[derive(Default)]
-pub(crate) struct Animations(RefCell<HashMap<NodeId, Retained<Driver>>>);
+pub(crate) struct Animations {
+    active: RefCell<HashMap<NodeId, Retained<Driver>>>,
+    exits: RefCell<HashMap<(NodeId, String), Weak<Driver>>>,
+}
 
 impl Animations {
     pub(crate) fn apply(&self, id: NodeId, node: &Node, mounted: &Mounted) {
@@ -40,19 +43,39 @@ impl Animations {
         let enabled = match &node.element {
             Element::Button(button) => button.enabled,
             Element::ListRow(row) => row.tappable || row.holdable,
-            Element::Column(stack) | Element::Row(stack) | Element::Scroll(stack) => {
-                stack.tappable || stack.holdable
-            }
+            Element::Column(stack)
+            | Element::Row(stack)
+            | Element::Scroll(stack)
+            | Element::HorizontalScroll(stack) => stack.tappable || stack.holdable,
             _ => false,
         };
         if !enabled {
             settings.pressed = None;
         }
         let driver = self
-            .0
+            .active
             .borrow_mut()
             .entry(id)
-            .or_insert_with(|| Driver::new(view, node.parent, settings))
+            .or_insert_with(|| {
+                let driver = Driver::new(view, node.parent, node.key.clone(), settings);
+                if !node.key.is_empty()
+                    && let Some(exit) = self
+                        .exits
+                        .borrow_mut()
+                        .remove(&(node.parent, node.key.clone()))
+                        .and_then(|weak| weak.load())
+                {
+                    let old = exit.ivars();
+                    old.stopped.set(true);
+                    old.view.removeFromSuperview();
+                    driver
+                        .ivars()
+                        .playback
+                        .borrow_mut()
+                        .resume_from(&old.playback.borrow());
+                }
+                driver
+            })
             .clone();
         let state = driver.ivars();
         state.playback.borrow_mut().update(settings);
@@ -87,7 +110,7 @@ impl Animations {
     }
 
     pub(crate) fn remove(&self, id: NodeId) {
-        let Some(driver) = self.0.borrow_mut().remove(&id) else {
+        let Some(driver) = self.active.borrow_mut().remove(&id) else {
             return;
         };
         let state = driver.ivars();
@@ -102,11 +125,14 @@ impl Animations {
     }
 
     pub(crate) fn capture(&self, tree: &Tree) {
-        if self.0.borrow().is_empty() || UIAccessibilityIsReduceMotionEnabled() {
+        self.exits
+            .borrow_mut()
+            .retain(|_, weak| weak.load().is_some());
+        if self.active.borrow().is_empty() || UIAccessibilityIsReduceMotionEnabled() {
             return;
         }
         let mut exits = Vec::new();
-        for (&id, driver) in self.0.borrow().iter() {
+        for (&id, driver) in self.active.borrow().iter() {
             let state = driver.ivars();
             if state.view.window().is_none() {
                 continue;
@@ -118,13 +144,20 @@ impl Animations {
             }
         }
         for driver in exits {
-            driver.exit();
+            let state = driver.ivars();
+            if let Some(exit) = driver.exit()
+                && !state.key.is_empty()
+            {
+                self.exits
+                    .borrow_mut()
+                    .insert((state.parent, state.key.clone()), Weak::new(&exit));
+            }
         }
     }
 
     pub(crate) fn commit(&self) {
         let changed: Vec<_> = self
-            .0
+            .active
             .borrow()
             .values()
             .filter(|driver| driver.ivars().before.get().is_some())
@@ -146,7 +179,7 @@ impl Animations {
     }
 
     pub(crate) fn resume(&self) {
-        for driver in self.0.borrow().values() {
+        for driver in self.active.borrow().values() {
             if driver.ivars().settings.get().pulse && driver.ivars().view.window().is_some() {
                 driver.draw();
             }
@@ -154,10 +187,10 @@ impl Animations {
     }
 
     pub(crate) fn resume_row(&self, row: NodeId, tree: &Tree) {
-        if self.0.borrow().is_empty() {
+        if self.active.borrow().is_empty() {
             return;
         }
-        if let Some(driver) = self.0.borrow().get(&row)
+        if let Some(driver) = self.active.borrow().get(&row)
             && driver.ivars().settings.get().pulse
         {
             driver.draw();
@@ -184,6 +217,7 @@ fn identity() -> CGAffineTransform {
 struct State {
     view: Retained<UIView>,
     parent: NodeId,
+    key: String,
     settings: Cell<Motion>,
     playback: RefCell<Playback>,
     before: Cell<Option<[f64; 4]>>,
@@ -288,10 +322,16 @@ define_class!(
 );
 
 impl Driver {
-    fn new(view: Retained<UIView>, parent: NodeId, settings: Motion) -> Retained<Self> {
+    fn new(
+        view: Retained<UIView>,
+        parent: NodeId,
+        key: String,
+        settings: Motion,
+    ) -> Retained<Self> {
         let this = Self::alloc(view.mtm()).set_ivars(State {
             view,
             parent,
+            key,
             settings: Cell::new(settings),
             playback: RefCell::new(Playback::new(settings)),
             before: Cell::default(),
@@ -324,40 +364,30 @@ impl Driver {
         }
     }
 
-    fn exit(&self) {
+    fn exit(&self) -> Option<Retained<Self>> {
         let state = self.ivars();
-        let Some(animation) = state.settings.get().transition else {
-            return;
-        };
+        let settings = state.settings.get();
+        settings.transition?;
         let view = &state.view;
         if view.alpha() <= 0.0 || view.isHidden() {
-            return;
+            return None;
         }
-        let Some(window) = view.window() else { return };
-        let Some(copy) = view.snapshotViewAfterScreenUpdates(false) else {
-            return;
-        };
-        copy.setFrame(view.convertRect_toView(view.bounds(), Some(&window)));
+        let parent = view.superview()?;
+        let copy = view.snapshotViewAfterScreenUpdates(false)?;
+        copy.setCenter(view.center());
         copy.setUserInteractionEnabled(false);
         copy.setAccessibilityElementsHidden(true, self.mtm());
-        window.addSubview(&copy);
-        let driver = Self::new(
-            copy,
-            state.parent,
-            Motion {
-                opacity: view.alpha() as f32,
-                ..Motion::default()
-            },
-        );
+        parent.addSubview(&copy);
+        let driver = Self::new(copy, state.parent, String::new(), settings);
         driver.ivars().exiting.set(true);
-        driver.ivars().playback.borrow_mut().update(Motion {
-            opacity: 0.0,
-            animation: Some(animation),
-            ..Motion::default()
-        });
+        let mut playback = state.playback.borrow().clone();
+        playback.exit();
+        driver.ivars().playback.replace(playback);
         driver.draw();
         if !driver.ivars().scheduled.get() {
             driver.ivars().view.removeFromSuperview();
+            return None;
         }
+        Some(driver)
     }
 }

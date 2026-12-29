@@ -1,6 +1,6 @@
-use crate::{Animation, Motion, Pressed};
+use crate::{Animation, Motion, Pressed, Spring};
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Track {
     value: f64,
     velocity: f64,
@@ -30,7 +30,10 @@ impl Track {
         }
     }
 
-    fn advance(&mut self, dt: f64) {
+    fn advance(&mut self, dt: f64, spring: Option<Spring>) {
+        if dt <= 0.0 {
+            return;
+        }
         let offset = self.value - self.target;
         match self.animation {
             None => return,
@@ -42,11 +45,26 @@ impl Track {
                 return;
             }
             Some(Animation::Spring) => {
-                const RATE: f64 = 24.0;
-                let decay = (-RATE * dt).exp();
-                let tangent = self.velocity + RATE * offset;
-                self.value = self.target + (offset + tangent * dt) * decay;
-                self.velocity = (self.velocity - RATE * tangent * dt) * decay;
+                let (rate, ratio) = spring.map_or((24.0, 1.0), |s| {
+                    (
+                        std::f64::consts::TAU / f64::from(s.response),
+                        f64::from(s.damping_ratio),
+                    )
+                });
+                let drag = rate * ratio;
+                let decay = (-drag * dt).exp();
+                let frequency = rate * (1.0 - ratio * ratio).sqrt();
+                let (sin, cos) = if frequency == 0.0 {
+                    (dt, 1.0)
+                } else {
+                    let (sin, cos) = (frequency * dt).sin_cos();
+                    (sin / frequency, cos)
+                };
+                let tangent = self.velocity + drag * offset;
+                self.value = self.target + (offset * cos + tangent * sin) * decay;
+                self.velocity = (self.velocity * cos
+                    - (drag * self.velocity + rate * rate * offset) * sin)
+                    * decay;
                 if (self.value - self.target).abs() > 0.0001 || self.velocity.abs() > 0.002 {
                     return;
                 }
@@ -68,9 +86,10 @@ pub struct Frame {
     pub running: bool,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Playback {
     settings: Motion,
+    translation: [Track; 2],
     opacity: Track,
     number: Track,
     press: Track,
@@ -87,8 +106,15 @@ impl Playback {
             opacity
         });
         alpha.to(opacity, settings.transition);
+        let translation = std::array::from_fn(|i| {
+            let target = f64::from(settings.translation[i]);
+            let mut track = Track::new(target + f64::from(settings.slide[i]));
+            track.to(target, settings.transition);
+            track
+        });
         Self {
             settings,
+            translation,
             opacity: alpha,
             number: Track::new(f64::from(settings.number.unwrap_or_default())),
             press: Track::new(0.0),
@@ -98,6 +124,13 @@ impl Playback {
     }
 
     pub fn update(&mut self, settings: Motion) {
+        if self.settings.translation != settings.translation
+            || self.settings.animation != settings.animation
+        {
+            for (track, target) in self.translation.iter_mut().zip(settings.translation) {
+                track.to(target.into(), settings.animation);
+            }
+        }
         if settings.opacity != self.settings.opacity
             || settings.transition != self.settings.transition
             || settings.animation != self.settings.animation
@@ -117,6 +150,26 @@ impl Playback {
             self.bounds = None;
         }
         self.settings = settings;
+    }
+
+    pub fn exit(&mut self) {
+        let animation = self.settings.transition;
+        self.settings.opacity = 0.0;
+        self.settings.pulse = false;
+        self.opacity.to(0.0, animation);
+        for (track, distance) in self.translation.iter_mut().zip(self.settings.slide) {
+            track.to(track.target + f64::from(distance), animation);
+        }
+    }
+
+    pub fn resume_from(&mut self, previous: &Self) {
+        self.opacity = previous.opacity.clone();
+        self.opacity
+            .to(self.settings.opacity.into(), self.settings.transition);
+        self.translation.clone_from(&previous.translation);
+        for (track, target) in self.translation.iter_mut().zip(self.settings.translation) {
+            track.to(target.into(), self.settings.transition);
+        }
     }
 
     pub fn layout(&mut self, before: [f64; 4], after: [f64; 4]) {
@@ -141,6 +194,9 @@ impl Playback {
         };
         if reduced {
             self.bounds = None;
+            for (track, target) in self.translation.iter_mut().zip(settings.translation) {
+                track.to(target.into(), None);
+            }
             self.opacity.to(settings.opacity.into(), None);
             self.number
                 .to(settings.number.unwrap_or_default().into(), None);
@@ -151,13 +207,16 @@ impl Playback {
             scale.then_some(Animation::Spring),
         );
         let mut running = settings.pulse;
-        for track in [&mut self.opacity, &mut self.number, &mut self.press] {
-            track.advance(dt);
+        for track in [&mut self.opacity, &mut self.number, &mut self.press]
+            .into_iter()
+            .chain(&mut self.translation)
+        {
+            track.advance(dt, settings.spring);
             running |= track.animation.is_some();
         }
         let mut frame = Frame {
-            x: 0.0,
-            y: 0.0,
+            x: self.translation[0].value,
+            y: self.translation[1].value,
             scale_x: 1.0,
             scale_y: 1.0,
             opacity: self.opacity.value.clamp(0.0, 1.0),
@@ -166,10 +225,10 @@ impl Playback {
         };
         if let Some(bounds) = &mut self.bounds {
             for track in bounds.iter_mut() {
-                track.advance(dt);
+                track.advance(dt, settings.spring);
             }
-            frame.x = bounds[0].value - bounds[0].target;
-            frame.y = bounds[1].value - bounds[1].target;
+            frame.x += bounds[0].value - bounds[0].target;
+            frame.y += bounds[1].value - bounds[1].target;
             frame.scale_x = (bounds[2].value / bounds[2].target).max(0.001);
             frame.scale_y = (bounds[3].value / bounds[3].target).max(0.001);
             if bounds.iter().any(|track| track.animation.is_some()) {
@@ -179,8 +238,13 @@ impl Playback {
             }
         }
         if scale {
-            frame.scale_x *= 1.0 - 0.03 * self.press.value;
-            frame.scale_y *= 1.0 - 0.03 * self.press.value;
+            let (size, opacity) = settings.press_feedback.map_or((0.97, 1.0), |feedback| {
+                (f64::from(feedback.scale), f64::from(feedback.opacity))
+            });
+            let factor = (1.0 - (1.0 - size) * self.press.value).max(0.001);
+            frame.scale_x *= factor;
+            frame.scale_y *= factor;
+            frame.opacity *= (1.0 - (1.0 - opacity) * self.press.value).clamp(0.0, 1.0);
         } else {
             frame.opacity *= 1.0 - 0.4 * self.press.value;
         }

@@ -75,6 +75,7 @@ fn keep_exports() {
     ]);
     hint::black_box([
         crate::socket::Java_dev_rustnative_phone_Native_socketBytes as *const (),
+        crate::animation::Java_dev_rustnative_phone_Native_motionExit as *const (),
         crate::animation::Java_dev_rustnative_phone_Native_motionFrame as *const (),
         Java_dev_rustnative_phone_Native_start as *const (),
         Java_dev_rustnative_phone_Native_input as *const (),

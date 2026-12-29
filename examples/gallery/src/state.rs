@@ -28,6 +28,7 @@ pub enum Page {
     Menus,
     Progress,
     Motion,
+    Surface,
     Gestures,
     Reorder,
     Accessibility,
@@ -62,7 +63,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 44] = [
+    pub const ALL: [Self; 45] = [
         Self::Bundle,
         Self::Text,
         Self::Styling,
@@ -76,6 +77,7 @@ impl Page {
         Self::Menus,
         Self::Progress,
         Self::Motion,
+        Self::Surface,
         Self::Gestures,
         Self::Reorder,
         Self::Accessibility,
@@ -124,6 +126,7 @@ impl Page {
             Self::Menus => "Search and menus",
             Self::Progress => "Progress and timers",
             Self::Motion => "Motion",
+            Self::Surface => "Color balance",
             Self::Gestures => "Gestures",
             Self::Reorder => "Reorder a list",
             Self::Accessibility => "Accessibility",
@@ -231,6 +234,7 @@ pub struct State {
     pub metric: Option<crate::adaptive::Metric>,
     pub progress: f32,
     pub motion: crate::motion::Demo,
+    pub warm: bool,
     pub gestures: crate::gestures::Demo,
     pub accessibility: crate::accessibility::Demo,
     pub rows: u32,
@@ -296,6 +300,7 @@ impl Default for State {
             },
             progress: 0.3,
             motion: crate::motion::Demo::default(),
+            warm: false,
             gestures: crate::gestures::Demo::default(),
             accessibility: crate::accessibility::Demo::default(),
             controls: crate::controls::Demo::default(),
@@ -361,6 +366,7 @@ pub enum Msg {
     Metric(Option<crate::adaptive::Metric>),
     StartProgress,
     Motion(crate::motion::Msg),
+    SwapBalance,
     Gestures(crate::gestures::Msg),
     Accessibility(crate::accessibility::Msg),
     Tick,
@@ -454,6 +460,7 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Swatches(message) => s.sheet_demo.update(message),
         Msg::FloatingMap(message) => s.floating_map.update(message),
         Msg::Motion(msg) => s.motion.update(msg),
+        Msg::SwapBalance => s.warm = !s.warm,
         Msg::Gestures(msg) => s.gestures.update(msg),
         Msg::Accessibility(msg) => s.accessibility.update(msg, commands),
         Msg::Controls(edit) => crate::controls::update(&mut s.controls, edit, commands),

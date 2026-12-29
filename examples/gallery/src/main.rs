@@ -27,6 +27,7 @@ mod sheet;
 mod state;
 mod streaming;
 mod styling;
+mod surface;
 #[cfg(test)]
 mod tests;
 mod translations;

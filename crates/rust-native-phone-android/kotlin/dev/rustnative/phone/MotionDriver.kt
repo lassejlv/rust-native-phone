@@ -4,10 +4,8 @@ import android.animation.ValueAnimator
 import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewGroup
+import android.view.ViewGroupOverlay
 import android.view.ViewTreeObserver
-import android.view.animation.DecelerateInterpolator
-import kotlin.math.exp
 import org.json.JSONObject
 
 /** Rust samples all the tracks for one view in a single call per display frame. */
@@ -21,7 +19,9 @@ internal class MotionDriver(private val id: Int, private val view: View) :
     private var previous = 0L
     private var down = false
     private var pressTarget: View? = null
-    private var transition: String? = null
+    private val density = view.resources.displayMetrics.density.toDouble()
+    private var transition = false
+    private var exitOverlay: ViewGroupOverlay? = null
     private var animateLayout = false
     private var drawnNumber: Int? = null
 
@@ -31,7 +31,7 @@ internal class MotionDriver(private val id: Int, private val view: View) :
     }
 
     fun apply(settings: JSONObject, target: View?) {
-        transition = if (settings.isNull("transition")) null else settings.getString("transition")
+        transition = !settings.isNull("transition")
         animateLayout = !settings.isNull("animation")
         drawnNumber = null
         val next = target?.takeIf {
@@ -70,12 +70,14 @@ internal class MotionDriver(private val id: Int, private val view: View) :
         values[5] = (t + b) * 0.5
         values[6] = (r - l).toDouble()
         values[7] = (b - t).toDouble()
+        for (i in values.indices) values[i] /= density
         draw(layout = true)
     }
 
     override fun doFrame(frameTimeNanos: Long) {
         scheduled = false
-        if (!view.isShown || view.windowVisibility != View.VISIBLE) {
+        val overlay = exitOverlay
+        if (overlay == null && (!view.isShown || view.windowVisibility != View.VISIBLE)) {
             previous = 0L
             if (!waiting && view.isAttachedToWindow) {
                 waiting = true
@@ -86,7 +88,11 @@ internal class MotionDriver(private val id: Int, private val view: View) :
         val elapsed = if (previous == 0L) 0.0 else (frameTimeNanos - previous) * 1e-9
         previous = frameTimeNanos
         draw(elapsed)
-        if (!scheduled) previous = 0L
+        if (!scheduled) {
+            previous = 0L
+            overlay?.remove(view)
+            exitOverlay = null
+        }
     }
 
     override fun onPreDraw(): Boolean {
@@ -99,10 +105,10 @@ internal class MotionDriver(private val id: Int, private val view: View) :
     }
 
     private fun draw(seconds: Double = 0.0, layout: Boolean = false) {
-        val reduced = !ValueAnimator.areAnimatorsEnabled()
+        val reduced = !ValueAnimator.areAnimatorsEnabled() || (exitOverlay != null && !view.isAttachedToWindow)
         val active = Native.motionFrame(id, seconds, down, reduced, layout, values)
-        view.translationX = values[0].toFloat()
-        view.translationY = values[1].toFloat()
+        view.translationX = (values[0] * density).toFloat()
+        view.translationY = (values[1] * density).toFloat()
         view.scaleX = values[2].toFloat()
         view.scaleY = values[3].toFloat()
         view.alpha = values[4].toFloat()
@@ -131,6 +137,7 @@ internal class MotionDriver(private val id: Int, private val view: View) :
     }
 
     fun close(reset: Boolean = false) {
+        if (exitOverlay != null) return
         onViewDetachedFromWindow(view)
         view.removeOnAttachStateChangeListener(this)
         view.removeOnLayoutChangeListener(this)
@@ -145,22 +152,15 @@ internal class MotionDriver(private val id: Int, private val view: View) :
     }
 
     fun exit(): Boolean {
-        val curve = transition ?: return false
-        if (!view.isShown || !ValueAnimator.areAnimatorsEnabled()) return false
-        val overlay = (view.rootView as? ViewGroup)?.overlay ?: return false
+        if (!transition || !view.isShown || !ValueAnimator.areAnimatorsEnabled()) return false
+        val overlay = (view.parent as? StackLayout)?.overlay ?: return false
+        if (!Native.motionExit(id)) return false
         close()
         view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         overlay.add(view)
-        val fade = view.animate().alpha(0f).withEndAction { overlay.remove(view) }
-        if (curve == "spring") {
-            fade.setDuration(400).setInterpolator { progress ->
-                val t = 9.6f * progress
-                1f - (1f + t) * exp(-t)
-            }
-        } else {
-            fade.setDuration(200).setInterpolator(DecelerateInterpolator(1.5f))
-        }
-        fade.start()
+        exitOverlay = overlay
+        scheduled = true
+        clock.postFrameCallback(this)
         return true
     }
 }
