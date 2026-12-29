@@ -64,6 +64,17 @@ define_class!(
 
     // SAFETY: The signature matches UIKit's gesture delegate callback.
     unsafe impl UIGestureRecognizerDelegate for Page {
+        #[unsafe(method(gestureRecognizer:shouldReceiveTouch:))]
+        fn at_leading_edge(&self, pop: &UIGestureRecognizer, touch: &objc2_ui_kit::UITouch) -> bool {
+            pop.view().is_some_and(|view| {
+                let x = touch.locationInView(Some(&view)).x;
+                let rtl = view.effectiveUserInterfaceLayoutDirection()
+                    == objc2_ui_kit::UIUserInterfaceLayoutDirection::RightToLeft;
+                let distance = if rtl { view.bounds().size.width - x } else { x };
+                distance <= 24.0
+            })
+        }
+
         #[unsafe(method(gestureRecognizerShouldBegin:))]
         fn should_begin_pop(&self, _pop: &UIGestureRecognizer) -> bool {
             self.navigationController().is_some_and(|nav| {
