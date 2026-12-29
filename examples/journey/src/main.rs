@@ -7,6 +7,8 @@ mod tracking;
 
 use rust_native_phone::{App, Color, Commands, Icon, TextStyle, View, Weight};
 
+mod ticket;
+
 #[derive(Default)]
 struct State {
     page: Option<Page>,
@@ -14,6 +16,7 @@ struct State {
     tracking: tracking::State,
     route_details: route_details::State,
     route_map: route_map::State,
+    ticket: ticket::State,
 }
 
 #[derive(Clone, Copy)]
@@ -23,6 +26,7 @@ enum Page {
     Tracking,
     RouteDetails,
     RouteMap,
+    Ticket,
 }
 
 enum Msg {
@@ -32,6 +36,7 @@ enum Msg {
     Tracking(tracking::Action),
     RouteDetails(route_details::Message),
     RouteMap(route_map::Msg),
+    Ticket(ticket::Action),
 }
 
 fn view(s: &State, v: &mut View<Msg>) {
@@ -54,6 +59,9 @@ fn view(s: &State, v: &mut View<Msg>) {
             }
             Some(Page::RouteMap) => {
                 nav.screen("Route map", |v| route_map::view(&s.route_map, v));
+            }
+            Some(Page::Ticket) => {
+                nav.screen("Sample ticket", |v| ticket::view(&s.ticket, v));
             }
             None => {}
         }
@@ -95,6 +103,7 @@ fn home(v: &mut View<Msg>) {
             })
             .chevron()
             .on_tap(Msg::Open(Page::RouteDetails));
+            ticket::entry(rows);
             rows.row("schedule", |v| {
                 v.icon(Icon::Clock);
                 v.label("View timetable");
@@ -145,6 +154,7 @@ fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Tracking(action) => tracking::update(&mut s.tracking, action, commands),
         Msg::Back => s.page = None,
         Msg::RouteDetails(message) => s.route_details.update(message),
+        Msg::Ticket(action) => ticket::update(&mut s.ticket, action, commands),
     }
 }
 

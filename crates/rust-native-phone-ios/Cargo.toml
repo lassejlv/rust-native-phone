@@ -14,6 +14,9 @@ dispatch2 = "0.3"
 objc2 = { version = "0.6", features = ["disable-encoding-assertions"] }
 objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "AVCaptureDevice", "AVMediaFormat"] }
 objc2-core-foundation = "0.3"
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGDataProvider", "CGFont", "CGGradient", "CGContext"] }
+objc2-core-image = { version = "0.3", default-features = false, features = ["std", "CIImage", "objc2-core-foundation", "objc2-core-graphics"] }
+objc2-core-text = { version = "0.3", default-features = false, features = ["std", "CTFontManager"] }
 objc2-core-haptics = "0.3"
 objc2-core-location = { version = "0.3", default-features = false, features = ["std", "CLError", "CLLocation", "CLLocationManager", "CLLocationManagerDelegate"] }
 objc2-foundation = "0.3"

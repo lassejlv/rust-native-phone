@@ -9,6 +9,7 @@ mod application;
 mod backend;
 mod controls;
 mod drag_sheet;
+mod drawing;
 mod effects;
 mod images;
 mod layers;
@@ -22,6 +23,7 @@ mod photos;
 mod push;
 mod secrets;
 mod style;
+mod typography;
 
 pub use application::run;
 pub use effects::{device, folder, storage_get, storage_remove, storage_set};

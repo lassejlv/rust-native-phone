@@ -2,7 +2,7 @@
 //! and stay in memory for the next time.
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::HashMap,
     fs,
     path::PathBuf,
@@ -14,13 +14,14 @@ use block2::RcBlock;
 use dispatch2::{DispatchQueue, DispatchQueueGlobalPriority, GlobalQueueIdentifier};
 use objc2::rc::Retained;
 use objc2_core_foundation::CGSize;
+use objc2_core_image::CIImage;
 use objc2_foundation::{
     NSBundle, NSCache, NSData, NSError, NSHTTPURLResponse, NSMutableURLRequest, NSString, NSURL,
     NSURLResponse, NSURLSessionDataTask,
 };
 use objc2_ui_kit::{
-    NSLayoutConstraint, UIColor, UIImage, UIImageView, UITraitEnvironment, UIView,
-    UIViewContentMode,
+    NSLayoutConstraint, UIColor, UIImage, UIImageRenderingMode, UIImageView, UITraitEnvironment,
+    UIView, UIViewContentMode,
 };
 use rust_native_phone_core::{Common, Fit, Image, ImageSource};
 
@@ -75,6 +76,9 @@ impl Frame {
 
 /// An image view and the picture it should show.
 pub(crate) struct Picture {
+    source: RefCell<Option<Retained<UIImage>>>,
+    blur: Cell<f32>,
+    template: Cell<bool>,
     view: Retained<UIImageView>,
     /// Keeps the picture's proportions where the app didn't set both sides.
     shape: RefCell<Option<Retained<NSLayoutConstraint>>>,
@@ -91,6 +95,9 @@ impl Drop for Picture {
 impl Picture {
     pub(crate) fn new(view: Retained<UIImageView>) -> Self {
         Self {
+            source: RefCell::default(),
+            blur: Cell::default(),
+            template: Cell::default(),
             view,
             shape: RefCell::default(),
             wanted: RefCell::default(),
@@ -102,6 +109,13 @@ impl Picture {
     }
 
     pub(crate) fn apply(self: &Rc<Self>, props: &Image, common: &Common) {
+        self.blur.set(props.blur);
+        self.template.set(props.tint.is_some());
+        // SAFETY: The tint is a valid UIColor or nil to inherit the parent tint.
+        unsafe {
+            self.view
+                .setTintColor(props.tint.map(crate::style::color).as_deref())
+        };
         self.view.setContentMode(match props.fit {
             Fit::Contain => UIViewContentMode::ScaleAspectFit,
             Fit::Cover => UIViewContentMode::ScaleAspectFill,
@@ -157,6 +171,7 @@ impl Picture {
             frame.width, frame.height, frame.fit
         );
         if self.wanted.borrow().as_ref() == Some(&name) {
+            self.render();
             return;
         }
         self.stop_waiting();
@@ -180,7 +195,8 @@ impl Picture {
     }
 
     fn show(&self, picture: Option<&UIImage>) {
-        self.view.setImage(picture);
+        self.source.replace(picture.map(objc2::Message::retain));
+        self.render();
         self.view.setBackgroundColor(None);
         if let Some(old) = self.shape.take() {
             old.setActive(false);
@@ -197,6 +213,42 @@ impl Picture {
             shape.setActive(true);
             self.shape.replace(Some(shape));
         }
+    }
+
+    fn render(&self) {
+        let source = self.source.borrow();
+        let mut picture = source.as_deref();
+        let blurred;
+        if let Some(original) = picture
+            && self.blur.get() > 0.0
+        {
+            // SAFETY: The immutable image and its orientation are read on the main thread;
+            // clamping before the filter and cropping afterwards preserve its finite extent.
+            unsafe {
+                if let Some(bitmap) = original.CGImage() {
+                    let input = CIImage::imageWithCGImage(&bitmap);
+                    let sigma = f64::from(self.blur.get()) * original.scale();
+                    let output = input
+                        .imageByClampingToExtent()
+                        .imageByApplyingGaussianBlurWithSigma(sigma)
+                        .imageByCroppingToRect(input.extent());
+                    blurred = UIImage::imageWithCIImage_scale_orientation(
+                        &output,
+                        original.scale(),
+                        original.imageOrientation(),
+                    );
+                    picture = Some(&blurred);
+                }
+            }
+        }
+        let template;
+        if self.template.get()
+            && let Some(image) = picture
+        {
+            template = image.imageWithRenderingMode(UIImageRenderingMode::AlwaysTemplate);
+            picture = Some(&template);
+        }
+        self.view.setImage(picture);
     }
 
     /// Cancel the request unless another view waits for the same picture.

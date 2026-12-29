@@ -67,6 +67,7 @@ fn content(page: Page, s: &State, v: &mut View<Msg>) {
     match page {
         Page::Bundle => bundle(v),
         Page::Text => text(v),
+        Page::Styling => crate::styling::page(s, v),
         Page::Buttons => buttons(s, v),
         Page::Inputs => inputs(s, v),
         Page::Choices => choices(s, v),

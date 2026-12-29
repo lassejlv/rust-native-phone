@@ -9,6 +9,8 @@
 | `v.scroll(\|v\| …)` | A column that scrolls |
 | `v.spacer()`, `v.divider()` | Spare space, a line |
 | `v.label("Hi")` | Text, sized from the platform's type scale |
+| `v.rich_label(\|text\| …)` | A label with several styles and inline links |
+| `v.drawing(40.0, \|d\| …)` | Paths and shapes in a view 40 points tall |
 | `v.icon(Icon::Star)` | A symbol |
 | `v.image("photo.png")`, `v.image(&user.picture_url)` | A picture from the assets folder, the web or a file |
 | `v.map(style, \|map\| …)` | A native map with lines and tappable marker views |
@@ -231,6 +233,92 @@ The last watch on an open screen or selected tab receives updates. Omit the call
 
 In `Tester`, use `app.reply(Reply::LocationPermission(…))` and `app.reply(Reply::Location(…))` for commands, `app.location(Ok(point))` for a live update, `app.is_watching_location()` to check cleanup, `app.tap("end")` for a marker and `app.map("route")` for the current map.
 
+## Styling and drawing
+
+### Fonts and custom icons
+
+Set `assets = "assets"` under `[package.metadata.phone]`. Put a TTF or OTF file and a transparent PNG in that folder. Use paths relative to it:
+
+```rust,ignore
+v.label("09:12")
+    .style(TextStyle::Display)
+    .font("platform-digits.ttf")
+    .letter_spacing(0.8);
+v.image("line-four.png")
+    .width(32.0).height(32.0)
+    .tint(Color::adaptive(0x11585b, 0xa6f7df))
+    .accessibility("Line 4");
+```
+
+The style sets the size, including the phone's text size setting. The file supplies the face and weight. If it won't load, the label uses the platform font. Letter spacing is in points and can be negative. `tint` uses the picture's transparency as a mask and accepts any `Color`.
+
+Gallery and Journey include an original number face, Platform Digits, and a line mark made with it. Like Journey's sample strip, they're under the repo's MIT license.
+
+### Mixed text and links
+
+```rust,ignore
+v.rich_label(|text| {
+    text.span("26 min ").weight(Weight::Medium);
+    text.span("via ").color(Color::Secondary);
+    text.link("Museum Square", Msg::ShowStop);
+    text.span(" · ").style(TextStyle::Caption);
+    text.link("All stops", Msg::ShowTrip);
+});
+```
+
+Runs wrap together. Include spaces and punctuation yourself. Each link sends its own message, not a URL. In a test, `app.tap_link("All stops")` taps that run. `app.shows` accepts either one run or the whole line.
+
+### Surfaces, opacity and blur
+
+```rust,ignore
+v.column(|v| {
+    v.label("Central Station");
+    v.image("sample-strip.png").height(44.0).blur(4.0).opacity(0.7);
+})
+.padding(16.0)
+.gradient(Gradient::Vertical(Color::Surface, Color::Background))
+.corners([16.0, 16.0, 6.0, 6.0])
+.border(Color::Tertiary, 1.0)
+.shadow(Shadow {
+    color: Color::rgb(0x001923), opacity: 0.16,
+    radius: 8.0, offset: [0.0, 4.0],
+})
+.key("ticket");
+```
+
+Stack corners go clockwise from the top left. `radius` sets all four at once. `Gradient::Horizontal`, `Vertical` and `Diagonal` replace the solid fill. The border sits inside the background; leave space outside for the shadow. The offset is right, then down. Opacity runs from 0 to 1 and affects children too. `blur` softens an image; use 0 for the original. To check a style in a test, inspect `app.node("ticket")` by key.
+
+Use `backdrop_blur` on a row, column or scroll view to soften what's behind its children. Text and controls stay sharp and interactive:
+
+```rust,ignore
+v.row(|v| {
+    v.label("Preview");
+    v.button("Close", Msg::Close).style(ButtonStyle::Plain);
+})
+.padding(12.0)
+.radius(16.0)
+.backdrop_blur(BlurStyle::Regular);
+```
+
+`Thin` shows more of the backdrop. `Thick` gives the content more contrast. Leave the fill unset to see what's behind the panel, or add a gradient to blur that instead. iOS uses a system material. Android 12 and later use a hardware blur of the views behind the panel in the same window; older versions and software rendering use the theme's opaque surface.
+
+### Drawing
+
+```rust,ignore
+v.drawing(40.0, |d| {
+    d.path(Path::new(0.05, 0.5).line_to(0.45, 0.5).quad_to(0.7, 0.0, 0.95, 0.5))
+        .stroke(Color::Accent, 2.0).dash(5.0, 3.0);
+    d.circle(0.05, 0.5, 5.0).fill(Color::Primary);
+    d.rect(0.93, 0.4, 0.97, 0.6).fill(Color::Primary);
+}).accessibility("Two stops connected by a walking route");
+```
+
+Positions scale with the view. `(0, 0)` is the top left and `(1, 1)` the bottom right. The first pair in `quad_to` is the control point. `move_to` starts another contour and `close` joins the ends. Circle radii, line widths and the two dash lengths (ink, gap) stay in points. Shapes paint in order, fill before stroke.
+
+### App appearance
+
+In `update`, call `commands.appearance(Appearance::Dark)` or `Appearance::Light` to override the phone's setting. `Appearance::System` follows it again. This lasts for the process, not forever. To remember a choice, save it and apply it in the start message. `Tester::take_effects` includes `EffectKind::Appearance` for each change.
+
 ## Pictures from the web
 
 Give `v.image` an address that starts with `https://`:
@@ -452,6 +540,7 @@ Answers and cookies aren't saved on the phone. To show something before the firs
 | `sender()` | Get a handle for sending messages from any thread, for sockets and sync loops |
 | `after(delay, Msg::Tick)` | Wait |
 | `haptic(Haptic::Success)` | Tap the user's finger |
+| `appearance(Appearance::System)` | Follow the system again after forcing light or dark mode |
 | `notify(notification, Msg::Allowed)`, `cancel_notification("id")` | Show a notification now or later, or take it back |
 | `notification_permission`, `request_notification_permission`, `register_push` | Check permission, ask for it, or register for remote notifications |
 | `pick_photo(Msg::Photo)`, `take_photo(Msg::Photo)` | Get a photo from the user's library or camera |
@@ -570,6 +659,8 @@ Pinned bars and draggable sheets are direct children of `v.layers`. Use one bar 
 Live Activities support one Swift attributes type per app and ActivityKit's 4 KB data limit. The app supplies the widget and any server for APNs updates. Android ongoing notifications don't start a background service.
 
 Location is foreground only. Maps don't provide routing or offline tile downloads. There is no video support yet. Push doesn't run Rust work in the background or send notifications from a server for you. Rows can't be reordered by dragging. There is no help for translating an app, and the default OK and Cancel buttons are in English.
+
+Fonts take one face per asset, not a font collection. Stack corners shape the background, not a crop for child views. Gradients have two colors. Blur isn't a way to hide sensitive data. Android backdrop blur doesn't capture separate windows or `SurfaceView` content. Drawings have one accessibility label and no hit testing per shape. The headless tester checks properties and messages, not pixels.
 
 ## How it works
 
