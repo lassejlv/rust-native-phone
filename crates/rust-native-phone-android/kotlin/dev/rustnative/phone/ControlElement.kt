@@ -23,7 +23,6 @@ import androidx.core.view.SoftwareKeyboardControllerCompat
 import com.google.android.material.R
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
-import com.google.android.material.datepicker.MaterialDatePicker
 import com.google.android.material.divider.MaterialDivider
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.progressindicator.CircularProgressIndicator
@@ -31,11 +30,6 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.slider.Slider
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
-import java.text.DateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.GregorianCalendar
-import java.util.TimeZone
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -56,7 +50,7 @@ internal abstract class ControlElement(host: Host, id: Int, growth: String) : El
             "toggle" -> ToggleControl(host, id)
             "slider" -> SliderControl(host, id)
             "picker" -> PickerControl(host, id)
-            "date_picker" -> DateControl(host, id)
+            "date_picker", "time_picker" -> CalendarControl(host, id)
             "progress" -> ProgressControl(host, id)
             "divider" -> PlainControl(host, id, MaterialDivider(host.context()), "fixed")
             "native" -> PlainControl(host, id, FrameLayout(host.context()), "flexible")
@@ -150,7 +144,6 @@ internal abstract class ControlElement(host: Host, id: Int, growth: String) : El
                 style = next
                 frame.removeAllViews()
                 button = MaterialButton(host.context(), null, style)
-                button.setOnClickListener { Native.send(id, Native.PRESS) }
                 if (!iconOnly && look != "plain") {
                     button.minHeight = Palette.dp(host.context(), 52)
                     button.insetTop = 0
@@ -166,7 +159,10 @@ internal abstract class ControlElement(host: Host, id: Int, growth: String) : El
                 button.iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
             }
             button.contentDescription = frame.contentDescription
-            button.isEnabled = props.getBoolean("enabled")
+            val menu = props.getJSONArray("menu")
+            val primary = props.getBoolean("menu_on_press")
+            Menus.button(button, id, primary, menu)
+            button.isEnabled = props.getBoolean("enabled") && (!primary || menu.length() > 0)
             if (props.getString("role") == "destructive") {
                 val red = Palette.color(host.context(), "destructive")
                 if (look == "filled") {
@@ -348,7 +344,7 @@ internal abstract class ControlElement(host: Host, id: Int, growth: String) : El
     }
 
     /** A title on one side and a control on the other. */
-    private abstract class TitledControl(host: Host, id: Int) : ControlElement(host, id, "flexible") {
+    abstract class TitledControl(host: Host, id: Int) : ControlElement(host, id, "flexible") {
         val row = StackLayout(host.context(), true)
         val title = TextView(host.context())
 
@@ -438,45 +434,6 @@ internal abstract class ControlElement(host: Host, id: Int, growth: String) : El
                 segments.check(segments.getChildAt(selected).id)
             }
             applying = false
-        }
-    }
-
-    private class DateControl(host: Host, id: Int) : TitledControl(host, id) {
-        private val button = menuButton()
-        private val utc = TimeZone.getTimeZone("UTC")
-        private var date = 0L
-
-        init {
-            button.setOnClickListener { open() }
-            add(button, "fixed")
-        }
-
-        private fun open() {
-            val picker = MaterialDatePicker.Builder.datePicker()
-                .setTitleText(title.text)
-                .setSelection(date)
-                .build()
-            picker.addOnPositiveButtonClickListener { chosen ->
-                val day = GregorianCalendar(utc)
-                day.timeInMillis = chosen
-                val packed = day[Calendar.YEAR] * 10000 +
-                    (day[Calendar.MONTH] + 1) * 100 +
-                    day[Calendar.DAY_OF_MONTH]
-                Native.input(id, Native.CHANGE, Native.DATE, packed.toDouble(), null)
-            }
-            picker.show(host.activity().supportFragmentManager, "date")
-        }
-
-        override fun apply(props: JSONObject) {
-            setTitle(props.getString("title"))
-            val parts = props.getJSONObject("date")
-            val day = GregorianCalendar(utc)
-            day.clear()
-            day.set(parts.getInt("year"), parts.getInt("month") - 1, parts.getInt("day"))
-            date = day.timeInMillis
-            val format = DateFormat.getDateInstance(DateFormat.MEDIUM)
-            format.timeZone = utc
-            button.text = format.format(Date(date))
         }
     }
 

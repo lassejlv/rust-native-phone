@@ -17,10 +17,9 @@ use objc2_ui_kit::{
     UIAccessibilityTraitButton, UIAccessibilityTraitImage, UIBarButtonItem,
     UIFontTextStyleHeadline, UIFontTextStyleLargeTitle, UIGestureRecognizer,
     UILayoutConstraintAxis, UINavigationController, UINavigationControllerDelegate,
-    UINavigationItemLargeTitleDisplayMode, UIScrollView, UIScrollViewKeyboardDismissMode,
-    UISheetPresentationControllerDetent, UIStackView, UIStackViewAlignment,
-    UIStackViewSpacingUseDefault, UITabBarController, UITabBarControllerDelegate, UITabBarItem,
-    UIView, UIViewController,
+    UINavigationItemLargeTitleDisplayMode, UIScrollView, UISheetPresentationControllerDetent,
+    UIStackView, UIStackViewAlignment, UIStackViewSpacingUseDefault, UITabBarController,
+    UITabBarControllerDelegate, UITabBarItem, UIView, UIViewController,
 };
 use rust_native_phone_core::{
     Action, ActionSide, Align, Backend, Common, Config, Detent, Effect, EffectKind, Element, Node,
@@ -33,7 +32,7 @@ use crate::{
     effects,
     list::{ListHost, RowHost},
     page::{Backdrop, Edge, Page},
-    style,
+    scrolling, style,
 };
 
 /// Stretches a page's content to the bottom, but only if something in it can grow.
@@ -98,6 +97,7 @@ impl Mounted {
 /// Recognizes taps and long presses on views that aren't controls, once they are wanted.
 #[derive(Default)]
 pub(crate) struct Gestures {
+    menu: RefCell<Option<crate::menus::ContextMenu>>,
     tap: RefCell<Option<Gesture>>,
     hold: RefCell<Option<Gesture>>,
 }
@@ -108,7 +108,17 @@ struct Gesture {
 }
 
 impl Gestures {
-    pub(crate) fn set(&self, id: NodeId, view: &UIView, tap: bool, hold: bool) {
+    pub(crate) fn set(&self, id: NodeId, view: &UIView, tap: bool, hold: bool, titles: &[String]) {
+        if titles.is_empty() {
+            if let Some(menu) = self.menu.take() {
+                menu.detach(view);
+            }
+        } else {
+            self.menu
+                .borrow_mut()
+                .get_or_insert_with(|| crate::menus::ContextMenu::attach(id, view));
+        }
+        let hold = hold && titles.is_empty();
         for (gesture, wanted, make) in [
             (&self.tap, tap, Target::tap_recognizer as fn(&Target) -> _),
             (&self.hold, hold, Target::hold_recognizer),
@@ -390,6 +400,7 @@ impl Uikit {
     fn apply_page(&self, page: &Page, node: &Node) {
         match &node.element {
             Element::Screen(screen) => {
+                crate::search::apply(page, screen.search.as_ref());
                 let item = page.navigationItem();
                 item.setTitle(Some(&NSString::from_str(&screen.title)));
                 item.setLargeTitleDisplayMode(if screen.large_title {
@@ -526,11 +537,11 @@ impl Backend for Uikit {
                     _target: target,
                 }
             }
-            Element::Column(_) | Element::Row(_) => Mounted::Stack {
+            Element::Column(_) | Element::Row(_) | Element::Grid(_) => Mounted::Stack {
                 stack: new_stack(&node.element, mtm),
                 gestures: Gestures::default(),
             },
-            Element::Scroll(_) => new_scroll(mtm),
+            Element::Scroll(_) | Element::HorizontalScroll(_) => new_scroll(&node.element, mtm),
             Element::List(_) => Mounted::List(ListHost::new(mtm)),
             Element::Section(_) => Mounted::Section,
             Element::ListRow(_) => Mounted::Row(RowHost::new(mtm)),
@@ -551,10 +562,13 @@ impl Backend for Uikit {
                 }
             }
             (Mounted::Action { item, .. }, Element::Action(action)) => apply_action(item, action),
+            (Mounted::Stack { stack, .. }, Element::Grid(grid)) => {
+                scrolling::grid(stack, *grid, &self.stacked_views(node, tree));
+            }
             (Mounted::Stack { stack, gestures }, Element::Column(props) | Element::Row(props)) => {
                 apply_stack(stack, props, matches!(node.element, Element::Row(_)));
                 apply_surface(stack, props);
-                gestures.set(id, stack, props.tappable, props.holdable);
+                gestures.set(id, stack, props.tappable, props.holdable, &props.menu);
             }
             (
                 Mounted::Scroll {
@@ -562,11 +576,16 @@ impl Backend for Uikit {
                     stack,
                     gestures,
                 },
-                Element::Scroll(props),
+                Element::Scroll(props) | Element::HorizontalScroll(props),
             ) => {
-                apply_stack(stack, props, false);
+                apply_stack(
+                    stack,
+                    props,
+                    matches!(node.element, Element::HorizontalScroll(_)),
+                );
+                scrolling::keyboard(scroll, props.dismiss_keyboard_on_drag);
                 apply_surface(scroll, props);
-                gestures.set(id, scroll, props.tappable, props.holdable);
+                gestures.set(id, scroll, props.tappable, props.holdable, &props.menu);
             }
             (Mounted::List(list), Element::List(props)) => list.apply(id, props, self.mtm),
             (Mounted::Section, _) => self.mark_list(node.parent),
@@ -595,7 +614,6 @@ impl Backend for Uikit {
             row.cell()
                 .setAccessibilityLabel(Some(&NSString::from_str(text)), self.mtm);
         }
-        let _ = tree;
     }
 
     fn set_children(&self, id: NodeId, node: &Node, tree: &Tree) {
@@ -635,6 +653,8 @@ impl Backend for Uikit {
                 );
                 if matches!(node.element, Element::Row(_)) {
                     self.show_row(stack, id, node, tree, !hugged);
+                } else if let Element::Grid(grid) = node.element {
+                    scrolling::grid(stack, grid, &self.stacked_views(node, tree));
                 } else {
                     arrange(stack, &self.stacked_views(node, tree));
                 }
@@ -683,6 +703,10 @@ impl Backend for Uikit {
     fn focus(&self, id: NodeId) {
         self.focus.set(Some(id));
         self.flush_focus();
+    }
+
+    fn scroll_to(&self, container: NodeId, child: NodeId) {
+        scrolling::reveal(container, child);
     }
 
     fn perform(&self, effect: Effect) {
@@ -747,7 +771,7 @@ fn sheets(tree: &Tree) -> Vec<NodeId> {
 fn is_tappable(element: &Element) -> bool {
     matches!(
         element,
-        Element::Column(stack) | Element::Row(stack) | Element::Scroll(stack) if stack.tappable
+        Element::Column(stack) | Element::Row(stack) | Element::Scroll(stack) | Element::HorizontalScroll(stack) if stack.tappable
     )
 }
 
@@ -763,9 +787,9 @@ fn apply_action(item: &UIBarButtonItem, action: &Action) {
 fn new_stack(element: &Element, mtm: MainThreadMarker) -> Retained<UIStackView> {
     let stack = UIStackView::new(mtm);
     stack.setTranslatesAutoresizingMaskIntoConstraints(false);
-    stack.setLayoutMarginsRelativeArrangement(true);
+    stack.setLayoutMarginsRelativeArrangement(!matches!(element, Element::Grid(_)));
     stack.setInsetsLayoutMarginsFromSafeArea(false);
-    if matches!(element, Element::Row(_)) {
+    if matches!(element, Element::Row(_) | Element::HorizontalScroll(_)) {
         stack.setAxis(UILayoutConstraintAxis::Horizontal);
         let low = stack.heightAnchor().constraintEqualToConstant(0.0);
         low.setPriority(ROW_PRIORITY);
@@ -776,12 +800,13 @@ fn new_stack(element: &Element, mtm: MainThreadMarker) -> Retained<UIStackView> 
     stack
 }
 
-fn new_scroll(mtm: MainThreadMarker) -> Mounted {
+fn new_scroll(element: &Element, mtm: MainThreadMarker) -> Mounted {
+    let horizontal = matches!(element, Element::HorizontalScroll(_));
     let scroll = UIScrollView::new(mtm);
     scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
-    scroll.setAlwaysBounceVertical(true);
-    scroll.setKeyboardDismissMode(UIScrollViewKeyboardDismissMode::Interactive);
-    let stack = new_stack(&Element::Column(plain_stack()), mtm);
+    scroll.setAlwaysBounceVertical(!horizontal);
+    scroll.setAlwaysBounceHorizontal(horizontal);
+    let stack = new_stack(element, mtm);
     scroll.addSubview(&stack);
     let content = scroll.contentLayoutGuide();
     let frame = scroll.frameLayoutGuide();
@@ -798,27 +823,21 @@ fn new_scroll(mtm: MainThreadMarker) -> Mounted {
         stack
             .trailingAnchor()
             .constraintEqualToAnchor(&content.trailingAnchor()),
-        stack
-            .widthAnchor()
-            .constraintEqualToAnchor(&frame.widthAnchor()),
+        if horizontal {
+            stack
+                .heightAnchor()
+                .constraintEqualToAnchor(&frame.heightAnchor())
+        } else {
+            stack
+                .widthAnchor()
+                .constraintEqualToAnchor(&frame.widthAnchor())
+        },
     ];
     NSLayoutConstraint::activateConstraints(&NSArray::from_retained_slice(&constraints), mtm);
     Mounted::Scroll {
         scroll,
         stack,
         gestures: Gestures::default(),
-    }
-}
-
-fn plain_stack() -> Stack {
-    Stack {
-        spacing: 0.0,
-        padding: rust_native_phone_core::Insets::default(),
-        align: Align::Fill,
-        background: None,
-        radius: 0.0,
-        tappable: false,
-        holdable: false,
     }
 }
 

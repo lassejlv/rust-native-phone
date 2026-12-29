@@ -21,6 +21,10 @@ pub enum Element {
     Row(Stack),
     /// A column that scrolls.
     Scroll(Stack),
+    /// A row that scrolls sideways.
+    HorizontalScroll(Stack),
+    /// Equal-width cells arranged in rows.
+    Grid(crate::Grid),
     /// Empty space that pushes siblings apart.
     Spacer(Spacer),
     /// A thin line.
@@ -45,6 +49,8 @@ pub enum Element {
     Picker(Picker),
     /// A calendar date.
     DatePicker(DatePicker),
+    /// A wall-clock time.
+    TimePicker(crate::TimePicker),
     /// Progress towards a known end, or a spinner.
     Progress(Progress),
     /// Scrolling rows. Rows get native views when they first scroll into sight.
@@ -89,6 +95,7 @@ pub trait Props: Sized {
 }
 
 element! {
+    Grid(crate::Grid),
     Spacer(Spacer),
     Divider(Divider),
     Label(Label),
@@ -116,7 +123,10 @@ element! {
 impl Props for Stack {
     fn of(element: &mut Element) -> Option<&mut Self> {
         match element {
-            Element::Column(stack) | Element::Row(stack) | Element::Scroll(stack) => Some(stack),
+            Element::Column(stack)
+            | Element::Row(stack)
+            | Element::Scroll(stack)
+            | Element::HorizontalScroll(stack) => Some(stack),
             _ => None,
         }
     }
@@ -167,6 +177,10 @@ pub struct Insets {
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Stack {
+    /// Actions available on a long press.
+    pub menu: Vec<String>,
+    /// Hide the keyboard as soon as a scroll drag starts.
+    pub dismiss_keyboard_on_drag: bool,
     /// Points between children.
     pub spacing: f32,
     /// Points inside the edges.
@@ -186,6 +200,8 @@ pub struct Stack {
 impl Stack {
     pub(crate) fn new(align: Align) -> Self {
         Self {
+            dismiss_keyboard_on_drag: false,
+            menu: Vec::new(),
             spacing: 8.0,
             padding: Insets::default(),
             align,
@@ -348,6 +364,10 @@ pub enum ButtonStyle {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Button {
+    /// Commands offered by this button.
+    pub menu: Vec<String>,
+    /// Open the menu on a tap rather than on a long press.
+    pub menu_on_press: bool,
     /// The words on it.
     pub title: String,
     /// A symbol before the title.
@@ -486,6 +506,12 @@ pub struct DatePicker {
     pub title: String,
     /// The current date.
     pub date: Date,
+    /// Also pick the time when present.
+    pub time: Option<crate::Time>,
+    /// Earliest selectable day, inclusive.
+    pub min_date: Option<Date>,
+    /// Latest selectable day, inclusive.
+    pub max_date: Option<Date>,
 }
 
 /// Progress from 0 to 1, or a spinner when the end is unknown.
@@ -500,6 +526,8 @@ pub struct Progress {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct List {
+    /// Hide the keyboard as soon as a scroll drag starts.
+    pub dismiss_keyboard_on_drag: bool,
     /// Whether pulling down refreshes, and if so whether that is happening now.
     pub refreshing: Option<bool>,
 }
@@ -528,6 +556,8 @@ pub struct SwipeAction {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Row {
+    /// Actions available on a long press.
+    pub menu: Vec<String>,
     /// Whether it can be tapped.
     pub tappable: bool,
     /// Whether it can be held down.
@@ -547,6 +577,8 @@ pub struct Navigation {}
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Screen {
+    /// Search in the navigation bar.
+    pub search: Option<crate::Search>,
     /// The title in the bar.
     pub title: String,
     /// Whether the title starts large and shrinks on scroll.

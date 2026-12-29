@@ -12,6 +12,7 @@ internal object Native {
     const val REFRESH = 5
     const val LONG_PRESS = 6
     const val SWIPE = 16
+    const val MENU = 56
 
     const val NONE = 0
     const val TEXT = 1
@@ -19,6 +20,8 @@ internal object Native {
     const val NUMBER = 3
     const val INDEX = 4
     const val DATE = 5
+    const val TIME = 56
+    const val DATE_TIME = 57
 
     const val DONE = 0
     const val CANCELLED = 1

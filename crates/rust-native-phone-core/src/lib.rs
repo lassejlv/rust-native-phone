@@ -47,4 +47,5 @@ pub use secret::SecretError;
 pub use style::{Align, Color, TextAlign, TextStyle, Weight};
 pub use tester::Tester;
 pub use tree::{ListChanges, ListSection, Node, NodeId, Tree, list_changes};
+pub use view::{DateTime, Grid, Search, Time, TimePicker};
 pub use view::{Handle, ListBuilder, NavigationBuilder, Rows, Slot, TabsBuilder, Value, View};

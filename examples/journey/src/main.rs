@@ -1,18 +1,23 @@
 //! A journey planner with a sample timetable that works offline.
 
+mod trip_search;
+
 use rust_native_phone::{App, Color, Commands, Icon, TextStyle, View, Weight};
 
 #[derive(Default)]
 struct State {
     page: Option<Page>,
+    trip_search: trip_search::Search,
 }
 
 #[derive(Clone, Copy)]
 enum Page {
     Trip,
+    TripSearch,
 }
 
 enum Msg {
+    TripSearch(trip_search::Edit),
     Open(Page),
     Back,
 }
@@ -21,6 +26,7 @@ fn view(s: &State, v: &mut View<Msg>) {
     v.navigation(Msg::Back, |nav| {
         nav.screen("Journey", home).large_title();
         match s.page {
+            Some(Page::TripSearch) => trip_search::screen(&s.trip_search, nav),
             Some(Page::Trip) => {
                 nav.screen("Trip details", trip);
             }
@@ -46,6 +52,12 @@ fn home(v: &mut View<Msg>) {
             .on_tap(Msg::Open(Page::Trip));
         });
         list.section("Plan your trip", |rows| {
+            rows.row("trip-search", |v| {
+                v.icon(Icon::Search);
+                v.label("Find a departure");
+            })
+            .chevron()
+            .on_tap(Msg::Open(Page::TripSearch));
             rows.row("schedule", |v| {
                 v.icon(Icon::Clock);
                 v.label("View timetable");
@@ -73,8 +85,9 @@ fn trip(v: &mut View<Msg>) {
     });
 }
 
-fn update(s: &mut State, msg: Msg, _commands: &mut Commands<Msg>) {
+fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
     match msg {
+        Msg::TripSearch(edit) => trip_search::update(&mut s.trip_search, edit, commands),
         Msg::Open(page) => s.page = Some(page),
         Msg::Back => s.page = None,
     }

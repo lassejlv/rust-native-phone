@@ -14,8 +14,8 @@ use jni::{
     sys::{jboolean, jdouble, jint},
 };
 use rust_native_phone_core::{
-    App, Date, Event, FetchError, Lifecycle, Photo, PhotoError, Reply, Response, Runtime, Slot,
-    Value,
+    App, Date, DateTime, Event, FetchError, Lifecycle, Photo, PhotoError, Reply, Response, Runtime,
+    Slot, Time, Value,
 };
 
 use crate::{
@@ -131,6 +131,11 @@ extern "system" fn Java_dev_rustnative_phone_Native_input<'local>(
             3 => Value::Number(number),
             4 => Value::Index(whole(number)),
             5 => Value::Date(unpack_date(whole(number))),
+            56 => Value::Time(unpack_time(whole(number))),
+            57 => Value::DateTime(DateTime {
+                date: unpack_date(whole(number / 10_000.0)),
+                time: unpack_time(whole(number % 10_000.0)),
+            }),
             _ => Value::None,
         };
         send(Event::input(id.cast_unsigned(), slot, value));
@@ -149,8 +154,6 @@ fn whole(number: f64) -> usize {
 }
 
 fn slot_from(code: jint) -> Option<Slot> {
-    /// Codes from here on are positions of swipe actions.
-    const SWIPE: jint = 16;
     Some(match code {
         0 => Slot::Press,
         1 => Slot::Change,
@@ -159,8 +162,18 @@ fn slot_from(code: jint) -> Option<Slot> {
         4 => Slot::Back,
         5 => Slot::Refresh,
         6 => Slot::LongPress,
-        _ => Slot::Swipe(u8::try_from(code.checked_sub(SWIPE)?).ok()?),
+        16..=31 => Slot::Swipe(u8::try_from(code - 16).ok()?),
+        56 => Slot::Menu,
+        _ => return None,
     })
+}
+
+/// Kotlin sends minutes as `hhmm`, alone or appended to `yyyymmdd`.
+fn unpack_time(packed: usize) -> Time {
+    Time {
+        hour: u8::try_from(packed / 100).unwrap_or_default(),
+        minute: u8::try_from(packed % 100).unwrap_or_default(),
+    }
 }
 
 /// Kotlin sends dates as `yyyymmdd`.

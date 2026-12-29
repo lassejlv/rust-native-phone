@@ -19,6 +19,9 @@ pub enum Page {
     Buttons,
     Inputs,
     Choices,
+    Calendar,
+    Scrolling,
+    Menus,
     Progress,
     LongList,
     Dialogs,
@@ -32,11 +35,14 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 17] = [
         Self::Text,
         Self::Buttons,
         Self::Inputs,
         Self::Choices,
+        Self::Calendar,
+        Self::Scrolling,
+        Self::Menus,
         Self::Progress,
         Self::LongList,
         Self::Dialogs,
@@ -55,6 +61,9 @@ impl Page {
             Self::Buttons => "Buttons",
             Self::Inputs => "Text fields",
             Self::Choices => "Switches and pickers",
+            Self::Calendar => "Dates and times",
+            Self::Scrolling => "Scrolling and grids",
+            Self::Menus => "Search and menus",
             Self::Progress => "Progress and timers",
             Self::LongList => "Long list",
             Self::Dialogs => "Dialogs and sheets",
@@ -124,6 +133,7 @@ pub struct State {
     pub size: usize,
     pub theme: usize,
     pub date: Date,
+    pub controls: crate::controls::Demo,
     pub progress: f32,
     pub rows: u32,
     pub refreshing: bool,
@@ -166,6 +176,7 @@ impl Default for State {
                 day: 24,
             },
             progress: 0.3,
+            controls: crate::controls::Demo::default(),
             rows: 5000,
             refreshing: false,
             sheet: false,
@@ -196,6 +207,7 @@ pub enum Msg {
     Size(usize),
     Theme(usize),
     Date(Date),
+    Controls(crate::controls::Edit),
     StartProgress,
     Tick,
     Refresh,
@@ -250,6 +262,7 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
             }
         }
         Msg::Back => s.open = None,
+        Msg::Controls(edit) => crate::controls::update(&mut s.controls, edit, commands),
         Msg::Press => s.presses += 1,
         Msg::Name(text) => s.name = text,
         Msg::Email(text) => s.email = text,

@@ -33,6 +33,7 @@ internal class ScreenElement(host: Host, id: Int) : Element(host, id) {
         }
     }
     private var toolbar: MaterialToolbar? = null
+    private val search = NavigationSearch(id, bar)
     private var collapsing: CollapsingToolbarLayout? = null
     private var large = false
     private var hasBack = false
@@ -62,6 +63,7 @@ internal class ScreenElement(host: Host, id: Int) : Element(host, id) {
         } else {
             toolbar?.title = weighted(title)
         }
+        search.apply(props.optJSONObject("search"))
     }
 
     /** Text appearances can't change only the weight, so small titles carry it themselves. */

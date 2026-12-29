@@ -167,6 +167,18 @@ impl Backend for Views {
         });
     }
 
+    fn scroll_to(&self, container: NodeId, child: NodeId) {
+        call(|env, host| {
+            env.call_method(
+                host,
+                jni_str!("scrollTo"),
+                jni_sig!("(II)V"),
+                &[java_id(container), java_id(child)],
+            )?;
+            Ok(())
+        });
+    }
+
     fn perform(&self, effect: Effect) {
         call(|env, host| perform(env, host, &effect));
     }

@@ -6,13 +6,17 @@
 
 mod application;
 mod backend;
+mod calendar;
 mod controls;
 mod effects;
 mod images;
 mod list;
+mod menus;
 mod notifications;
 mod page;
 mod photos;
+mod scrolling;
+mod search;
 mod secrets;
 mod style;
 

@@ -15,12 +15,12 @@ use objc2_ui_kit::{
     NSIndexPathUIKitAdditions, NSLayoutConstraint, NSObjectUIAccessibility,
     UIAccessibilityTraitButton, UIAccessibilityTraitNone, UIContextualAction,
     UIContextualActionStyle, UIControlEvents, UIListContentConfiguration,
-    UIListContentTextTransform, UIRefreshControl, UIScrollViewDelegate,
-    UIScrollViewKeyboardDismissMode, UIStackView, UIStackViewAlignment,
-    UISwipeActionsConfiguration, UITableView, UITableViewAutomaticDimension, UITableViewCell,
-    UITableViewCellAccessoryType, UITableViewCellSelectionStyle, UITableViewCellStyle,
-    UITableViewDataSource, UITableViewDelegate, UITableViewHeaderFooterView,
-    UITableViewRowAnimation, UITableViewSelfSizingInvalidation, UITableViewStyle, UIView,
+    UIListContentTextTransform, UIRefreshControl, UIScrollViewDelegate, UIStackView,
+    UIStackViewAlignment, UISwipeActionsConfiguration, UITableView, UITableViewAutomaticDimension,
+    UITableViewCell, UITableViewCellAccessoryType, UITableViewCellSelectionStyle,
+    UITableViewCellStyle, UITableViewDataSource, UITableViewDelegate, UITableViewHeaderFooterView,
+    UITableViewRowAnimation, UITableViewScrollPosition, UITableViewSelfSizingInvalidation,
+    UITableViewStyle, UIView,
 };
 use rust_native_phone_core::{
     Element, List, ListSection, NodeId, Role, Row, Slot, Tree, Value, list_changes,
@@ -53,7 +53,6 @@ impl ListHost {
             UITableViewStyle::InsetGrouped,
         );
         table.setTranslatesAutoresizingMaskIntoConstraints(false);
-        table.setKeyboardDismissMode(UIScrollViewKeyboardDismissMode::Interactive);
         table.setSelfSizingInvalidation(
             UITableViewSelfSizingInvalidation::EnabledIncludingConstraints,
         );
@@ -73,6 +72,7 @@ impl ListHost {
     }
 
     pub(crate) fn apply(&self, id: NodeId, list: &List, mtm: MainThreadMarker) {
+        crate::scrolling::keyboard(&self.table, list.dismiss_keyboard_on_drag);
         let mut refresh = self.refresh.borrow_mut();
         let Some(refreshing) = list.refreshing else {
             if refresh.take().is_some() {
@@ -89,6 +89,30 @@ impl ListHost {
         });
         if !refreshing && control.isRefreshing() {
             control.endRefreshing();
+        }
+    }
+
+    pub(crate) fn reveal(&self, id: NodeId, animated: bool) {
+        let found = self
+            .source
+            .ivars()
+            .sections
+            .borrow()
+            .iter()
+            .enumerate()
+            .find_map(|(section, group)| {
+                let row = group.rows.iter().position(|row| *row == id)?;
+                Some(NSIndexPath::indexPathForRow_inSection(
+                    row.cast_signed(),
+                    section.cast_signed(),
+                ))
+            });
+        if let Some(path) = found {
+            self.table.scrollToRowAtIndexPath_atScrollPosition_animated(
+                &path,
+                UITableViewScrollPosition::None,
+                animated,
+            );
         }
     }
 
@@ -234,7 +258,8 @@ impl RowHost {
 
     /// The table itself reports taps, so only long presses need a recognizer.
     pub(crate) fn apply(&self, id: NodeId, row: &Row) {
-        self.gestures.set(id, &self.cell, false, row.holdable);
+        self.gestures
+            .set(id, &self.cell, false, row.holdable, &row.menu);
         self.cell.setSelectionStyle(if row.tappable {
             UITableViewCellSelectionStyle::Default
         } else {

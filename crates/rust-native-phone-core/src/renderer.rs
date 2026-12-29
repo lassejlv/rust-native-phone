@@ -32,6 +32,9 @@ pub trait Backend {
     /// Open the keyboard for a text field.
     fn focus(&self, id: NodeId);
 
+    /// Bring a descendant of a scroll view or a row in a list into view.
+    fn scroll_to(&self, container: NodeId, child: NodeId);
+
     /// Do something outside the view tree.
     fn perform(&self, effect: Effect);
 

@@ -51,12 +51,13 @@ internal class StackElement(host: Host, id: Int, horizontal: Boolean) : Element(
             clip(view, radius)
             val tappable = props.getBoolean("tappable")
             val holdable = props.getBoolean("holdable")
-            view.foreground = if (tappable || holdable) Palette.ripple(view) else null
+            val menu = props.getJSONArray("menu")
+            view.foreground = if (tappable || holdable || menu.length() > 0) Palette.ripple(view) else null
             view.setOnClickListener(
                 if (tappable) View.OnClickListener { Native.send(id, Native.PRESS) } else null
             )
             view.isClickable = tappable
-            Native.hold(view, id, holdable)
+            Menus.context(view, id, holdable, menu)
         }
 
         fun clip(view: View, pixels: Float) {
