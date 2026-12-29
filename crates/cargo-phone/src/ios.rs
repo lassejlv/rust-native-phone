@@ -30,6 +30,8 @@ impl Mode {
     }
 }
 
+mod activity;
+
 /// Xcode's tools, even when `xcode-select` points somewhere else.
 #[derive(Debug)]
 pub(crate) struct Xcode {
@@ -172,14 +174,17 @@ fn build_bundle(
     if args.release {
         cargo.arg("--release");
     }
+    let mut flags = activity::link(project, xcode, place, triple, args)?;
     if !args.device {
-        cargo.arg("--");
         for (section, file) in simulated_entitlements(project, xcode, None)? {
-            cargo.arg("-C").arg(format!(
-                "link-arg=-Wl,-sectcreate,__TEXT,{section},{}",
+            flags.push(format!(
+                "-Clink-arg=-Wl,-sectcreate,__TEXT,{section},{}",
                 file.display()
             ));
         }
+    }
+    if !flags.is_empty() {
+        cargo.arg("--").args(flags);
     }
     cargo
         .env("IPHONEOS_DEPLOYMENT_TARGET", &project.config.ios.minimum)
@@ -360,6 +365,9 @@ fn info_plist(project: &Project, mode: Mode, xcode: &Xcode) -> Result<Dictionary
     bundle::merge(&mut info, &config.ios.info_plist)?;
     if let Some(env) = entitlements(project, None, mode)?.get("aps-environment") {
         info.insert("RNPAPNsEnvironment".into(), env.clone());
+    }
+    if config.ios.live_activity.is_some() {
+        info.insert("NSSupportsLiveActivities".into(), true.into());
     }
     Ok(info)
 }

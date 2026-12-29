@@ -1,5 +1,6 @@
 //! Every control and phone API on its own screen.
 
+mod activities;
 mod native;
 mod pages;
 mod push;

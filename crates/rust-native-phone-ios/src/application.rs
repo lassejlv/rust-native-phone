@@ -203,6 +203,7 @@ define_class!(
             window.setRootViewController(Some(runtime.backend().root()));
             window.makeKeyAndVisible();
             if runtime.backend().begin() {
+                crate::activity::observe();
                 runtime.start();
             }
             self.ivars().window.get_or_init(|| window);

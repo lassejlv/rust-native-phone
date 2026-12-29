@@ -4,6 +4,7 @@
 //! crate that are useful in app code.
 #![cfg(target_os = "ios")]
 
+mod activity;
 mod application;
 mod backend;
 mod controls;

@@ -5,6 +5,7 @@ import WidgetKit
 struct JourneyWidgets: WidgetBundle {
     var body: some Widget {
         DepartureWidget()
+        TripWidget()
     }
 }
 

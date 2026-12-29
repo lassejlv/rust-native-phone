@@ -66,6 +66,8 @@ fn hex(text: &str) -> Result<u32> {
 pub(crate) struct Ios {
     /// The oldest iOS the app runs on.
     pub minimum: String,
+    /// The app's Swift ActivityAttributes definition, shared with its widget.
+    pub live_activity: Option<LiveActivity>,
     /// Extra keys for `Info.plist`, such as permission texts.
     pub info_plist: serde_json::Map<String, serde_json::Value>,
     /// Name of the certificate for real iPhones. Defaults to the first development one.
@@ -86,6 +88,7 @@ impl Default for Ios {
     fn default() -> Self {
         Self {
             minimum: "17.0".to_owned(),
+            live_activity: None,
             info_plist: serde_json::Map::new(),
             identity: None,
             profile: None,
@@ -117,6 +120,13 @@ pub(crate) struct Extension {
     pub entitlements: Plist,
     #[serde(default)]
     pub resources: Vec<PathBuf>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LiveActivity {
+    pub attributes: String,
+    pub sources: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
