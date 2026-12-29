@@ -149,6 +149,14 @@ impl<S: 'static, M: 'static> Tester<S, M> {
             .is_some()
     }
 
+    /// Inspect a screen's bar setting by key or title, including screens lower in the stack.
+    pub fn navigation_bar_hidden(&self, name: &str) -> Option<bool> {
+        let id = self.find(|node, _, _| {
+            matches!(&node.element, Element::Screen(screen) if node.key == name || screen.title == name)
+        })?;
+        Some(self.runtime.renderer().tree().navigation_bar_hidden(id))
+    }
+
     /// Inspect a map's current coordinates, lines and camera by its key.
     pub fn map(&self, key: &str) -> Option<crate::Map> {
         let tree = self.runtime.renderer().tree();
@@ -447,8 +455,10 @@ impl<S: 'static, M: 'static> Tester<S, M> {
     /// If only the first screen is showing.
     #[track_caller]
     pub fn go_back(&mut self) {
-        let navigation = self.find(|node, tree, _| {
-            matches!(node.element, Element::Navigation(_)) && screens(node, tree) > 1
+        let navigation = self.find(|node, tree, id| {
+            matches!(node.element, Element::Navigation(_))
+                && screens(node, tree) > 1
+                && crate::location::visible(tree, id)
         });
         if navigation.is_none() && self.cover().is_some() {
             return;
@@ -834,6 +844,10 @@ impl<S: 'static, M: 'static> Tester<S, M> {
             matches: &impl Fn(&Node, &Tree, NodeId) -> bool,
         ) -> Option<NodeId> {
             let node = tree.get(id)?;
+            if matches!(node.element, Element::Action(_)) && tree.navigation_bar_hidden(node.parent)
+            {
+                return None;
+            }
             let inside = node
                 .children
                 .iter()
@@ -932,6 +946,7 @@ fn own_text(tree: &Tree, id: NodeId) -> Vec<&str> {
         Element::Picker(picker) => vec![&picker.title],
         Element::DatePicker(picker) => vec![&picker.title],
         Element::TimePicker(picker) => vec![&picker.title],
+        Element::Screen(_) if tree.navigation_bar_hidden(id) => Vec::new(),
         Element::Screen(screen) => match &screen.search {
             None => vec![&screen.title],
             Some(search) => vec![&screen.title, &search.placeholder, &search.text],

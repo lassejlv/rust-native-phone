@@ -4,8 +4,8 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_se
 use objc2_core_foundation::CGRect;
 use objc2_foundation::{NSArray, NSObject};
 use objc2_ui_kit::{
-    NSLayoutConstraint, UIResponder, UIScrollView, UIScrollViewContentInsetAdjustmentBehavior,
-    UIView,
+    NSLayoutConstraint, UILayoutConstraintAxis, UILayoutPriorityFittingSizeLevel, UIResponder,
+    UIScrollView, UIScrollViewContentInsetAdjustmentBehavior, UIStackView, UIView,
 };
 use rust_native_phone_core::{Align, Bar, Common, Element, Node, Tree};
 
@@ -143,6 +143,13 @@ impl LayersView {
                 _ => view.centerXAnchor().constraintEqualToAnchor(&center_x),
             });
             if child.common.width.is_none() {
+                if let Some(row) = view.downcast_ref::<UIStackView>()
+                    && row.axis() == UILayoutConstraintAxis::Horizontal
+                {
+                    let fit = row.widthAnchor().constraintEqualToConstant(0.0);
+                    fit.setPriority(UILayoutPriorityFittingSizeLevel);
+                    constraints.push(fit);
+                }
                 constraints.extend([
                     view.leadingAnchor()
                         .constraintGreaterThanOrEqualToAnchor(&leading),

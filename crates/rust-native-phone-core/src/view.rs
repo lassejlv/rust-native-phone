@@ -549,6 +549,7 @@ impl<M: 'static> View<M> {
 fn draft(element: Element) -> Draft {
     Draft {
         element,
+        navigation_bar_hidden: false,
         common: Common::default(),
         key: String::new(),
         children: Vec::new(),
@@ -915,6 +916,13 @@ impl<M: 'static> Handle<'_, M, Row> {
 }
 
 impl<M: 'static> Handle<'_, M, Screen> {
+    /// Hide this screen's title, actions and search field without disabling native Back.
+    /// Use [`View::layers`] for floating controls and provide a visible way back too.
+    pub fn navigation_bar_hidden(self, hidden: bool) -> Self {
+        self.view.drafts[self.index].navigation_bar_hidden = hidden;
+        self
+    }
+
     /// Start with a large title that shrinks on scroll.
     pub fn large_title(self) -> Self {
         self.set(|screen| screen.large_title = true)

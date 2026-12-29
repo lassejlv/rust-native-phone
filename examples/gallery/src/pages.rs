@@ -34,6 +34,10 @@ pub fn app(s: &State, v: &mut View<Msg>) {
     v.navigation(Msg::Back, |nav| {
         home(s, nav);
         let Some(page) = s.open else { return };
+        if page == Page::MapControls {
+            s.map_controls.screen(nav);
+            return;
+        }
         if matches!(page, Page::Calendar | Page::Scrolling | Page::Menus) {
             crate::controls::screen(page, &s.controls, nav);
             return;
@@ -110,6 +114,7 @@ fn content(page: Page, s: &State, v: &mut View<Msg>) {
         Page::Nfc => s.radios.nfc(v),
         Page::BackgroundLocation => s.background_location.view(v),
         Page::LongList
+        | Page::MapControls
         | Page::Adaptive
         | Page::Reorder
         | Page::Layers

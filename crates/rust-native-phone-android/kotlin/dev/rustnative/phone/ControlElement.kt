@@ -154,6 +154,10 @@ internal abstract class ControlElement(host: Host, id: Int, growth: String) : El
                 }
                 frame.addView(button, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             }
+            val targetHeight = if (iconOnly && height >= 0) MATCH_PARENT else WRAP_CONTENT
+            if (button.layoutParams.height != targetHeight) {
+                button.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, targetHeight)
+            }
             button.text = title
             if (props.isNull("icon")) {
                 button.icon = null

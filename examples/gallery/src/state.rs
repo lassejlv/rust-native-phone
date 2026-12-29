@@ -24,6 +24,7 @@ pub enum Page {
     Calendar,
     Scrolling,
     Adaptive,
+    MapControls,
     Menus,
     Progress,
     Motion,
@@ -59,7 +60,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 41] = [
+    pub const ALL: [Self; 42] = [
         Self::Bundle,
         Self::Text,
         Self::Styling,
@@ -69,6 +70,7 @@ impl Page {
         Self::Calendar,
         Self::Scrolling,
         Self::Adaptive,
+        Self::MapControls,
         Self::Menus,
         Self::Progress,
         Self::Motion,
@@ -114,6 +116,7 @@ impl Page {
             Self::Calendar => "Dates and times",
             Self::Scrolling => "Scrolling and grids",
             Self::Adaptive => "Adaptive layout",
+            Self::MapControls => "Floating map controls",
             Self::Menus => "Search and menus",
             Self::Progress => "Progress and timers",
             Self::Motion => "Motion",
@@ -195,6 +198,7 @@ fn search(word: &str) -> Request {
 #[derive(Debug)]
 pub struct State {
     pub layers: crate::layers::State,
+    pub map_controls: crate::map_controls::State,
     pub links: crate::links::State,
     pub account: crate::account::Account,
     pub biometrics: crate::biometrics::State,
@@ -255,6 +259,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             layers: crate::layers::State::default(),
+            map_controls: crate::map_controls::State::default(),
             links: crate::links::State::default(),
             open: None,
             account: crate::account::Account::default(),
@@ -313,6 +318,7 @@ impl Default for State {
 #[derive(Debug)]
 pub enum Msg {
     Layers(crate::layers::Message),
+    MapControls(crate::map_controls::Msg),
     Link(String),
     PreviewLink(String),
     Maps(crate::maps::Msg),
@@ -432,6 +438,7 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Push(message) => crate::push::update(&mut s.push, message, commands),
         Msg::Translations(msg) => crate::translations::update(&mut s.translations, msg, commands),
         Msg::Layers(message) => s.layers.update(message),
+        Msg::MapControls(message) => s.map_controls.update(message),
         Msg::Motion(msg) => s.motion.update(msg),
         Msg::Gestures(msg) => s.gestures.update(msg),
         Msg::Accessibility(msg) => s.accessibility.update(msg, commands),
@@ -439,6 +446,7 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Metric(metric) => s.metric = metric,
         Msg::Back => match s.open.take() {
             Some(Page::Adaptive) => s.metric = None,
+            Some(Page::MapControls) => s.map_controls = crate::map_controls::State::default(),
             Some(Page::Biometrics) => s.biometrics.close(commands),
             Some(Page::Streaming) => s.streaming.cancel(commands),
             Some(Page::Work) => s.work.cancel(commands),
