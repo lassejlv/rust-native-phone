@@ -156,6 +156,7 @@ pub trait Program {
 pub struct Outcome {
     pub effects: Vec<Effect>,
     pub focus: Option<String>,
+    pub scroll: Option<String>,
 }
 
 pub(crate) struct Running<S, M> {
@@ -250,6 +251,9 @@ impl<S: 'static, M: 'static> Running<S, M> {
     fn collect(&mut self, commands: Commands<M>, outcome: &mut Outcome) {
         if commands.focus.is_some() {
             outcome.focus = commands.focus;
+        }
+        if commands.scroll.is_some() {
+            outcome.scroll = commands.scroll;
         }
         for Pending { kind, reply } in commands.pending {
             self.last_token = self.last_token.wrapping_add(1);

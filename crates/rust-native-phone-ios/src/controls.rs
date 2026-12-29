@@ -2,14 +2,13 @@ use std::{cell::Cell, rc::Rc};
 
 use block2::RcBlock;
 use objc2::{
-    AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
+    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::Retained,
     runtime::{AnyObject, NSObjectProtocol, ProtocolObject, Sel},
     sel,
 };
 use objc2_foundation::{
-    NSArray, NSAttributedStringKey, NSCalendar, NSCalendarIdentifierGregorian, NSCalendarUnit,
-    NSDate, NSDateComponents, NSDictionary, NSObject, NSString, ns_string,
+    NSArray, NSAttributedStringKey, NSDictionary, NSObject, NSString, ns_string,
 };
 use objc2_quartz_core::kCACornerCurveContinuous;
 use objc2_ui_kit::{
@@ -17,19 +16,17 @@ use objc2_ui_kit::{
     NSTextAlignment, UIAction, UIActivityIndicatorView, UIActivityIndicatorViewStyle,
     UIBarButtonItem, UIBarButtonItemStyle, UIButton, UIButtonConfiguration,
     UIButtonConfigurationSize, UIColor, UIContentSizeCategoryAdjusting, UIControl, UIControlEvents,
-    UIDatePicker, UIDatePickerMode, UIDatePickerStyle, UIFont, UIGestureRecognizer,
-    UIGestureRecognizerState, UIImageSymbolConfiguration, UIImageView, UIKeyboardType, UILabel,
-    UILayoutConstraintAxis, UILongPressGestureRecognizer, UIMenu, UIMenuElement,
-    UIMenuElementState, UIProgressView, UIReturnKeyType, UIScrollViewDelegate, UISegmentedControl,
-    UISlider, UIStackView, UIStackViewAlignment, UISwitch, UITapGestureRecognizer,
-    UITextAutocapitalizationType, UITextAutocorrectionType, UITextField, UITextFieldDelegate,
-    UITextFieldViewMode, UITextInputTraits, UITextView, UITextViewDelegate, UIView,
-    UIViewContentMode,
+    UIDatePicker, UIDatePickerStyle, UIFont, UIGestureRecognizer, UIGestureRecognizerState,
+    UIImageSymbolConfiguration, UIImageView, UIKeyboardType, UILabel, UILayoutConstraintAxis,
+    UILongPressGestureRecognizer, UIMenu, UIMenuElement, UIMenuElementState, UIProgressView,
+    UIReturnKeyType, UIScrollViewDelegate, UISegmentedControl, UISlider, UIStackView,
+    UIStackViewAlignment, UISwitch, UITapGestureRecognizer, UITextAutocapitalizationType,
+    UITextAutocorrectionType, UITextField, UITextFieldDelegate, UITextFieldViewMode,
+    UITextInputTraits, UITextView, UITextViewDelegate, UIView, UIViewContentMode,
 };
 use rust_native_phone_core::{
-    Button, ButtonStyle, Date, DatePicker, Element, IconView, Keyboard, Label, Node, NodeId,
-    Picker, PickerStyle, Progress, Role, Slider, Slot, TextAlign, TextArea, TextField, TextStyle,
-    Toggle, Tree, Value,
+    Button, ButtonStyle, Element, IconView, Keyboard, Label, Node, NodeId, Picker, PickerStyle,
+    Progress, Role, Slider, Slot, TextAlign, TextArea, TextField, TextStyle, Toggle, Tree, Value,
 };
 
 use crate::{
@@ -55,10 +52,7 @@ pub(crate) enum Control {
     Drawing(Retained<PaintView>),
     Icon(Retained<UIImageView>),
     Image(Rc<Picture>),
-    Button(
-        Retained<UIButton>,
-        #[expect(dead_code, reason = "controls don't retain targets")] Retained<Target>,
-    ),
+    Button(Retained<UIButton>, Retained<Target>),
     TextField(
         Retained<UITextField>,
         #[expect(dead_code, reason = "controls don't retain targets")] Retained<Target>,
@@ -166,10 +160,10 @@ impl Control {
                 }
             }
             Element::Picker(_) => new_picker(id, mtm),
-            Element::DatePicker(_) => {
+            Element::DatePicker(_) | Element::TimePicker(_) => {
                 let row = Titled::new(mtm);
                 let picker = UIDatePicker::new(mtm);
-                picker.setDatePickerMode(UIDatePickerMode::Date);
+                crate::calendar::configure(&picker);
                 picker.setPreferredDatePickerStyle(UIDatePickerStyle::Compact);
                 let target = Target::new(id, mtm);
                 target.listen(&picker, sel!(change:), UIControlEvents::ValueChanged);
@@ -248,7 +242,14 @@ impl Control {
             (Self::Drawing(view), Element::Drawing(props)) => view.apply(props),
             (Self::Icon(view), Element::Icon(props)) => apply_icon(view, props),
             (Self::Image(picture), Element::Image(props)) => picture.apply(props, &node.common),
-            (Self::Button(button, _), Element::Button(props)) => apply_button(button, props),
+            (Self::Button(button, target), Element::Button(props)) => {
+                apply_button(button, props);
+                let menu = (!props.menu.is_empty())
+                    .then(|| crate::menus::menu(*target.ivars(), &props.menu, button.mtm()));
+                button.setMenu(menu.as_deref());
+                button.setShowsMenuAsPrimaryAction(props.menu_on_press);
+                button.setEnabled(props.enabled && (!props.menu_on_press || menu.is_some()));
+            }
             (Self::TextField(field, _), Element::TextField(props)) => {
                 apply_text_field(field, props)
             }
@@ -273,7 +274,18 @@ impl Control {
                 Element::Picker(props),
             ) => apply_picker(*id, row, menu, segments, props),
             (Self::DatePicker { row, picker, .. }, Element::DatePicker(props)) => {
-                apply_date_picker(row, picker, props);
+                row.set_title(&props.title);
+                crate::calendar::apply(
+                    picker,
+                    Some(props.date),
+                    props.time,
+                    props.min_date,
+                    props.max_date,
+                );
+            }
+            (Self::DatePicker { row, picker, .. }, Element::TimePicker(props)) => {
+                row.set_title(&props.title);
+                crate::calendar::apply(picker, None, Some(props.time), None, None);
             }
             (Self::Progress { bar, spinner, .. }, Element::Progress(props)) => {
                 apply_progress(bar, spinner, *props);
@@ -303,7 +315,7 @@ impl Control {
             Self::Picker { segments, .. } => usize::try_from(segments.selectedSegmentIndex())
                 .ok()
                 .map(Value::Index),
-            Self::DatePicker { picker, .. } => date_from(&picker.date()).map(Value::Date),
+            Self::DatePicker { picker, .. } => crate::calendar::value(picker),
             _ => None,
         }
     }
@@ -598,7 +610,6 @@ fn apply_button(button: &UIButton, props: &Button) {
         configuration.setBaseForegroundColor(Some(&UIColor::systemRedColor()));
     }
     button.setConfiguration(Some(&configuration));
-    button.setEnabled(props.enabled);
 }
 
 fn apply_text_field(field: &UITextField, props: &TextField) {
@@ -730,37 +741,6 @@ fn apply_picker(
         .collect();
     let children = NSArray::from_retained_slice(&actions);
     menu.setMenu(Some(&UIMenu::menuWithChildren(&children, mtm)));
-}
-
-fn gregorian() -> Retained<NSCalendar> {
-    // SAFETY: The identifier is a constant that Foundation sets before the app launches.
-    let identifier = unsafe { NSCalendarIdentifierGregorian };
-    NSCalendar::initWithCalendarIdentifier(NSCalendar::alloc(), identifier)
-        .expect("Foundation always has the Gregorian calendar")
-}
-
-fn date_from(date: &NSDate) -> Option<Date> {
-    let units = NSCalendarUnit::Year | NSCalendarUnit::Month | NSCalendarUnit::Day;
-    let parts = gregorian().components_fromDate(units, date);
-    Some(Date {
-        year: i32::try_from(parts.year()).ok()?,
-        month: u8::try_from(parts.month()).ok()?,
-        day: u8::try_from(parts.day()).ok()?,
-    })
-}
-
-fn apply_date_picker(row: &Titled, picker: &UIDatePicker, props: &DatePicker) {
-    row.set_title(&props.title);
-    if date_from(&picker.date()) == Some(props.date) {
-        return;
-    }
-    let parts = NSDateComponents::new();
-    parts.setYear(isize::try_from(props.date.year).unwrap_or(1970));
-    parts.setMonth(isize::from(props.date.month));
-    parts.setDay(isize::from(props.date.day));
-    if let Some(date) = gregorian().dateFromComponents(&parts) {
-        picker.setDate(&date);
-    }
 }
 
 fn apply_progress(bar: &UIProgressView, spinner: &UIActivityIndicatorView, props: Progress) {

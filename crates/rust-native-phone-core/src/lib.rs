@@ -65,4 +65,5 @@ pub use tester::Tester;
 pub use tree::{ListChanges, ListSection, Node, NodeId, Tree, list_changes};
 pub use view::layers::{Bar, DragSheet, Layer, Layers};
 pub use view::map::{Coordinate, Map, MapBuilder, MapCamera, MapLine, MapStyle};
+pub use view::{DateTime, Grid, Search, Time, TimePicker};
 pub use view::{Handle, ListBuilder, NavigationBuilder, Rows, Slot, TabsBuilder, Value, View};

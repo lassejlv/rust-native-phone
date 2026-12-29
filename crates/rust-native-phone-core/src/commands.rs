@@ -24,6 +24,7 @@ pub(crate) struct Pending<M> {
 pub struct Commands<M> {
     pub(crate) pending: Vec<Pending<M>>,
     pub(crate) focus: Option<String>,
+    pub(crate) scroll: Option<String>,
     sender: Sender<M>,
 }
 
@@ -40,6 +41,7 @@ impl<M: 'static> Commands<M> {
         Self {
             pending: Vec::new(),
             focus: None,
+            scroll: None,
             sender,
         }
     }
@@ -85,6 +87,13 @@ impl<M: 'static> Commands<M> {
     /// Put the insertion point in the text field with this key and open the keyboard.
     pub fn focus(&mut self, key: impl Into<String>) {
         self.focus = Some(key.into());
+    }
+
+    /// Reveal the keyed child in its nearest scroll view or list after rendering.
+    ///
+    /// The last request wins. An absent key or non-scrolling target does nothing.
+    pub fn scroll_to(&mut self, key: impl Into<String>) {
+        self.scroll = Some(key.into());
     }
 
     /// Close the keyboard.

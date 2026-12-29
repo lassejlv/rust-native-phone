@@ -90,7 +90,8 @@ internal class PageView(context: Context) : FrameLayout(context) {
         private const val PADDING = 16
         private const val SPACING = 12
 
-        fun scrolls(element: Element?): Boolean = element is ListElement || element is ScrollElement
+        fun scrolls(element: Element?): Boolean =
+            element is ListElement || (element is ScrollElement && !element.horizontal)
 
         private fun fills(element: Element?): Boolean =
             element is NavigationElement || element is TabsElement || element is LayersElement
@@ -98,7 +99,7 @@ internal class PageView(context: Context) : FrameLayout(context) {
         private fun insetScroll(element: Element?, top: Int, bottom: Int) {
             when (element) {
                 is ListElement -> element.inset(top, bottom)
-                is ScrollElement -> element.inset(top, bottom)
+                is ScrollElement -> if (!element.horizontal) element.inset(top, bottom)
             }
         }
 

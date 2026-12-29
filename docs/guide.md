@@ -7,6 +7,7 @@
 | `v.column(\|v\| …)`, `v.row(\|v\| …)` | Children below or beside each other |
 | `v.layers(\|v\| …)` | Children on top of each other, back to front |
 | `v.scroll(\|v\| …)` | A column that scrolls |
+| `v.horizontal_scroll(\|v\| …)`, `v.grid(3, \|v\| …)` | A sideways scrolling row, a three-column grid |
 | `v.spacer()`, `v.divider()` | Spare space, a line |
 | `v.label("Hi")` | Text, sized from the platform's type scale |
 | `v.rich_label(\|text\| …)` | A label with several styles and inline links |
@@ -15,11 +16,13 @@
 | `v.image("photo.png")`, `v.image(&user.picture_url)` | A picture from the assets folder, the web or a file |
 | `v.map(style, \|map\| …)` | A native map with lines and tappable marker views |
 | `v.button("Save", Msg::Save)` | A button |
+| `v.menu_button("More", [("Copy", Msg::Copy)])` | A button that opens a menu |
 | `v.text_field(&s.name, Msg::Name)`, `v.text_area(…)` | Editable text |
 | `v.toggle("Wi-Fi", s.on, Msg::On)` | A switch |
 | `v.slider(s.volume, 0.0..=1.0, Msg::Volume)` | A slider |
 | `v.picker("Size", ["S", "M"], s.size, Msg::Size)` | A menu, or `.segmented()` |
 | `v.date_picker("Due", s.due, Msg::Due)` | The platform's calendar |
+| `v.time_picker("At", s.time, Msg::Time)`, `v.date_time_picker("Start", s.start, Msg::Start)` | A clock, or both a day and a time |
 | `v.progress(0.4)`, `v.spinner()` | Progress |
 | `v.list(\|list\| …)` | Grouped rows with swipe actions and pull to refresh |
 | `v.router(&s.router, Msg::Back, \|route, nav\| …)` | A stack of screens with a bar and a way back |
@@ -116,6 +119,55 @@ v.button("Refresh", Msg::Refresh)
 Use `.pressed(Pressed::Dim)` or `.pressed(Pressed::Scale)` on a button or a stack or list row with `.on_tap` or `.on_long_press`. Lifting or cancelling releases it. Opacity alone doesn't disable a control.
 
 With Reduce Motion on iOS or animations turned off on Android, updates are immediate, placeholders are still and presses dim instead of scaling. `Tester::motion("minutes")` returns the requested settings and target number without waiting. Call `.reduced()` on the settings to check the reduced variant. Try **Motion** in Gallery or **Departure updates** in Journey.
+### Dates and times
+
+```rust,ignore
+let first = Date { year: 2027, month: 5, day: 1 };
+let last = Date { day: 31, ..first };
+v.date_picker("Day", s.start.date, Msg::Day).min_date(first).max_date(last);
+v.time_picker("At", s.start.time, Msg::Time);
+v.date_time_picker("Start", s.start, Msg::Start).min_date(first).max_date(last);
+```
+
+`DateTime { date: first, time: Time { hour: 9, minute: 12 } }` means 09:12 on that day, without a time zone. The phone chooses a 12- or 24-hour clock. Both bounds are optional and include the entire day. A selection outside them displays the nearest allowed day without changing app state. The minimum must not exceed the maximum.
+
+iOS edits either part of the combined picker in place. Android asks for the day, then the time. Cancelling either dialog leaves the value alone. In tests use `pick_date`, `pick_time` or `pick_date_time` with the control's title and the new value.
+
+### Scrolling and grids
+
+```rust,ignore
+v.horizontal_scroll(|v| {
+    for day in 1..=14 {
+        v.button(day.to_string(), Msg::Day(day)).key(format!("day-{day}"));
+    }
+}).height(56.0);
+v.grid(3, |v| {
+    for color in &s.colors {
+        v.button(&color.name, Msg::ChooseColor(color.id));
+    }
+}).spacing(12.0);
+```
+
+The grid gives each column the same width and leaves the end of a short last row empty. Put it inside `v.scroll` for a long page. Use `.dismiss_keyboard_on_drag()` on a scroll view or list to close the keyboard as soon as the drag begins. Without it, iOS follows the drag interactively and Android leaves the keyboard open.
+
+In `update`, `commands.scroll_to("day-14")` reveals a keyed child in its nearest scroll view after the new screen renders. Use a unique key. List row keys work even before the row has a native view. A missing key does nothing. In tests, `scrolled_to()` returns the last resolved key, `grid_columns("key")` checks the column count and `drag("key")` starts a drag.
+
+### Menus and navigation search
+
+```rust,ignore
+nav.screen("Colors", |v| {
+    v.menu_button("Sort", [("By name", Msg::ByName), ("By hue", Msg::ByHue)]);
+    for color in &s.matches {
+        v.row(|v| { v.label(&color.name); })
+            .on_tap(Msg::Open(color.id))
+            .context_menu([("Copy name", Msg::Copy(color.id))]);
+    }
+}).search("Find a color", &s.query, Msg::SearchColors);
+```
+
+`search` puts a field in the navigation bar. Save each edit, including an empty string when cleared, and filter the results in your app. Test it with `type_text("Find a color", "Blue")`.
+
+`menu_button` opens on tap. `context_menu` opens on a long press on an ordinary button, stack or list row, instead of `on_long_press`. Give each command a distinct title and offer important actions somewhere visible too. `choose_menu("Sort", "By hue")` chooses a command in either kind of menu.
 
 ### Lists
 
@@ -575,6 +627,7 @@ Answers and cookies aren't saved on the phone. To show something before the firs
 | `location_permission(Msg::Permission)`, `location(timeout, Msg::Position)` | Check permission or get one position |
 | `copy`, `paste`, `share`, `open_url` | Work with other apps |
 | `focus("name")`, `hide_keyboard()` | Move the keyboard to the field with that key, or close it |
+| `scroll_to("day-14")` | Bring a keyed child or list row into view |
 | `toast("Saved")` | Show a short message, only in Android builds |
 
 `App::on_start` sends a message at launch, before the first screen shows. `App::on_lifecycle` sends a message when the app comes back or leaves the screen.
@@ -681,6 +734,8 @@ Install the distribution certificate with its private key in Keychain. Install a
 - `open_url` opens whatever app handles the link. Check links that come from other people first.
 
 ## Limits
+
+Grids create all their cells up front. Use lists for thousands of items. Calendar bounds are whole days, not times of day. Menus are flat lists of commands.
 
 Motion applies to individual stack children, not entire navigation, sheet or list transitions. Resizing scales the view’s contents while it moves. Animated numbers are signed 32-bit integers; use a separate label for units.
 

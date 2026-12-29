@@ -1,7 +1,13 @@
 use std::{fmt, marker::PhantomData, ops::RangeInclusive};
 
+mod calendar;
 pub(crate) mod layers;
 pub(crate) mod map;
+mod menus;
+mod scrolling;
+pub use calendar::{DateTime, Time, TimePicker};
+pub use menus::Search;
+pub use scrolling::Grid;
 
 use crate::{
     Action, ActionSide, Align, Button, ButtonStyle, Color, Common, Date, DatePicker, Detent,
@@ -33,6 +39,8 @@ pub enum Slot {
     Refresh,
     /// An app-provided native view emitted a string.
     NativeEvent,
+    /// The user chose a command by title from this element's menu.
+    Menu,
     /// The action at this position behind a row was pressed.
     Swipe(u8),
     /// A foreground location update.
@@ -58,6 +66,10 @@ pub enum Value {
     Date(Date),
     /// A position or why it couldn't be read.
     Location(Result<crate::Coordinate, crate::LocationError>),
+    /// A picked time of day.
+    Time(Time),
+    /// A picked calendar day and time.
+    DateTime(DateTime),
 }
 
 pub(crate) type Handler<M> = Box<dyn FnOnce(Value) -> Option<M>>;
@@ -235,14 +247,19 @@ impl<M: 'static> View<M> {
 
     /// Send `message` on press.
     pub fn button(&mut self, title: impl Into<String>, message: M) -> Handle<'_, M, Button> {
+        self.button_view(title.into()).send(Slot::Press, message)
+    }
+
+    fn button_view(&mut self, title: String) -> Handle<'_, M, Button> {
         self.add(Element::Button(Button {
-            title: title.into(),
+            title,
+            menu: Vec::new(),
+            menu_on_press: false,
             icon: None,
             style: ButtonStyle::Filled,
             role: Role::Normal,
             enabled: true,
         }))
-        .send(Slot::Press, message)
     }
 
     /// Show `value` in a field and map edits to messages.
@@ -340,6 +357,9 @@ impl<M: 'static> View<M> {
         self.add(Element::DatePicker(DatePicker {
             title: title.into(),
             date,
+            time: None,
+            min_date: None,
+            max_date: None,
         }))
         .handle(Slot::Change, move |value| match value {
             Value::Date(date) => Some(change(date)),
@@ -363,7 +383,7 @@ impl<M: 'static> View<M> {
     ///
     /// Rows get native views when they first scroll into sight, so long lists open fast.
     pub fn list(&mut self, body: impl FnOnce(&mut ListBuilder<'_, M>)) -> Handle<'_, M, List> {
-        self.group(Element::List(List { refreshing: None }), |view| {
+        self.group(Element::List(List::default()), |view| {
             body(&mut ListBuilder { view });
         })
     }
@@ -1008,6 +1028,7 @@ impl<M: 'static> NavigationBuilder<'_, M> {
         let screen = Screen {
             title: title.into(),
             large_title: false,
+            search: None,
         };
         self.view.group(Element::Screen(screen), body)
     }

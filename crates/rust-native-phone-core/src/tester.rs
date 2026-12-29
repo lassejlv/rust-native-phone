@@ -31,6 +31,7 @@ impl<S, M> fmt::Debug for Tester<S, M> {
 struct Headless {
     effects: RefCell<Vec<Effect>>,
     focused: RefCell<Option<NodeId>>,
+    scrolled: RefCell<Option<NodeId>>,
 }
 
 impl Backend for Headless {
@@ -46,7 +47,14 @@ impl Backend for Headless {
         *self.focused.borrow_mut() = Some(id);
     }
 
+    fn scroll_to(&self, _: NodeId, child: NodeId) {
+        *self.scrolled.borrow_mut() = Some(child);
+    }
+
     fn perform(&self, effect: Effect) {
+        if matches!(effect.kind, EffectKind::HideKeyboard) {
+            self.focused.take();
+        }
         self.effects.borrow_mut().push(effect);
     }
 }
@@ -157,6 +165,15 @@ impl<S: 'static, M: 'static> Tester<S, M> {
         self.input(name, Slot::LongPress, Value::None);
     }
 
+    /// Choose a command by title from a button or a long-press menu.
+    ///
+    /// # Panics
+    /// If the element or command isn't available.
+    #[track_caller]
+    pub fn choose_menu(&mut self, name: &str, command: &str) {
+        self.input(name, Slot::Menu, Value::Text(command.to_owned()));
+    }
+
     /// Replace the text in a field.
     ///
     /// # Panics
@@ -195,6 +212,33 @@ impl<S: 'static, M: 'static> Tester<S, M> {
     #[track_caller]
     pub fn pick(&mut self, name: &str, index: usize) {
         self.input(name, Slot::Change, Value::Index(index));
+    }
+
+    /// Pick a day, clamped to the calendar's bounds.
+    ///
+    /// # Panics
+    /// If there is no such date picker.
+    #[track_caller]
+    pub fn pick_date(&mut self, name: &str, date: crate::Date) {
+        self.input(name, Slot::Change, Value::Date(date));
+    }
+
+    /// Pick hours and minutes.
+    ///
+    /// # Panics
+    /// If there is no such time picker.
+    #[track_caller]
+    pub fn pick_time(&mut self, name: &str, time: crate::Time) {
+        self.input(name, Slot::Change, Value::Time(time));
+    }
+
+    /// Pick both parts of a combined calendar and clock.
+    ///
+    /// # Panics
+    /// If there is no such combined picker.
+    #[track_caller]
+    pub fn pick_date_time(&mut self, name: &str, value: crate::DateTime) {
+        self.input(name, Slot::Change, Value::DateTime(value));
     }
 
     /// Press the action at a position behind a row.
@@ -310,7 +354,7 @@ impl<S: 'static, M: 'static> Tester<S, M> {
             .send(Event::input(id, Slot::Dismiss, Value::None));
     }
 
-    /// The key of the text field that last got the keyboard.
+    /// The key of the field or search screen with the keyboard, or an empty string if unkeyed.
     pub fn focused(&self) -> Option<String> {
         let id = (*self.runtime.backend().focused.borrow())?;
         Some(self.runtime.renderer().tree().get(id)?.key.clone())
@@ -320,6 +364,44 @@ impl<S: 'static, M: 'static> Tester<S, M> {
     #[cfg(not(target_os = "android"))]
     pub fn activity_token(&mut self, token: crate::ActivityToken) {
         self.runtime.send(Event::ActivityToken(token));
+    }
+
+    /// The key last revealed by [`Commands::scroll_to`](crate::Commands::scroll_to).
+    pub fn scrolled_to(&self) -> Option<String> {
+        let id = (*self.runtime.backend().scrolled.borrow())?;
+        Some(self.runtime.renderer().tree().get(id)?.key.clone())
+    }
+
+    /// Number of columns in a keyed grid.
+    pub fn grid_columns(&self, key: &str) -> Option<u8> {
+        let tree = self.runtime.renderer().tree();
+        match tree.get(tree.find_key(key)?)?.element {
+            Element::Grid(grid) => Some(grid.columns),
+            _ => None,
+        }
+    }
+
+    /// Start dragging a scroll view or list, dismissing the keyboard if requested.
+    ///
+    /// # Panics
+    /// If the key doesn't name a scrolling element.
+    #[track_caller]
+    pub fn drag(&mut self, key: &str) {
+        let tree = self.runtime.renderer().tree();
+        let element = tree
+            .find_key(key)
+            .and_then(|id| tree.get(id))
+            .map(|n| &n.element);
+        let dismiss = match element {
+            Some(Element::Scroll(stack) | Element::HorizontalScroll(stack)) => {
+                stack.dismiss_keyboard_on_drag
+            }
+            Some(Element::List(list)) => list.dismiss_keyboard_on_drag,
+            _ => panic!("no scroll view or list with key {key:?}"),
+        };
+        if dismiss {
+            self.runtime.backend().focused.take();
+        }
     }
 
     /// Take the effects requested since the last call.
@@ -373,11 +455,15 @@ impl<S: 'static, M: 'static> Tester<S, M> {
     #[track_caller]
     fn input(&mut self, name: &str, slot: Slot, value: Value) {
         let found = self.find(|node, tree, id| {
-            accepts(&node.element, slot) && (node.key == name || names(tree, id).contains(&name))
+            accepts(&node.element, slot, &value)
+                && (node.key == name || names(tree, id).contains(&name))
         });
         let Some(id) = found else {
             panic!("nothing called {name:?} accepts {slot:?} right now");
         };
+        if slot == Slot::Change && matches!(value, Value::Text(_)) {
+            self.runtime.backend().focus(id);
+        }
         self.runtime.send(Event::input(id, slot, value));
     }
 
@@ -430,28 +516,55 @@ fn screens(node: &Node, tree: &Tree) -> usize {
         .count()
 }
 
-fn accepts(element: &Element, slot: Slot) -> bool {
+fn accepts(element: &Element, slot: Slot, value: &Value) -> bool {
     match (element, slot) {
-        (Element::Button(button), Slot::Press) => button.enabled,
+        (Element::Button(button), Slot::Press) => button.enabled && !button.menu_on_press,
         (Element::Native(view), Slot::NativeEvent) => view.listens,
         (Element::Action(action), Slot::Press) => action.enabled,
         (Element::ListRow(row), Slot::Press) => row.tappable,
-        (Element::ListRow(row), Slot::LongPress) => row.holdable,
+        (Element::ListRow(row), Slot::LongPress) => row.holdable && row.menu.is_empty(),
         (
-            Element::Column(stack) | Element::Row(stack) | Element::Scroll(stack),
+            Element::Column(stack)
+            | Element::Row(stack)
+            | Element::Scroll(stack)
+            | Element::HorizontalScroll(stack),
             Slot::LongPress,
-        ) => stack.holdable,
-        (Element::Column(stack) | Element::Row(stack) | Element::Scroll(stack), Slot::Press) => {
-            stack.tappable
-        }
-        (Element::ListRow(row), Slot::Swipe(index)) => usize::from(index) < row.swipes.len(),
-        (Element::TextField(field), Slot::Change) => field.enabled,
-        (Element::TextField(field), Slot::Submit) => field.enabled && field.submits,
-        (Element::Toggle(toggle), Slot::Change) => toggle.enabled,
+        ) => stack.holdable && stack.menu.is_empty(),
         (
-            Element::TextArea(_) | Element::Slider(_) | Element::Picker(_) | Element::DatePicker(_),
-            Slot::Change,
-        ) => true,
+            Element::Column(stack)
+            | Element::Row(stack)
+            | Element::Scroll(stack)
+            | Element::HorizontalScroll(stack),
+            Slot::Press,
+        ) => stack.tappable,
+        (Element::ListRow(row), Slot::Swipe(index)) => usize::from(index) < row.swipes.len(),
+        (Element::TextField(field), Slot::Submit) => field.enabled && field.submits,
+        (_, Slot::Change) => match (element, value) {
+            (Element::TextField(field), Value::Text(_)) => field.enabled,
+            (Element::Screen(screen), Value::Text(_)) => screen.search.is_some(),
+            (Element::Toggle(toggle), Value::Bool(_)) => toggle.enabled,
+            (Element::DatePicker(picker), Value::Date(_)) => picker.time.is_none(),
+            (Element::DatePicker(picker), Value::DateTime(_)) => picker.time.is_some(),
+            (Element::TextArea(_), Value::Text(_))
+            | (Element::Slider(_), Value::Number(_))
+            | (Element::Picker(_), Value::Index(_))
+            | (Element::TimePicker(_), Value::Time(_)) => true,
+            _ => false,
+        },
+        (_, Slot::Menu) => {
+            let Value::Text(title) = value else {
+                return false;
+            };
+            match element {
+                Element::Button(button) => button.enabled && button.menu.contains(title),
+                Element::ListRow(row) => row.menu.contains(title),
+                Element::Row(stack)
+                | Element::Column(stack)
+                | Element::Scroll(stack)
+                | Element::HorizontalScroll(stack) => stack.menu.contains(title),
+                _ => false,
+            }
+        }
         _ => false,
     }
 }
@@ -471,7 +584,11 @@ fn own_text(tree: &Tree, id: NodeId) -> Vec<&str> {
         Element::Toggle(toggle) => vec![&toggle.title],
         Element::Picker(picker) => vec![&picker.title],
         Element::DatePicker(picker) => vec![&picker.title],
-        Element::Screen(screen) => vec![&screen.title],
+        Element::TimePicker(picker) => vec![&picker.title],
+        Element::Screen(screen) => match &screen.search {
+            None => vec![&screen.title],
+            Some(search) => vec![&screen.title, &search.placeholder, &search.text],
+        },
         Element::Tab(tab) => vec![&tab.title],
         Element::Section(section) => vec![&section.header, &section.footer],
         Element::TextField(field) => vec![&field.text, &field.placeholder],
@@ -491,9 +608,11 @@ fn names(tree: &Tree, id: NodeId) -> Vec<&str> {
     match &node.element {
         Element::TextField(field) => vec![&field.placeholder],
         Element::TextArea(area) => vec![&area.placeholder],
-        Element::ListRow(_) | Element::Column(_) | Element::Row(_) | Element::Scroll(_) => {
-            first_label(tree, node).into_iter().collect()
-        }
+        Element::ListRow(_)
+        | Element::Column(_)
+        | Element::Row(_)
+        | Element::Scroll(_)
+        | Element::HorizontalScroll(_) => first_label(tree, node).into_iter().collect(),
         _ => own_text(tree, id),
     }
 }

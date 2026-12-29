@@ -49,7 +49,7 @@ internal class RowElement(host: Host, id: Int) : Element(host, id) {
         val listener = if (tappable) View.OnClickListener { Native.send(id, Native.PRESS) } else null
         card.setOnClickListener(listener)
         card.isClickable = tappable
-        Native.hold(card, id, props.getBoolean("holdable"))
+        Menus.context(card, id, props.getBoolean("holdable"), props.getJSONArray("menu"))
         showChevron(props.getBoolean("chevron"))
         val actions = props.getJSONArray("swipes")
         val described = actions.toString()
@@ -86,7 +86,7 @@ internal class RowElement(host: Host, id: Int) : Element(host, id) {
         val context = host.context()
         val reveal = ListItemRevealLayout(context)
         this.reveal = reveal
-        for (i in actions.length() - 1 downTo 0) {
+        for (i in minOf(16, actions.length()) - 1 downTo 0) {
             val action = actions.getJSONObject(i)
             val slot = Native.SWIPE + i
             val destructive = action.getString("role") == "destructive"

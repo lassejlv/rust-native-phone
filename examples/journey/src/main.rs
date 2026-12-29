@@ -5,6 +5,7 @@ mod departure_updates;
 mod route_details;
 mod route_map;
 mod tracking;
+mod trip_search;
 
 use rust_native_phone::{App, Color, Commands, Icon, TextStyle, View, Weight};
 
@@ -19,6 +20,7 @@ struct State {
     route_map: route_map::State,
     ticket: ticket::State,
     departures: departure_updates::Departures,
+    trip_search: trip_search::Search,
 }
 
 #[derive(Clone, Copy)]
@@ -30,9 +32,11 @@ enum Page {
     RouteMap,
     Ticket,
     DepartureUpdates,
+    TripSearch,
 }
 
 enum Msg {
+    TripSearch(trip_search::Edit),
     Departures(departure_updates::Msg),
     Open(Page),
     Back,
@@ -47,6 +51,7 @@ fn view(s: &State, v: &mut View<Msg>) {
     v.navigation(Msg::Back, |nav| {
         nav.screen("Journey", home).large_title();
         match s.page {
+            Some(Page::TripSearch) => trip_search::screen(&s.trip_search, nav),
             Some(Page::Trip) => {
                 nav.screen("Trip details", trip);
             }
@@ -114,6 +119,12 @@ fn home(v: &mut View<Msg>) {
             .chevron()
             .on_tap(Msg::Open(Page::RouteDetails));
             ticket::entry(rows);
+            rows.row("trip-search", |v| {
+                v.icon(Icon::Search);
+                v.label("Find a departure");
+            })
+            .chevron()
+            .on_tap(Msg::Open(Page::TripSearch));
             rows.row("schedule", |v| {
                 v.icon(Icon::Clock);
                 v.label("View timetable");
@@ -161,6 +172,7 @@ fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         }
         Msg::RouteMap(message) => route_map::update(&mut s.route_map, message, commands),
         Msg::Departures(msg) => departure_updates::update(&mut s.departures, msg, commands),
+        Msg::TripSearch(edit) => trip_search::update(&mut s.trip_search, edit, commands),
         Msg::Open(page) => s.page = Some(page),
         Msg::Tracking(action) => tracking::update(&mut s.tracking, action, commands),
         Msg::Back => s.page = None,

@@ -1,5 +1,7 @@
 package dev.rustnative.phone
 
+import android.animation.ValueAnimator
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -32,7 +34,13 @@ internal class ListElement(host: Host, id: Int) : Element(host, id) {
 
     private class Holder(view: View) : RecyclerView.ViewHolder(view)
 
-    private val root = SwipeRefreshLayout(host.context())
+    private val drag = KeyboardDrag(host, false)
+    private val root = object : SwipeRefreshLayout(host.context()) {
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+            drag.track(event)
+            return super.dispatchTouchEvent(event)
+        }
+    }
     private val recycler = RecyclerView(host.context())
     private val adapter = Adapter()
     private var items = emptyList<Item>()
@@ -150,9 +158,19 @@ internal class ListElement(host: Host, id: Int) : Element(host, id) {
     override fun view(): SwipeRefreshLayout = root
 
     override fun apply(props: JSONObject) {
+        drag.enabled = props.getBoolean("dismiss_keyboard_on_drag")
         val refreshes = !props.isNull("refreshing")
         root.isEnabled = refreshes
         root.isRefreshing = refreshes && props.getBoolean("refreshing")
+    }
+
+    fun reveal(child: Int) {
+        recycler.post {
+            val index = items.indexOfFirst { it.type == ROW && it.id == child }
+            if (index < 0) return@post
+            if (ValueAnimator.areAnimatorsEnabled()) recycler.smoothScrollToPosition(index)
+            else recycler.scrollToPosition(index)
+        }
     }
 
     private inner class Adapter : RecyclerView.Adapter<Holder>() {

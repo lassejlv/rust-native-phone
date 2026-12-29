@@ -100,10 +100,11 @@ internal class Host(private val activity: AppCompatActivity) {
         val element = when (kind) {
             "root", "tab" -> PageElement(this, id)
             "column", "row" -> StackElement(this, id, kind == "row")
-            "scroll" -> ScrollElement(this, id)
             "layers" -> LayersElement(this, id)
             "drag_sheet" -> DragSheetElement(this, id)
             "map" -> mapElement(this, id)
+            "scroll", "horizontal_scroll" -> ScrollElement(this, id, kind == "horizontal_scroll")
+            "grid" -> GridElement(this, id)
             "list" -> ListElement(this, id)
             "section" -> SectionElement(this, id)
             "list_row" -> RowElement(this, id)
@@ -187,6 +188,13 @@ internal class Host(private val activity: AppCompatActivity) {
     fun focus(id: Int) {
         val element = elements[id] ?: return
         element.view()?.post(element::focus)
+    }
+
+    fun scrollTo(container: Int, child: Int) {
+        when (val element = elements[container]) {
+            is ScrollElement -> elements[child]?.view()?.let(element::reveal)
+            is ListElement -> element.reveal(child)
+        }
     }
 
     /** The activity is going away. The app's state lives on in Rust. */

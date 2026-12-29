@@ -27,6 +27,10 @@ pub fn app(s: &State, v: &mut View<Msg>) {
         .large_title();
 
         let Some(page) = s.open else { return };
+        if matches!(page, Page::Calendar | Page::Scrolling | Page::Menus) {
+            crate::controls::screen(page, &s.controls, nav);
+            return;
+        }
         let screen = nav.screen(page.title(), |v| match page {
             Page::LongList => long_list(s, v),
             Page::Layers => crate::layers::view(&s.layers, v),
@@ -82,7 +86,13 @@ fn content(page: Page, s: &State, v: &mut View<Msg>) {
         Page::Camera => camera(s, v),
         Page::Native => native_views(v),
         Page::Maps => crate::maps::view(&s.maps, v),
-        Page::LongList | Page::Search | Page::Photos | Page::Layers => {}
+        Page::LongList
+        | Page::Layers
+        | Page::Search
+        | Page::Photos
+        | Page::Calendar
+        | Page::Scrolling
+        | Page::Menus => {}
     }
 }
 

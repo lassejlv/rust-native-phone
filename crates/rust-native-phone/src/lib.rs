@@ -63,6 +63,7 @@ pub use rust_native_phone_core::{
 };
 pub use rust_native_phone_core::{Bar, Layer};
 pub use rust_native_phone_core::{Coordinate, Map, MapBuilder, MapCamera, MapLine, MapStyle};
+pub use rust_native_phone_core::{DateTime, Time};
 pub use rust_native_phone_core::{LocationError, LocationPermission};
 
 /// Keep code only in iOS builds.
