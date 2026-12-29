@@ -12,6 +12,7 @@ use crate::{
     element::{Props, Root},
     tree::Draft,
 };
+use crate::{Animation, Motion, Pressed};
 
 /// Which of an element's events happened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -199,6 +200,23 @@ impl<M: 'static> View<M> {
             size: 24.0,
             color: Color::Primary,
         }))
+    }
+
+    /// A whole number with the same settings as a label. Add `.animate(…)` to count between values.
+    pub fn number(&mut self, value: i32) -> Handle<'_, M, Label> {
+        self.label(value.to_string())
+            .accessibility(value.to_string())
+            .motion(|m| m.number = Some(value))
+    }
+
+    /// A rounded loading bar that pulses gently until removed. Static under reduced motion.
+    pub fn placeholder(&mut self) -> Handle<'_, M, Stack> {
+        self.column(|_| {})
+            .background(Color::Tertiary)
+            .height(12.0)
+            .radius(6.0)
+            .opacity(0.6)
+            .motion(|m| m.pulse = true)
     }
 
     /// Show a picture from the app's assets folder, an `https://` address or a file.
@@ -467,6 +485,16 @@ fn draft(element: Element) -> Draft {
 }
 
 impl<M: 'static, E> Handle<'_, M, E> {
+    fn motion(self, apply: impl FnOnce(&mut Motion)) -> Self {
+        apply(
+            self.view.drafts[self.index]
+                .common
+                .motion
+                .get_or_insert_default(),
+        );
+        self
+    }
+
     /// Name the element. It keeps its native view when it moves, and commands can focus it.
     #[expect(
         clippy::needless_pass_by_value,
@@ -497,9 +525,9 @@ impl<M: 'static, E> Handle<'_, M, E> {
 
     /// Set the opacity of this view and its children from transparent (0) to opaque (1).
     pub fn opacity(self, alpha: f32) -> Self {
-        self.view.drafts[self.index].common.opacity =
-            alpha.is_finite().then_some(alpha.clamp(0.0, 1.0));
-        self
+        let opacity = alpha.is_finite().then_some(alpha.clamp(0.0, 1.0));
+        self.view.drafts[self.index].common.opacity = opacity;
+        self.motion(|m| m.opacity = opacity.unwrap_or(1.0))
     }
 
     pub(crate) fn handle(
@@ -531,6 +559,40 @@ impl<M: 'static, E> Handle<'_, M, E> {
         })
     }
 }
+
+macro_rules! motion {
+    ($($element:ty),*) => {$(
+        impl<M: 'static> Handle<'_, M, $element> {
+            /// Animate this view's changes in position, size, opacity and numeric value.
+            pub fn animate(self, animation: Animation) -> Self {
+                self.motion(|m| m.animation = Some(animation))
+            }
+
+            /// Fade this view in and out when inserted into or removed from a stack.
+            pub fn transition(self, animation: Animation) -> Self {
+                self.motion(|m| m.transition = Some(animation))
+            }
+        }
+    )*};
+}
+
+motion!(
+    Stack, Label, IconView, Image, Button, Divider, TextField, TextArea, Toggle, Slider, Picker,
+    DatePicker, Progress
+);
+
+macro_rules! press_feedback {
+    ($($element:ty),*) => {$(
+        impl<M: 'static> Handle<'_, M, $element> {
+            /// Show feedback while pressed. This does not add a tap handler.
+            pub fn pressed(self, feedback: Pressed) -> Self {
+                self.motion(|m| m.pressed = Some(feedback))
+            }
+        }
+    )*};
+}
+
+press_feedback!(Button, Stack, Row);
 
 impl<M, E: Props> Handle<'_, M, E> {
     pub(crate) fn set(self, change: impl FnOnce(&mut E)) -> Self {

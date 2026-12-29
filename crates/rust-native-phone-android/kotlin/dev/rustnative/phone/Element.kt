@@ -21,6 +21,24 @@ internal abstract class Element(val host: Host, val id: Int) {
     /** The view to put in the parent, or null if the parent draws this element itself. */
     abstract fun view(): View?
 
+    open fun pressTarget(): View? = view()
+    private var motion: MotionDriver? = null
+
+    fun applyMotion(settings: JSONObject?) {
+        val view = view() ?: return
+        if (settings == null) {
+            if (motion == null) return
+            motion?.close(reset = true)
+            motion = null
+        } else {
+            val driver = motion ?: MotionDriver(id, view).also { motion = it }
+            driver.apply(settings, pressTarget())
+        }
+        (view.layoutParams as? StackLayout.Params)?.motion = motion
+    }
+
+    fun stopMotion() = motion?.close()
+
     /** Change only what differs from [props]. */
     abstract fun apply(props: JSONObject)
 
@@ -52,6 +70,7 @@ internal abstract class Element(val host: Host, val id: Int) {
     fun placeIn(stack: StackLayout) {
         val params = checkNotNull(view()).layoutParams as StackLayout.Params
         params.growth = growth
+        params.motion = motion
         params.fixedWidth = width
         params.fixedHeight = height
         stack.requestLayout()

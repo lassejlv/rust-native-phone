@@ -315,6 +315,17 @@ define_class!(
 
     // SAFETY: The signatures match UIKit's.
     unsafe impl UITableViewDelegate for TableSource {
+        #[unsafe(method(tableView:willDisplayCell:forRowAtIndexPath:))]
+        fn will_display(&self, _: &UITableView, _: &UITableViewCell, path: &NSIndexPath) {
+            if let Some(id) = self.row_at(path) {
+                let runtime = runtime();
+                runtime
+                    .backend()
+                    .animations
+                    .resume_row(id, &runtime.renderer().tree());
+            }
+        }
+
         #[unsafe(method(tableView:didSelectRowAtIndexPath:))]
         fn did_select(&self, table: &UITableView, path: &NSIndexPath) {
             table.deselectRowAtIndexPath_animated(path, true);

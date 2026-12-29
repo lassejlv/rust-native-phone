@@ -22,6 +22,7 @@ internal class StackLayout(context: Context, private val horizontal: Boolean) : 
     }
 
     class Params : LayoutParams(WRAP_CONTENT, WRAP_CONTENT) {
+        var motion: MotionDriver? = null
         var growth = "fixed"
         var fixedWidth = WRAP_CONTENT
         var fixedHeight = WRAP_CONTENT

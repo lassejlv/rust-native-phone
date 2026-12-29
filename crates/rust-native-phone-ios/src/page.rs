@@ -73,6 +73,7 @@ define_class!(
             // SAFETY: The signature matches `UIViewController`'s.
             let () = unsafe { msg_send![super(self), viewDidAppear: animated] };
             runtime().backend().flush_focus();
+            runtime().backend().animations.resume();
         }
     }
 

@@ -22,6 +22,7 @@ pub enum Page {
     Inputs,
     Choices,
     Progress,
+    Motion,
     LongList,
     Dialogs,
     Phone,
@@ -38,7 +39,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Bundle,
         Self::Text,
         Self::Styling,
@@ -46,6 +47,7 @@ impl Page {
         Self::Inputs,
         Self::Choices,
         Self::Progress,
+        Self::Motion,
         Self::LongList,
         Self::Dialogs,
         Self::Phone,
@@ -70,6 +72,7 @@ impl Page {
             Self::Inputs => "Text fields",
             Self::Choices => "Switches and pickers",
             Self::Progress => "Progress and timers",
+            Self::Motion => "Motion",
             Self::LongList => "Long list",
             Self::Dialogs => "Dialogs and sheets",
             Self::Phone => "Phone features",
@@ -149,6 +152,7 @@ pub struct State {
     pub blur_panel: bool,
     pub date: Date,
     pub progress: f32,
+    pub motion: crate::motion::Demo,
     pub rows: u32,
     pub refreshing: bool,
     pub sheet: bool,
@@ -196,6 +200,7 @@ impl Default for State {
                 day: 24,
             },
             progress: 0.3,
+            motion: crate::motion::Demo::default(),
             rows: 5000,
             refreshing: false,
             sheet: false,
@@ -234,6 +239,7 @@ pub enum Msg {
     PanelBlur(bool),
     Date(Date),
     StartProgress,
+    Motion(crate::motion::Msg),
     Tick,
     Refresh,
     Refreshed,
@@ -301,6 +307,7 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Back => s.open = None,
         Msg::Push(message) => crate::push::update(&mut s.push, message, commands),
         Msg::Layers(message) => s.layers.update(message),
+        Msg::Motion(msg) => s.motion.update(msg),
         Msg::Press => s.presses += 1,
         Msg::Name(text) => s.name = text,
         Msg::Email(text) => s.email = text,

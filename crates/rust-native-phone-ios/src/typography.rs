@@ -49,7 +49,11 @@ fn font(props: &Label) -> Retained<UIFont> {
 }
 
 pub(crate) fn apply_label(label: &UILabel, props: &Label) {
-    let text = NSString::from_str(&props.text);
+    set_label_text(label, &props.text, props);
+}
+
+pub(crate) fn set_label_text(label: &UILabel, value: &str, props: &Label) {
+    let text = NSString::from_str(value);
     let font = font(props);
     let color = style::color(props.color);
     label.setAttributedText(None);
