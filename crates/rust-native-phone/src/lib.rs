@@ -53,6 +53,8 @@ pub use rust_native_phone_core::{
     Reply, Request, Response, Role, Route, Router, Rows, SecretError, Sender, TabsBuilder, Tester,
     TextAlign, TextStyle, View, Weight,
 };
+#[cfg(not(target_os = "android"))]
+pub use rust_native_phone_core::{ActivityContent, ActivityOperation, ActivityToken, LiveActivity};
 
 /// Keep code only in iOS builds.
 ///

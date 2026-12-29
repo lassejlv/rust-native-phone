@@ -4,6 +4,8 @@
 //! turns a view function into a tree of elements, finds what changed since the last one
 //! and tells a [`Backend`] which native views to create, update and remove.
 
+#[cfg(not(target_os = "android"))]
+mod activity;
 mod app;
 mod commands;
 mod device;
@@ -24,6 +26,8 @@ mod tests;
 mod tree;
 mod view;
 
+#[cfg(not(target_os = "android"))]
+pub use activity::{ActivityContent, ActivityOperation, ActivityToken, LiveActivity};
 pub use app::{App, Config, Lifecycle, Program};
 pub use commands::{Commands, Confirm, Sender, Waker};
 pub use device::Device;

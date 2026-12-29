@@ -257,6 +257,8 @@ internal class Host(private val activity: AppCompatActivity) {
         Notifications.cancel(activity, id)
     }
 
+    fun ongoingProgress(id: String): Int = Ongoing.progress(activity, id)
+
     fun pickPhoto(token: Int) {
         Photos.pick(activity, token)
     }

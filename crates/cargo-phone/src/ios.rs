@@ -10,6 +10,8 @@ use serde::Deserialize;
 
 use crate::{BuildArgs, icon::AppIcon, project::Project, project::add_target, shell};
 
+mod activity;
+
 /// Xcode's tools, even when `xcode-select` points somewhere else.
 #[derive(Debug)]
 pub(crate) struct Xcode {
@@ -122,10 +124,12 @@ pub(crate) fn build(project: &Project, args: &BuildArgs) -> Result<PathBuf> {
     if args.release {
         cargo.arg("--release");
     }
+    let mut flags = activity::link(project, &xcode, place, triple, args)?;
     if !args.device {
-        cargo
-            .arg("--")
-            .args(simulated_entitlements(project, &xcode)?);
+        flags.extend(simulated_entitlements(project, &xcode)?);
+    }
+    if !flags.is_empty() {
+        cargo.arg("--").args(flags);
     }
     cargo
         .env("IPHONEOS_DEPLOYMENT_TARGET", &project.config.ios.minimum)
@@ -265,6 +269,9 @@ fn info_plist(project: &Project, device: bool, sdk: &str) -> Result<Dictionary> 
     for (key, value) in &config.ios.info_plist {
         let value = plist::to_value(value).with_context(|| format!("converting `{key}`"))?;
         info.insert(key.clone(), value);
+    }
+    if config.ios.live_activity.is_some() {
+        info.insert("NSSupportsLiveActivities".into(), true.into());
     }
     Ok(info)
 }

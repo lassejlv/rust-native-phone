@@ -195,6 +195,12 @@ impl<S: 'static, M: 'static> Tester<S, M> {
         Some(self.runtime.renderer().tree().get(id)?.key.clone())
     }
 
+    /// Deliver an iOS Live Activity token, including a rotation or a token from before launch.
+    #[cfg(not(target_os = "android"))]
+    pub fn activity_token(&mut self, token: crate::ActivityToken) {
+        self.runtime.send(Event::ActivityToken(token));
+    }
+
     /// Take the effects requested since the last call.
     pub fn take_effects(&mut self) -> Vec<EffectKind> {
         self.runtime

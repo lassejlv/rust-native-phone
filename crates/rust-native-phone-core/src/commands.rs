@@ -48,7 +48,11 @@ impl<M: 'static> Commands<M> {
         self.pending.push(Pending { kind, reply: None });
     }
 
-    fn ask(&mut self, kind: EffectKind, reply: impl FnOnce(Reply) -> Option<M> + 'static) {
+    pub(crate) fn ask(
+        &mut self,
+        kind: EffectKind,
+        reply: impl FnOnce(Reply) -> Option<M> + 'static,
+    ) {
         self.pending.push(Pending {
             kind,
             reply: Some(Box::new(reply)),
@@ -164,6 +168,22 @@ impl<M: 'static> Commands<M> {
             Reply::Flag(allowed) => Some(message(allowed)),
             _ => None,
         });
+    }
+
+    /// Read the percentage on a visible Android ongoing notification, or `None` if gone.
+    #[cfg(not(target_os = "ios"))]
+    pub fn ongoing_progress(
+        &mut self,
+        id: impl Into<String>,
+        message: impl FnOnce(Option<u8>) -> M + 'static,
+    ) {
+        self.ask(
+            EffectKind::OngoingProgress(id.into()),
+            |reply| match reply {
+                Reply::OngoingProgress(progress) => Some(message(progress)),
+                _ => None,
+            },
+        );
     }
 
     /// Take back a notification by its name, whether it already shows or not.

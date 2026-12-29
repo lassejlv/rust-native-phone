@@ -31,6 +31,9 @@ pub enum Event {
     Lifecycle(Lifecycle),
     /// A link opened the app.
     Link(String),
+    /// A new or rotated push token for a Live Activity.
+    #[cfg(not(target_os = "android"))]
+    ActivityToken(crate::ActivityToken),
     /// Another thread sent a message.
     Wake,
 }

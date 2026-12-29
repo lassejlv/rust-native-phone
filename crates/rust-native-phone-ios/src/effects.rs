@@ -50,6 +50,7 @@ pub(crate) fn perform(backend: &Uikit, effect: Effect, mtm: MainThreadMarker) {
         EffectKind::Share(text) => share(backend, &text, mtm),
         EffectKind::Fetch(request) => fetch(token, &request),
         EffectKind::Notify(notification) => notifications::show(token, notification),
+        EffectKind::Activity(operation) => crate::activity::perform(token, &operation),
         EffectKind::CancelNotification(id) => notifications::cancel(&id),
         EffectKind::PickPhoto => photos::pick(token, mtm),
         EffectKind::TakePhoto => photos::take(token, mtm),

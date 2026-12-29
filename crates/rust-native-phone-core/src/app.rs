@@ -35,6 +35,8 @@ pub struct App<S, M> {
     config: Config,
     lifecycle: Option<LifecycleFn<M>>,
     link: Option<LinkFn<M>>,
+    #[cfg(not(target_os = "android"))]
+    activity_token: Option<Box<dyn Fn(crate::ActivityToken) -> M>>,
     start: Option<M>,
 }
 
@@ -64,6 +66,8 @@ impl<S: 'static, M: 'static> App<S, M> {
             config: Config::default(),
             lifecycle: None,
             link: None,
+            #[cfg(not(target_os = "android"))]
+            activity_token: None,
             start: None,
         }
     }
@@ -82,6 +86,17 @@ impl<S: 'static, M: 'static> App<S, M> {
     #[must_use]
     pub fn on_link(mut self, message: impl Fn(String) -> M + 'static) -> Self {
         self.link = Some(Box::new(message));
+        self
+    }
+
+    /// Receive the current APNs token and any changes, including for activities already running.
+    #[cfg(not(target_os = "android"))]
+    #[must_use]
+    pub fn on_activity_token(
+        mut self,
+        message: impl Fn(crate::ActivityToken) -> M + 'static,
+    ) -> Self {
+        self.activity_token = Some(Box::new(message));
         self
     }
 
@@ -189,6 +204,14 @@ impl<S: 'static, M: 'static> Running<S, M> {
                 .link
                 .iter()
                 .map(|message| message(link.clone()))
+                .collect(),
+            #[cfg(not(target_os = "android"))]
+            Event::ActivityToken(token) => self
+                .app
+                .activity_token
+                .as_ref()
+                .map(|message| message(token))
+                .into_iter()
                 .collect(),
             Event::Wake => self.inbox.try_iter().collect(),
         }

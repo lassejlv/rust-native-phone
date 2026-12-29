@@ -23,6 +23,7 @@ pub enum Page {
     LongList,
     Dialogs,
     Phone,
+    Activities,
     Haptics,
     Network,
     Search,
@@ -32,7 +33,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Text,
         Self::Buttons,
         Self::Inputs,
@@ -41,6 +42,7 @@ impl Page {
         Self::LongList,
         Self::Dialogs,
         Self::Phone,
+        Self::Activities,
         Self::Haptics,
         Self::Network,
         Self::Search,
@@ -59,6 +61,10 @@ impl Page {
             Self::LongList => "Long list",
             Self::Dialogs => "Dialogs and sheets",
             Self::Phone => "Phone features",
+            Self::Activities => rust_native_phone::platform! {
+                ios => "Live Activities",
+                android => "Ongoing notifications",
+            },
             Self::Haptics => "Haptics",
             Self::Network => "Network and threads",
             Self::Search => "Data from a server",
@@ -135,6 +141,7 @@ pub struct State {
     pub found: Query<Crates>,
     pub photos: Query<Vec<WebPhoto>>,
     pub photo: Option<Photo>,
+    pub activities: crate::activities::State,
 }
 
 /// A speed test that is under way.
@@ -176,6 +183,7 @@ impl Default for State {
             found: Query::new(),
             photos: Query::new(),
             photo: None,
+            activities: crate::activities::State::default(),
         }
     }
 }
@@ -220,6 +228,7 @@ pub enum Msg {
     Notify,
     Notified(bool),
     CancelNotification,
+    Activities(crate::activities::Action),
     OpenUrl(&'static str),
     Opened(bool),
     Fetch(&'static str),
@@ -242,6 +251,9 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Open(page) => {
             s.open = Some(page);
             s.log = "Nothing yet".into();
+            if page == Page::Activities {
+                crate::activities::refresh(&mut s.activities, commands);
+            }
             if page == Page::Search && s.found.data().is_none() {
                 s.found.fetch(search(&s.word), commands, Msg::Found);
             }
@@ -349,6 +361,7 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Paste => commands.paste(Msg::Pasted),
         Msg::Pasted(text) => s.log = text.unwrap_or_else(|| "The clipboard is empty".into()),
         Msg::Share => commands.share("Sent from a Rust app"),
+        Msg::Activities(action) => crate::activities::update(&mut s.activities, action, commands),
         Msg::Notify => {
             let soon = Notification::new("gallery", "Hello from Rust")
                 .body("This also shows when the app is closed.")

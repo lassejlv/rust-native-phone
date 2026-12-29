@@ -288,6 +288,18 @@ fn perform(env: &mut Env<'_>, host: &JObject<'_>, effect: &Effect) -> Result<()>
         EffectKind::CancelNotification(id) => {
             send_text(env, host, jni_str!("cancelNotification"), id)?;
         }
+        EffectKind::OngoingProgress(id) => {
+            let id = env.new_string(id)?;
+            let progress = env
+                .call_method(
+                    host,
+                    jni_str!("ongoingProgress"),
+                    jni_sig!("(Ljava/lang/String;)I"),
+                    &[JValue::Object(&id)],
+                )?
+                .i()?;
+            reply(effect, Reply::OngoingProgress(u8::try_from(progress).ok()));
+        }
         EffectKind::PickPhoto | EffectKind::TakePhoto => {
             let method = match effect.kind {
                 EffectKind::PickPhoto => jni_str!("pickPhoto"),

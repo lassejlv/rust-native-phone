@@ -40,6 +40,12 @@ pub enum EffectKind {
     Notify(Notification),
     /// Take back the notification with this name.
     CancelNotification(String),
+    /// Manage a Live Activity. Lists reply with [`Reply::Activities`], changes with [`Reply::Activity`].
+    #[cfg(not(target_os = "android"))]
+    Activity(crate::ActivityOperation),
+    /// Look up an Android notification. Replies with [`Reply::OngoingProgress`].
+    #[cfg(not(target_os = "ios"))]
+    OngoingProgress(String),
     /// Let the user pick a photo. Replies with [`Reply::Photo`].
     PickPhoto,
     /// Let the user take a photo. Replies with [`Reply::Photo`].
@@ -54,6 +60,10 @@ impl EffectKind {
     pub(crate) fn has_reply(&self) -> bool {
         match self {
             Self::Dialog(dialog) => !dialog.choices.is_empty(),
+            #[cfg(not(target_os = "android"))]
+            Self::Activity(_) => true,
+            #[cfg(not(target_os = "ios"))]
+            Self::OngoingProgress(_) => true,
             Self::Paste
             | Self::OpenUrl(_)
             | Self::Fetch(_)
@@ -89,6 +99,15 @@ pub enum Reply {
     Response(Result<Response, FetchError>),
     /// The photo the user picked or took.
     Photo(Result<Photo, PhotoError>),
+    /// The id of the activity started, updated or ended.
+    #[cfg(not(target_os = "android"))]
+    Activity(Result<String, String>),
+    /// Live Activities for the configured Swift attributes type.
+    #[cfg(not(target_os = "android"))]
+    Activities(Result<Vec<crate::LiveActivity>, String>),
+    /// Current Android ongoing notification progress, if it is still visible.
+    #[cfg(not(target_os = "ios"))]
+    OngoingProgress(Option<u8>),
 }
 
 /// A button in a dialog.

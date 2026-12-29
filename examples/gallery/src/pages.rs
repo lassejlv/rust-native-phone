@@ -71,6 +71,7 @@ fn content(page: Page, s: &State, v: &mut View<Msg>) {
         Page::Progress => progress(s, v),
         Page::Dialogs => dialogs(s, v),
         Page::Phone => phone(s, v),
+        Page::Activities => crate::activities::view(&s.activities, v),
         Page::Haptics => haptics(s, v),
         Page::Network => network(s, v),
         Page::Camera => camera(s, v),
