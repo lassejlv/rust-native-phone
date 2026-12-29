@@ -34,6 +34,10 @@ internal object Native {
     @JvmStatic external fun start(host: Host)
     @JvmStatic external fun input(id: Int, slot: Int, type: Int, number: Double, text: String?)
     @JvmStatic external fun mount(id: Int)
+    @JvmStatic external fun motionFrame(
+        id: Int, seconds: Double, down: Boolean, reduced: Boolean,
+        layout: Boolean, values: DoubleArray,
+    ): Boolean
     @JvmStatic external fun reply(token: Int, kind: Int, index: Int, text: String?)
     @JvmStatic external fun response(token: Int, status: Int, body: ByteArray, error: String?)
     @JvmStatic external fun lifecycle(foreground: Boolean)

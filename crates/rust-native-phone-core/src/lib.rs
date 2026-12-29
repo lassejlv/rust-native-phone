@@ -4,6 +4,7 @@
 //! turns a view function into a tree of elements, finds what changed since the last one
 //! and tells a [`Backend`] which native views to create, update and remove.
 
+mod animation;
 mod app;
 mod commands;
 mod device;
@@ -12,6 +13,8 @@ mod element;
 mod icon;
 mod notification;
 mod photo;
+#[doc(hidden)]
+pub mod playback;
 mod query;
 mod renderer;
 mod router;
@@ -24,6 +27,7 @@ mod tests;
 mod tree;
 mod view;
 
+pub use animation::{Animation, Motion, Pressed};
 pub use app::{App, Config, Lifecycle, Program};
 pub use commands::{Commands, Confirm, Sender, Waker};
 pub use device::Device;

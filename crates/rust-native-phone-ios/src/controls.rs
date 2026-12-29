@@ -529,13 +529,23 @@ fn new_picker(id: NodeId, mtm: MainThreadMarker) -> Control {
 }
 
 fn apply_label(label: &UILabel, props: &Label) {
-    let text = NSString::from_str(&props.text);
     // SAFETY: The font and color are valid.
     unsafe {
         label.setFont(Some(&style::font(props.style, props.weight)));
         label.setTextColor(Some(&style::color(props.color)));
     }
-    if props.strikethrough {
+    set_label_text(label, &props.text, props.strikethrough);
+    label.setNumberOfLines(line_limit(label, props));
+    label.setTextAlignment(match props.align {
+        TextAlign::Start => NSTextAlignment::Natural,
+        TextAlign::Center => NSTextAlignment::Center,
+        TextAlign::End => NSTextAlignment::Right,
+    });
+}
+
+pub(crate) fn set_label_text(label: &UILabel, text: &str, strikethrough: bool) {
+    let text = NSString::from_str(text);
+    if strikethrough {
         // SAFETY: The name is a constant that UIKit sets before the app launches.
         let name = unsafe { NSStrikethroughStyleAttributeName };
         let single = NSNumber::new_isize(NSUnderlineStyle::Single.0);
@@ -554,12 +564,6 @@ fn apply_label(label: &UILabel, props: &Label) {
         label.setAttributedText(None);
         label.setText(Some(&text));
     }
-    label.setNumberOfLines(line_limit(label, props));
-    label.setTextAlignment(match props.align {
-        TextAlign::Start => NSTextAlignment::Natural,
-        TextAlign::Center => NSTextAlignment::Center,
-        TextAlign::End => NSTextAlignment::Right,
-    });
 }
 
 pub(crate) fn font_attributes(

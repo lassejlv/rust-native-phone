@@ -70,6 +70,22 @@ impl<S: 'static, M: 'static> Tester<S, M> {
             .is_some()
     }
 
+    /// Inspect a view's motion settings by key or name, without waiting for a display frame.
+    /// Returns `None` for a missing view or one with no motion settings.
+    pub fn motion(&self, name: &str) -> Option<crate::Motion> {
+        let id = self.find(|node, tree, id| {
+            node.common.motion.is_some() && (node.key == name || names(tree, id).contains(&name))
+        })?;
+        self.runtime
+            .renderer()
+            .tree()
+            .get(id)?
+            .common
+            .motion
+            .as_deref()
+            .copied()
+    }
+
     /// Press a button, bar action or row.
     ///
     /// # Panics

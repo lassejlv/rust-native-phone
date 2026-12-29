@@ -42,6 +42,8 @@ internal class RowElement(host: Host, id: Int) : Element(host, id) {
 
     override fun view(): ListItemLayout = root
 
+    override fun pressTarget() = card
+
     override fun apply(props: JSONObject) {
         val tappable = props.getBoolean("tappable")
         val listener = if (tappable) View.OnClickListener { Native.send(id, Native.PRESS) } else null

@@ -139,6 +139,8 @@ internal abstract class ControlElement(host: Host, id: Int, growth: String) : El
         private lateinit var button: MaterialButton
         private var style = 0
 
+        override fun pressTarget() = button
+
         override fun view() = frame
 
         override fun apply(props: JSONObject) {

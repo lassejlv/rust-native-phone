@@ -1,18 +1,23 @@
 //! A journey planner with a sample timetable that works offline.
 
+mod departure_updates;
+
 use rust_native_phone::{App, Color, Commands, Icon, TextStyle, View, Weight};
 
 #[derive(Default)]
 struct State {
     page: Option<Page>,
+    departures: departure_updates::Departures,
 }
 
 #[derive(Clone, Copy)]
 enum Page {
     Trip,
+    DepartureUpdates,
 }
 
 enum Msg {
+    Departures(departure_updates::Msg),
     Open(Page),
     Back,
 }
@@ -23,6 +28,11 @@ fn view(s: &State, v: &mut View<Msg>) {
         match s.page {
             Some(Page::Trip) => {
                 nav.screen("Trip details", trip);
+            }
+            Some(Page::DepartureUpdates) => {
+                nav.screen("Departure updates", |v| {
+                    departure_updates::view(&s.departures, v)
+                });
             }
             None => {}
         }
@@ -44,6 +54,7 @@ fn home(v: &mut View<Msg>) {
             })
             .chevron()
             .on_tap(Msg::Open(Page::Trip));
+            departure_updates::entry(rows);
         });
         list.section("Plan your trip", |rows| {
             rows.row("schedule", |v| {
@@ -75,6 +86,7 @@ fn trip(v: &mut View<Msg>) {
 
 fn update(s: &mut State, msg: Msg, _commands: &mut Commands<Msg>) {
     match msg {
+        Msg::Departures(msg) => departure_updates::update(&mut s.departures, msg, _commands),
         Msg::Open(page) => s.page = Some(page),
         Msg::Back => s.page = None,
     }

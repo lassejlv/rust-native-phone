@@ -126,6 +126,9 @@ impl Props for Stack {
 #[derive(Debug, Clone, Default, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Common {
+    /// Optional motion settings. Ordinary elements need no animation state.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    pub motion: Option<Box<crate::Motion>>,
     /// What a screen reader says instead of the visible text.
     pub accessibility: Option<String>,
     /// A fixed width in points.

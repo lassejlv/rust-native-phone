@@ -68,6 +68,7 @@ pub fn run<S: 'static, M: 'static>(app: App<S, M>) {
 /// Refer to everything the JVM looks up by name, so the linker keeps it.
 fn keep_exports() {
     hint::black_box([
+        crate::animation::Java_dev_rustnative_phone_Native_motionFrame as *const (),
         Java_dev_rustnative_phone_Native_start as *const (),
         Java_dev_rustnative_phone_Native_input as *const (),
         Java_dev_rustnative_phone_Native_mount as *const (),

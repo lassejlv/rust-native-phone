@@ -112,6 +112,7 @@ internal class Host(private val activity: AppCompatActivity) {
     private fun applyNode(element: Element, node: JSONObject) {
         element.applyCommon(node.getJSONObject("common"))
         element.apply(node.getJSONObject("element"))
+        element.applyMotion(node.getJSONObject("common").optJSONObject("motion"))
     }
 
     fun update(id: Int, props: String, parent: Int) {
@@ -148,6 +149,7 @@ internal class Host(private val activity: AppCompatActivity) {
     fun remove(id: Int) {
         val element = elements[id] ?: return
         elements.remove(id)
+        element.stopMotion()
         element.close()
         when (element) {
             is ListElement -> changedLists.remove(element)
@@ -170,6 +172,7 @@ internal class Host(private val activity: AppCompatActivity) {
 
     /** The activity is going away. The app's state lives on in Rust. */
     fun close() {
+        for (i in 0 until elements.size()) elements.valueAt(i).stopMotion()
         sheets.forEach { it.close() }
         for (dialog in dialogs.toList()) {
             dialog.setOnCancelListener(null)

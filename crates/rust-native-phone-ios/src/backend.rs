@@ -28,6 +28,7 @@ use rust_native_phone_core::{
 };
 
 use crate::{
+    animation::Animations,
     application::{runtime, send},
     controls::{Control, Target, fit_in_row, new_spacer, share_evenly},
     effects,
@@ -141,6 +142,7 @@ struct Overlays {
 
 /// Draws the app with UIKit.
 pub(crate) struct Uikit {
+    pub(crate) animations: Animations,
     mtm: MainThreadMarker,
     root: Retained<Page>,
     begun: Cell<bool>,
@@ -156,6 +158,7 @@ pub(crate) struct Uikit {
 impl Uikit {
     pub(crate) fn new(mtm: MainThreadMarker) -> Self {
         Self {
+            animations: Animations::default(),
             mtm,
             root: Page::new(Tree::ROOT, Backdrop::Page, mtm),
             begun: Cell::new(false),
@@ -502,6 +505,10 @@ impl Uikit {
 }
 
 impl Backend for Uikit {
+    fn before_update(&self, tree: &Tree) {
+        self.animations.capture(tree);
+    }
+
     fn create(&self, id: NodeId, node: &Node, tree: &Tree) {
         let mtm = self.mtm;
         let mounted = match &node.element {
@@ -595,6 +602,7 @@ impl Backend for Uikit {
             row.cell()
                 .setAccessibilityLabel(Some(&NSString::from_str(text)), self.mtm);
         }
+        self.animations.apply(id, node, &mounted);
         let _ = tree;
     }
 
@@ -650,6 +658,7 @@ impl Backend for Uikit {
     }
 
     fn remove(&self, id: NodeId) {
+        self.animations.remove(id);
         let removed = self.mounted.borrow_mut().remove(&id);
         self.frames.borrow_mut().remove(&id);
         self.fillers.borrow_mut().remove(&id);
@@ -676,6 +685,7 @@ impl Backend for Uikit {
                 list.show(id, tree);
             }
         }
+        self.animations.commit();
         self.overlays.borrow_mut().wanted = sheets(tree);
         self.move_overlays();
     }

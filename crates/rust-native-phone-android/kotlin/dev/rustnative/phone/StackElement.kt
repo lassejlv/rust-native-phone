@@ -73,7 +73,8 @@ internal class StackElement(host: Host, id: Int, horizontal: Boolean) : Element(
             for (i in stack.childCount - 1 downTo 0) {
                 val old = stack.getChildAt(i)
                 if (children.none { it.view() === old }) {
-                    stack.removeViewAt(i)
+                    val motion = (old.layoutParams as? StackLayout.Params)?.motion
+                    if (motion?.exit() != true) stack.removeViewAt(i)
                 }
             }
             children.forEachIndexed { i, child ->
