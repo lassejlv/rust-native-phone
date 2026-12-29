@@ -1002,6 +1002,60 @@ Open it in `main`, keep the connection in the state and use it in `update`. Move
 
 The app gets about 1.7 MB larger for each processor type. `cargo phone check ios` then needs a Mac, because SQLite is written in C.
 
+## Rebuilds, previews and inspection
+
+`cargo phone run --watch` rebuilds, installs and restarts the app when a file changes. It reports the time through installation, not time to first frame. Editing existing `.rs` files reuses Cargo package metadata and already scaled icons. Cargo still checks dependencies and rebuilds changed code. Adding or removing files, changing a manifest or editing resources refreshes the project.
+
+Try [Gallery](../examples/gallery/src/devtools.rs) from this workspace with a matching version of `cargo-phone`:
+
+```sh
+cargo phone run ios -p gallery --preview buttons --watch --reload --inspect
+cargo phone run android -p gallery --preview choices --inspect
+```
+
+`buttons` opens just the native Buttons controls with three presses. Tap **Filled**, edit a label in `pages.rs` and save. After the new app starts, the count should still be four. Without `--preview`, Gallery restores the same counter only if you left the Buttons page open. `choices` opens Switches and pickers with sample values and no reload hook.
+
+`--inspect` prints the Rust view tree to the local run console when its structure or reported layout changes. Match input lines such as `#4 Press` to the numbered views. Indentation shows parents; `keyed` means a key exists. Text, key strings, accessibility labels, input values and message contents stay out of this report.
+
+Register a separate `App` factory for each preview. Names take 1–64 ASCII letters, digits, hyphens or underscores. Use the main app's state and message types, but give it its own sample state, view and update function. Only the selected app runs its launch hooks. Code in `main` before `run` still executes, and commands issued by the preview are **real**. Use local sample data and keep service calls out of preview setup and updates. Unknown names show the available previews instead of starting the main app.
+
+```rust
+use rust_native_phone::{App, Commands, View};
+
+enum Msg { Add, Restore(u8) }
+
+fn view(n: &u8, v: &mut View<Msg>) {
+    v.label(format!("Count: {n}"));
+    v.button("Add", Msg::Add);
+}
+
+fn update(n: &mut u8, msg: Msg, _: &mut Commands<Msg>) {
+    *n = match msg {
+        Msg::Add => n.saturating_add(1),
+        Msg::Restore(value) => value,
+    };
+}
+
+fn main() {
+    let app = App::new(0, view, update);
+    #[cfg(debug_assertions)]
+    let app = app.preview("counter", || {
+        App::new(3, view, update).on_reload(
+            |n| Some(vec![1, *n]),
+            |bytes| match bytes {
+                [1, n] => Some(Msg::Restore(*n)),
+                _ => None,
+            },
+        )
+    });
+    rust_native_phone::run(app);
+}
+```
+
+`--reload` requires `--watch` and `on_reload` on the **selected** app. After each render, the first function chooses up to 4096 bytes of non-sensitive state. Use a format version (here `1`) and save only what you need, never tokens, passwords, user input or a dump of the whole model. Return `None` to clear the checkpoint. Changed bytes are written to the app's private cache, not sent to the computer. After a restart the second function can reject the bytes with `None`, or return a message sent after `on_start` and before the first render.
+
+In debug tests, `Tester::preview(app, "counter")` returns `None` for unknown names. `tester.inspect()` returns the redacted tree. `tester.reload(new_app)` constructs a new tester, passing the selected bytes in memory without touching disk.
+
 ## Settings
 
 ```toml
@@ -1086,6 +1140,8 @@ Install the distribution certificate with its private key in Keychain. Install a
 Async tasks and sockets don't keep an app alive. Cancellation can't undo side effects or interrupt blocking code. WebSockets carry complete messages up to 1 MiB. Android checks incoming size after OkHttp assembles the message and closes connections when the Activity is destroyed. Reconnect in the app if needed.
 
 Background refresh supports one pending, one-shot job per app. The OS may defer it indefinitely, particularly on simulators, after force-quitting or when background refresh is disabled. Android jobs don't survive reboot. A process kill can prevent a completion message. There is no automatic retry.
+
+Developer tools require debug assertions and a debug `run`; `--release` rejects `--preview`, `--inspect` and `--reload`. Options are compiled into the installed debug app, not received over a socket. Reopening that build keeps them active. Run again without the flags to replace it. A new watch session ignores the old checkpoint. The cache can be evicted and is not secure storage. Reload restarts the process, not in-process code swapping: native focus, scrolling, pending work and unsaved state are lost. Inspection shows up to 200 declared views, including unmounted rows, not native frames or pixels. On desktop use `Tester`; native previews require the normal phone build tools.
 
 Browser sign-in supports custom-scheme redirects with a query, not HTTPS redirects or a fragment. Restart sign-in if the system kills the app. Android needs a browser with Custom Tabs and a Google credential provider for Google sign-in. The framework doesn't exchange authorization codes or validate tokens for your server.
 

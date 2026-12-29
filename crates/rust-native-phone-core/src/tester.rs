@@ -71,6 +71,29 @@ impl Backend for Headless {
 }
 
 impl<S: 'static, M: 'static> Tester<S, M> {
+    /// Launch a named debug preview without starting the main app.
+    #[cfg(debug_assertions)]
+    pub fn preview(app: App<S, M>, name: &str) -> Option<Self> {
+        app.development.preview(name).map(Self::new)
+    }
+
+    /// Restart with the supplied app, transferring only the explicit debug checkpoint in memory.
+    #[cfg(debug_assertions)]
+    #[must_use]
+    pub fn reload(&self, mut app: App<S, M>) -> Self {
+        let previous = self.app.borrow();
+        let bytes = previous.app.development.snapshot(&previous.app.state);
+        app.development.recover(bytes.as_deref());
+        Self::with_device_language(app, &self.runtime.backend().language())
+    }
+
+    /// The same redacted view tree that `cargo phone run --inspect` prints.
+    #[cfg(debug_assertions)]
+    #[must_use]
+    pub fn inspect(&self) -> String {
+        crate::devtools::inspect(&self.runtime.renderer().tree())
+    }
+
     /// Launch the app.
     pub fn new(app: App<S, M>) -> Self {
         Self::with_device_language(app, "en")

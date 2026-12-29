@@ -37,6 +37,8 @@
 
 #[cfg(target_os = "android")]
 pub mod android;
+#[cfg(all(debug_assertions, any(target_os = "ios", target_os = "android")))]
+mod devtools;
 pub mod files;
 #[cfg(target_os = "ios")]
 pub mod ios;
