@@ -23,6 +23,7 @@ use crate::{
 fn target(mounted: &Mounted) -> Option<Retained<UIView>> {
     let view: &UIView = match mounted {
         Mounted::Row(row) => row.cell(),
+        Mounted::DragSheet(panel) => panel.handle(),
         Mounted::Control(Control::Toggle { switch, .. }) => switch,
         Mounted::Control(Control::DatePicker { picker, .. }) => picker,
         Mounted::Control(Control::Picker { segments, menu, .. }) => {

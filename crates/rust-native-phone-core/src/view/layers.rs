@@ -1,4 +1,5 @@
 use super::{Align, Element, Handle, NativeView, Sheet, Slot, Value, View};
+use crate::{Color, Shadow, styling::finite};
 
 /// Children in front of each other, back to front.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -42,13 +43,86 @@ impl Default for Layer {
 }
 
 /// A non-modal sheet with a draggable handle and scrolling content.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct DragSheet {
     /// Available heights in points, shortest first.
     pub heights: Vec<u16>,
     /// Position in `heights` chosen by the app.
     pub selected: usize,
+    /// Custom appearance and scroll behavior, if requested.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    pub style: Option<Box<DragSheetStyle>>,
+}
+
+/// Appearance and behavior of an in-page sheet. Dimensions are in points.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+pub struct DragSheetStyle {
+    /// Fill under the handle and scroll view.
+    pub background: Color,
+    /// Radius of both top corners. Bottom corners stay square.
+    pub top_radius: f32,
+    /// Shadow outside the sheet, clipped at the edges of its layers.
+    pub shadow: Option<Shadow>,
+    /// Height before the scrolling content begins.
+    pub header_height: f32,
+    /// Width and height of the centered grip.
+    pub grip: [f32; 2],
+    /// Return the body to the beginning when the selected index changes.
+    pub scroll_to_top_on_change: bool,
+}
+
+impl Default for DragSheetStyle {
+    fn default() -> Self {
+        Self {
+            background: Color::Surface,
+            top_radius: 20.0,
+            shadow: None,
+            header_height: 44.0,
+            grip: [36.0, 5.0],
+            scroll_to_top_on_change: false,
+        }
+    }
+}
+
+impl<M> Handle<'_, M, DragSheet> {
+    fn style_sheet(self, change: impl FnOnce(&mut DragSheetStyle)) -> Self {
+        self.set(|sheet| change(sheet.style.get_or_insert_default()))
+    }
+
+    /// Fill the entire sheet behind its contents.
+    pub fn background(self, color: Color) -> Self {
+        self.style_sheet(|s| s.background = color)
+    }
+
+    /// Round just the two top corners.
+    pub fn top_radius(self, points: f32) -> Self {
+        self.style_sheet(|s| s.top_radius = finite(points).max(0.0))
+    }
+
+    /// Cast a shadow outside the sheet without changing its height.
+    pub fn shadow(self, shadow: Shadow) -> Self {
+        self.style_sheet(|s| s.shadow = Some(shadow.normalized()))
+    }
+
+    /// Set the space above the body. The handle keeps at least a 44-point hit target.
+    pub fn header_height(self, points: f32) -> Self {
+        self.set(|sheet| {
+            let max = f32::from(sheet.heights[0]);
+            sheet.style.get_or_insert_default().header_height = finite(points).clamp(1.0, max);
+        })
+    }
+
+    /// Size the grip in points. It is centered and capped to fit the header.
+    pub fn grip(self, width: f32, height: f32) -> Self {
+        self.style_sheet(|s| s.grip = [width, height].map(|n| finite(n).max(1.0)))
+    }
+
+    /// Reset the sheet's scroll position on selection changes. Off by default.
+    pub fn scroll_to_top_on_change(self, enabled: bool) -> Self {
+        self.style_sheet(|s| s.scroll_to_top_on_change = enabled)
+    }
 }
 
 impl<M: 'static> View<M> {
@@ -79,9 +153,16 @@ impl<M: 'static> View<M> {
                 && heights.windows(2).all(|pair| pair[0] < pair[1]),
             "expected increasing sheet heights of at least 44 points and a valid selection, got {heights:?} at {selected}"
         );
-        self.group(Element::DragSheet(DragSheet { heights, selected }), |v| {
-            v.scroll(body);
-        })
+        self.group(
+            Element::DragSheet(DragSheet {
+                heights,
+                selected,
+                style: None,
+            }),
+            |v| {
+                v.scroll(body);
+            },
+        )
         .map_index(change)
     }
 
@@ -115,6 +196,13 @@ impl<M, E> Handle<'_, M, E> {
     /// Extend this child of [`View::layers`] under system bars and cutouts.
     pub fn ignore_safe_area(self) -> Self {
         self.placement(|layer| layer.ignore_safe_area = true)
+    }
+
+    /// Link a filling or bottom-aligned layer's bottom edge to its sibling sheet's
+    /// visible top edge, including during dragging and settling.
+    pub fn above_sheet(self) -> Self {
+        self.view.drafts[self.index].common.above_sheet = true;
+        self
     }
 
     /// Pin this child of [`View::layers`] across an edge. Scroll and list siblings
@@ -228,6 +316,35 @@ mod tests {
     #[should_panic(expected = "increasing sheet heights")]
     fn rejects_ambiguous_detents() {
         View::<usize>::new().drag_sheet([120, 120], 0, |index| index, |_| {});
+    }
+
+    #[test]
+    fn compact_sheet_styles_cannot_send_invalid_dimensions_to_native_layout() {
+        let mut v = View::<usize>::new();
+        v.drag_sheet([80, 160], 0, |i| i, |_| {})
+            .header_height(100.0)
+            .top_radius(f32::NAN)
+            .grip(-1.0, f32::INFINITY)
+            .shadow(Shadow {
+                color: Color::Primary,
+                opacity: 1.25,
+                radius: -10.0,
+                offset: [f32::NAN, -1.0],
+            });
+        let drafts = v.finish().0.0;
+        let Element::DragSheet(sheet) = &drafts[1].element else {
+            panic!();
+        };
+        let style = sheet.style.as_ref().unwrap();
+        assert_eq!(style.header_height, 80.0);
+        assert_eq!(style.grip, [1.0; 2]);
+        assert_eq!(style.top_radius, 0.0);
+        assert!(!style.scroll_to_top_on_change);
+        let shadow = style.shadow.unwrap();
+        assert_eq!(shadow.opacity, 1.0);
+        assert_eq!(shadow.radius, 0.0);
+        assert_eq!(shadow.offset, [0.0, -1.0]);
+        assert!(matches!(drafts[2].element, Element::Scroll(_)));
     }
 
     #[cfg(all(feature = "serde", feature = "json"))]

@@ -141,6 +141,40 @@ For a modal page, `v.sheet(Msg::Close, body).detent(Detent::Height(260))` reques
 
 `Tester` can inspect `layer("key")` and `sheet_detent()`, move a sheet with `drag_sheet("details", 1)` and try to dismiss a modal with `dismiss_sheet()`. A full-screen cover stays open.
 
+### Following an in-page sheet
+
+Put `.above_sheet()` on a map or another filling layer to resize it with the sheet. On a bottom-aligned control it moves the control instead. The native layout follows the actual top edge, including during a drag, a spring and a change of direction. No frame messages are needed.
+
+```rust,ignore
+let text = v.strings();
+let expanded = s.height == 1;
+let action = if expanded { "Collapse samples" } else { "Expand samples" };
+v.layers(|v| {
+    v.column(|v| preview(s, v)).key("preview").above_sheet();
+    v.row(|v| {
+        v.button("Next ink", Msg::Next);
+    }).padding(16.0).layer(Align::End, Align::End).above_sheet();
+
+    v.drag_sheet([184, 412], s.height, Msg::Resize, |v| samples(s, v))
+        .key("inks")
+        .background(Color::Background)
+        .top_radius(22.0)
+        .shadow(Shadow {
+            color: Color::rgb(0), opacity: 0.18, radius: 12.0, offset: [0.0, -3.0],
+        })
+        .header_height(30.0)
+        .grip(46.0, 5.0)
+        .scroll_to_top_on_change(true)
+        .accessibility(text.get("Ink samples"))
+        .accessibility_value(text.get(if expanded { "Expanded" } else { "Collapsed" }))
+        .accessibility_actions([(text.get(action), Msg::Resize(1 - s.height))]);
+});
+```
+
+The header is part of the height. Below 44 points, only the center of its hit target extends into the body. The corners round at the top only. The body normally keeps its scroll position. Opt in to reset it when the selected index changes, including through a named action or an app update.
+
+The label, value and actions go on the handle, leaving the rows accessible. Try [Linked sheet in Gallery](../examples/gallery/src/sheet.rs). In tests use `app.tap_sheet_handle("inks")`, `app.accessibility_action("inks", "Expand samples")` or inspect `app.node("preview").unwrap().common.above_sheet` on a keyed layer.
+
 ### Updating your own native views
 
 `ios::native_view` and `android::native_view` make a control once per mount. For a control driven by state, build a new description in `view` with the platform's `native_view_with_update(make, update)`:
@@ -1540,7 +1574,7 @@ Motion applies to individual stack children, not entire navigation, sheet or lis
 
 Screen readers decide whether to move focus or speak a hint, value or announcement. Focus a visible keyed element, not a container or an offscreen list row. Native controls with multiple internal accessibility elements may expose them separately. `Tester` checks requests and properties, not spoken output or the native traversal order.
 
-Pinned bars and draggable sheets are direct children of `v.layers`. Use one bar per edge. Drag the sheet by its handle, not by its scrolling content. `Tester` checks placement and events, not pixel positions or gesture physics.
+Pinned bars and draggable sheets are direct children of `v.layers`. Use one bar per edge. Drag the sheet by its handle, not by its scrolling content. `above_sheet()` follows the first sibling sheet on unpinned, vertically filling (no fixed height) or bottom-aligned layers. Without a sheet it has no effect. It resizes a filling map, so the map may reapply its camera target. It doesn't report numeric heights to Rust. `Tester` checks placement and events, not pixel positions or gesture physics.
 
 Live Activities support one Swift attributes type per app and ActivityKit's 4 KB data limit. The app supplies the widget and any server for APNs updates. Android ongoing notifications don't start a background service.
 

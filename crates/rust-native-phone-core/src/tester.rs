@@ -494,6 +494,23 @@ impl<S: 'static, M: 'static> Tester<S, M> {
         Some(self.runtime.renderer().tree().get(id)?.common.layer)
     }
 
+    /// Tap an in-page sheet's handle to cycle to its next height.
+    ///
+    /// # Panics
+    ///
+    /// If there is no such sheet.
+    #[track_caller]
+    pub fn tap_sheet_handle(&mut self, key: &str) {
+        let next = {
+            let node = self.node(key).expect("a sheet has the requested key");
+            let Element::DragSheet(sheet) = &node.element else {
+                panic!("{key:?} is not a draggable sheet");
+            };
+            (sheet.selected + 1) % sheet.heights.len()
+        };
+        self.drag_sheet(key, next);
+    }
+
     /// Move an in-page sheet to a height by index.
     ///
     /// # Panics

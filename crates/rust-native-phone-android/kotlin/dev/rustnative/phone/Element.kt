@@ -17,6 +17,7 @@ internal abstract class Element(val host: Host, val id: Int) {
     var width = WRAP_CONTENT
     var height = WRAP_CONTENT
     var layer: JSONObject? = null
+    var aboveSheet = false
 
     /** The view to put in the parent, or null if the parent draws this element itself. */
     abstract fun view(): View?
@@ -58,6 +59,7 @@ internal abstract class Element(val host: Host, val id: Int) {
         width = size(common, "width")
         height = size(common, "height")
         layer = common.optJSONObject("layer")
+        aboveSheet = common.optBoolean("above_sheet")
         (view.parent as? StackLayout)?.let(::placeIn)
     }
 

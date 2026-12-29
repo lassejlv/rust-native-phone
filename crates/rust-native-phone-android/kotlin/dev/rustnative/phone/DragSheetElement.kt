@@ -11,19 +11,32 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
-import android.widget.LinearLayout
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.roundToInt
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Only the handle owns the gesture. Content and the page behind it scroll independently. */
 internal class DragSheetElement(host: Host, id: Int) : Element(host, id) {
     private val context = host.context()
-    private val panel = LinearLayout(context)
-    private val handle = FrameLayout(context)
+    private val panel = FrameLayout(context)
+    private val grip = View(context)
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private val minimum = Palette.dp(context, 44)
+    private var header = minimum
+    private var radius = Palette.dp(context, 20)
+    private val handle = object : FrameLayout(context) {
+        override fun getAccessibilityClassName(): CharSequence = "android.widget.Button"
+
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN && event.y >= header &&
+                abs(event.x - width / 2f) > maxOf(grip.width, minimum) / 2f
+            ) return false
+            return super.dispatchTouchEvent(event)
+        }
+    }
+    private var scroll: View? = null
     private var heights = IntArray(0)
     private var selected = 0
     private var origin = 0f
@@ -37,42 +50,68 @@ internal class DragSheetElement(host: Host, id: Int) : Element(host, id) {
         private set
 
     init {
-        panel.orientation = LinearLayout.VERTICAL
-        panel.setBackgroundColor(Palette.color(context, "surface"))
-        val radius = Palette.dp(context, 20)
         panel.outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
                 outline.setRoundRect(0, 0, view.width, view.height + radius, radius.toFloat())
             }
         }
         panel.clipToOutline = true
-        val grip = View(context)
-        grip.background = GradientDrawable().apply {
-            cornerRadius = Palette.dp(context, 3).toFloat()
-            setColor(Palette.color(context, "tertiary"))
-        }
-        handle.addView(grip, FrameLayout.LayoutParams(
-            Palette.dp(context, 36), Palette.dp(context, 5), Gravity.CENTER
-        ))
-        panel.addView(handle, LinearLayout.LayoutParams(MATCH_PARENT, minimum))
+        handle.addView(grip)
+        panel.addView(handle, FrameLayout.LayoutParams(MATCH_PARENT, minimum))
+        handle.isFocusable = true
         handle.setOnClickListener { select((selected + 1) % heights.size) }
         handle.setOnTouchListener { _, event -> touch(event) }
     }
 
     override fun view() = panel
+    override fun accessibilityTarget(): View = handle
 
     override fun apply(props: JSONObject) {
         val sizes = props.getJSONArray("heights")
         heights = IntArray(sizes.length()) { Palette.dp(context, sizes.getInt(it)) }
+        val previous = selected
         selected = props.getInt("selected")
         handle.contentDescription = "Resize sheet, ${selected + 1} of ${heights.size}"
-        settle()
+        val style = props.optJSONObject("style")
+        if (previous != selected && style?.optBoolean("scroll_to_top_on_change") == true) {
+            scroll?.scrollTo(0, 0)
+        }
+        header = Palette.dp(context, style?.getDouble("header_height") ?: 44.0)
+        val gripSize = style?.getJSONArray("grip")
+        val width = Palette.dp(context, gripSize?.getDouble(0) ?: 36.0)
+        val height = minOf(header, Palette.dp(context, gripSize?.getDouble(1) ?: 5.0))
+        grip.background = GradientDrawable().apply {
+            cornerRadius = minOf(width, height) / 2f
+            setColor(Palette.color(context, "tertiary"))
+        }
+        grip.layoutParams = FrameLayout.LayoutParams(width, height, Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = (header - height) / 2
+        }
+        handle.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, maxOf(minimum, header))
+        scroll?.layoutParams = bodyParams()
+        val top = style?.getDouble("top_radius") ?: 20.0
+        radius = Palette.dp(context, top)
+        if (style == null) {
+            panel.setBackgroundColor(Palette.color(context, "surface"))
+        } else {
+            val decoration = JSONObject().put("corners", JSONArray().put(top).put(top).put(0).put(0))
+                .put("shadow", style.optJSONObject("shadow"))
+            panel.background = SurfaceDrawable(panel, style, decoration, radius.toFloat())
+        }
+        panel.invalidateOutline()
+        if (tracker == null) settle()
+    }
+
+    private fun bodyParams() = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT).apply {
+        topMargin = header
     }
 
     override fun setChildren(children: List<Element>) {
-        val scroll = children.firstOrNull()?.view() ?: return
-        if (scroll.parent !== panel) {
-            panel.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        val body = children.firstOrNull()?.view() ?: return
+        if (body.parent !== panel) {
+            scroll?.let(panel::removeView)
+            scroll = body
+            panel.addView(body, 0, bodyParams())
         }
     }
 

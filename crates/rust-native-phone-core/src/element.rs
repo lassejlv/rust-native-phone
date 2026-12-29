@@ -180,6 +180,9 @@ pub struct Common {
     /// Placement when the parent is a stack of layers.
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "default_layer"))]
     pub layer: Layer,
+    /// Follow the top edge of an in-page sheet in the same layers.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "std::ops::Not::not"))]
+    pub above_sheet: bool,
     /// Optional motion settings. Ordinary elements need no animation state.
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub motion: Option<Box<crate::Motion>>,

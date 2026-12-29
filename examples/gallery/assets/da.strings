@@ -11,3 +11,9 @@
 "Reset" = "Nulstil";
 "OK" = "Okay";
 "Cancel" = "Annuller";
+"Ink samples" = "Farveprøver";
+"Expand samples" = "Udvid farveprøver";
+"Collapse samples" = "Fold farveprøver sammen";
+"Expanded" = "Udvidet";
+"Collapsed" = "Foldet sammen";
+"Next ink" = "Næste farve";
