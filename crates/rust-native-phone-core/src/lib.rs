@@ -30,6 +30,7 @@ mod notification;
 mod photo;
 #[doc(hidden)]
 pub mod playback;
+mod purchases;
 mod push;
 mod query;
 mod radios;
@@ -81,6 +82,10 @@ pub use media::{
 pub use network::{RequestId, StreamEvent};
 pub use notification::Notification;
 pub use photo::{Photo, PhotoError};
+pub use purchases::{
+    ProductKind, Purchase, PurchaseId, PurchaseOutcome, PurchaseProof, PurchaseState, StoreError,
+    StoreProduct, StoreReply, StoreRequest, SubscriptionState,
+};
 pub use push::{NotificationPermission, PushError, PushEvent, PushService};
 pub use query::{Answer, Query};
 pub use radios::*;

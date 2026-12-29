@@ -41,6 +41,8 @@ pub enum Event {
     /// A scheduled job finished or was stopped.
     #[cfg(feature = "background-jobs")]
     BackgroundJob(Result<(), crate::JobError>),
+    /// A batch of purchase changes, or a store error.
+    PurchaseUpdate(Result<Vec<crate::Purchase>, crate::StoreError>),
     /// A new or rotated push token for a Live Activity.
     #[cfg(not(target_os = "android"))]
     ActivityToken(crate::ActivityToken),

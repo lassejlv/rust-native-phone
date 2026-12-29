@@ -306,6 +306,8 @@ internal class Host(private val activity: AppCompatActivity) {
 
     fun openWebPage(url: String): Boolean = Account.openPage(activity, url)
 
+    fun store(token: Int, request: String) = Purchases.perform(activity, token, request)
+
     fun browserSignIn(token: Int, url: String, redirect: String) =
         Account.browser(activity, token, url, redirect)
 

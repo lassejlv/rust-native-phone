@@ -43,6 +43,7 @@ class PhoneActivity : AppCompatActivity() {
         super.onResume()
         Account.resumed()
         host.radios.resume()
+        Purchases.resumed(this)
     }
 
     override fun onPause() {

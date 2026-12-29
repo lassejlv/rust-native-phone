@@ -94,6 +94,7 @@ fn content(page: Page, s: &State, v: &mut View<Msg>) {
         Page::Activities => crate::activities::view(&s.activities, v),
         Page::Account => crate::account::view(&s.account, v),
         Page::Biometrics => s.biometrics.view(v),
+        Page::Purchases => s.purchases.view(v),
         Page::Haptics => haptics(s, v),
         Page::Network => network(s, v),
         Page::Streaming => s.streaming.view(v),

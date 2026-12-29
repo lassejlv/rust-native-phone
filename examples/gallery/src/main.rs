@@ -16,6 +16,7 @@ mod media;
 mod motion;
 mod native;
 mod pages;
+mod purchases;
 mod push;
 mod radios;
 mod state;

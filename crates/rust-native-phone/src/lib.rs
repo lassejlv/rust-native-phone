@@ -88,6 +88,10 @@ pub use rust_native_phone_core::{LocationError, LocationPermission};
 pub use rust_native_phone_core::{
     Media, MediaCommand, MediaError, MediaEvent, MediaSource, MediaState,
 };
+pub use rust_native_phone_core::{
+    ProductKind, Purchase, PurchaseId, PurchaseOutcome, PurchaseProof, PurchaseState, StoreError,
+    StoreProduct, StoreReply, StoreRequest, SubscriptionState,
+};
 pub use rust_native_phone_core::{Size, SizeClass, SplitPane, WindowMetrics};
 pub use rust_native_phone_core::{
     SocketError, SocketEvent, SocketId, SocketMessage, SocketOperation,

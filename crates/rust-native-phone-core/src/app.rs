@@ -28,6 +28,7 @@ type ViewFn<S, M> = Box<dyn Fn(&S, &mut View<M>)>;
 type UpdateFn<S, M> = Box<dyn FnMut(&mut S, M, &mut Commands<M>)>;
 type LifecycleFn<M> = Box<dyn Fn(Lifecycle) -> M>;
 type LinkFn<M> = Box<dyn Fn(String) -> M>;
+type PurchaseFn<M> = Box<dyn Fn(Result<Vec<crate::Purchase>, crate::StoreError>) -> M>;
 
 /// An app: its state, how to show it and how it changes.
 pub struct App<S, M> {
@@ -44,6 +45,7 @@ pub struct App<S, M> {
     push: Option<Box<dyn Fn(PushEvent) -> M>>,
     #[cfg(feature = "background-jobs")]
     pub(crate) job: Option<crate::background::JobListener<M>>,
+    purchases: Option<PurchaseFn<M>>,
     #[cfg(not(target_os = "android"))]
     activity_token: Option<Box<dyn Fn(crate::ActivityToken) -> M>>,
     start: Option<M>,
@@ -82,6 +84,7 @@ impl<S: 'static, M: 'static> App<S, M> {
             push: None,
             #[cfg(feature = "background-jobs")]
             job: None,
+            purchases: None,
             #[cfg(not(target_os = "android"))]
             activity_token: None,
             start: None,
@@ -134,6 +137,17 @@ impl<S: 'static, M: 'static> App<S, M> {
     #[must_use]
     pub fn on_push(mut self, message: impl Fn(PushEvent) -> M + 'static) -> Self {
         self.push = Some(Box::new(message));
+        self
+    }
+
+    /// Observe purchase updates from launch, including unfinished or delayed transactions.
+    /// Results may repeat. Verify and deduplicate on your server before delivery.
+    #[must_use]
+    pub fn on_purchase_update(
+        mut self,
+        message: impl Fn(Result<Vec<crate::Purchase>, crate::StoreError>) -> M + 'static,
+    ) -> Self {
+        self.purchases = Some(Box::new(message));
         self
     }
 
@@ -288,6 +302,13 @@ impl<S: 'static, M: 'static> Running<S, M> {
                 .link
                 .iter()
                 .map(|message| message(link.clone()))
+                .collect(),
+            Event::PurchaseUpdate(result) => self
+                .app
+                .purchases
+                .as_ref()
+                .map(|message| message(result))
+                .into_iter()
                 .collect(),
             Event::Push(event) => self
                 .app
@@ -455,6 +476,15 @@ impl<S: 'static, M: 'static> Program for Running<S, M> {
             .into_iter()
             .chain(self.app.development.restore.take());
         let mut outcome = self.update(message);
+        if self.app.purchases.is_some() {
+            outcome.effects.insert(
+                0,
+                Effect {
+                    token: crate::effect::next_token(),
+                    kind: EffectKind::Store(crate::StoreRequest::Observe),
+                },
+            );
+        }
         if self.app.push.is_some()
             && !outcome
                 .effects
