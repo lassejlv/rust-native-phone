@@ -17,6 +17,7 @@ mod motion;
 mod native;
 mod pages;
 mod push;
+mod radios;
 mod state;
 mod streaming;
 mod styling;

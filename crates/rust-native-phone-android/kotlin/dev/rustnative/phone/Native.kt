@@ -41,6 +41,7 @@ internal object Native {
     const val SOCKET_FAILED = 113
     const val AUTHENTICATION_AVAILABILITY = 130
     const val AUTHENTICATION = 131
+    const val RADIO = 160
 
     init {
         System.loadLibrary("app")

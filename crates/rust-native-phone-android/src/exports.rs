@@ -310,6 +310,11 @@ extern "system" fn Java_dev_rustnative_phone_Native_reply<'local>(
             110..=113 => crate::socket::event(kind, index, text(env, &content)?),
             130 | 131 => crate::biometrics::reply(kind, text(env, &content)?.as_deref()),
             150 | 151 => crate::documents::decode(kind, index, text(env, &content)?),
+            160 => Reply::Radio(
+                text(env, &content)?
+                    .and_then(|json| serde_json::from_str(&json).ok())
+                    .unwrap_or(Err(rust_native_phone_core::RadioError::Failed)),
+            ),
             5 => {
                 let text = text(env, &content)?.unwrap_or_default();
                 Reply::Photo(match index {

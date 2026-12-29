@@ -104,6 +104,8 @@ fn content(page: Page, s: &State, v: &mut View<Msg>) {
         Page::Documents => crate::documents::view(&s.documents, v),
         Page::Native => native_views(v),
         Page::Maps => crate::maps::view(&s.maps, v),
+        Page::Bluetooth => s.radios.bluetooth(v),
+        Page::Nfc => s.radios.nfc(v),
         Page::LongList
         | Page::Adaptive
         | Page::Reorder
