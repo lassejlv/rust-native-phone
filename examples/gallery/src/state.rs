@@ -30,6 +30,7 @@ pub enum Page {
     Dialogs,
     Translations,
     Phone,
+    Links,
     Push,
     Activities,
     Account,
@@ -45,7 +46,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 28] = [
         Self::Bundle,
         Self::Text,
         Self::Styling,
@@ -61,6 +62,7 @@ impl Page {
         Self::Dialogs,
         Self::Translations,
         Self::Phone,
+        Self::Links,
         Self::Push,
         Self::Activities,
         Self::Account,
@@ -92,6 +94,7 @@ impl Page {
             Self::Dialogs => "Dialogs and sheets",
             Self::Translations => "Translations",
             Self::Phone => "Phone features",
+            Self::Links => "App links",
             Self::Push => "Push notifications",
             Self::Activities => rust_native_phone::platform! {
                 ios => "Live Activities",
@@ -153,6 +156,7 @@ fn search(word: &str) -> Request {
 #[derive(Debug)]
 pub struct State {
     pub layers: crate::layers::State,
+    pub links: crate::links::State,
     pub account: crate::account::Account,
     pub open: Option<Page>,
     pub translations: crate::translations::State,
@@ -201,6 +205,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             layers: crate::layers::State::default(),
+            links: crate::links::State::default(),
             open: None,
             account: crate::account::Account::default(),
             translations: crate::translations::State::default(),
@@ -247,6 +252,8 @@ impl Default for State {
 #[derive(Debug)]
 pub enum Msg {
     Layers(crate::layers::Message),
+    Link(String),
+    PreviewLink(String),
     Maps(crate::maps::Msg),
     Account(crate::account::Action),
     Open(Page),
@@ -315,6 +322,14 @@ pub enum Msg {
 pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
     match msg {
         Msg::Maps(msg) => crate::maps::update(&mut s.maps, msg, commands),
+        Msg::PreviewLink(url) => s.links.preview = url,
+        Msg::Link(url) => {
+            if let Some(id) = crate::links::item(&url) {
+                update(s, Msg::Back, commands);
+                s.open = Some(Page::Links);
+                s.links.received = Some(id);
+            }
+        }
         Msg::Account(action) => crate::account::update(&mut s.account, action, commands),
         Msg::Open(page) => {
             s.open = Some(page);

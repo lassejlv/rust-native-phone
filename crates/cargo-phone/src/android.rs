@@ -373,6 +373,7 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
                 ("application", when_fcm(FCM_APPLICATION)),
                 ("push", when_fcm(FCM_SERVICE)),
                 ("links", link_filter(config.scheme.as_deref())),
+                ("https_link_filters", config.app_link_filters()),
                 (
                     "notifications",
                     if config.notifications || fcm {
@@ -730,6 +731,63 @@ pub(crate) fn print_devices(tools: &Toolchain) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn app_links_keep_each_host_and_path_in_its_own_filter() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path();
+        let tools = Toolchain {
+            sdk: root.join("sdk"),
+            ndk: root.join("ndk"),
+            java: "java".into(),
+        };
+        let mut project = Project {
+            package: "example".into(),
+            version: "1.0".into(),
+            config: crate::config::Config::parse(
+                &serde_json::json!({"phone": {
+                    "id": "com.example.app",
+                    "scheme": "notes",
+                    "https-links": ["https://links.example.org/tasks/*", "https://help.example.org/about"]
+                }}),
+                "example",
+            )?,
+            dir: root.into(),
+            binary: "example".into(),
+            target: root.join("target"),
+            android_backend: Some(root.join("backend")),
+            sources: Vec::new(),
+        };
+        let gradle = root.join("gradle");
+        let manifest = gradle.join("app/src/main/AndroidManifest.xml");
+        write_project(&project, &tools, &gradle)?;
+        let xml = fs::read_to_string(&manifest)?;
+        let verified: Vec<_> = xml
+            .split("<intent-filter android:autoVerify=\"true\">")
+            .skip(1)
+            .map(|part| part.split_once("</intent-filter>").unwrap().0)
+            .collect();
+        assert_eq!(verified.len(), 2);
+        for filter in &verified {
+            assert_eq!(filter.matches("<data ").count(), 1);
+            assert!(filter.contains("android:scheme=\"https\""));
+            assert!(filter.contains("android.intent.action.VIEW"));
+            assert!(filter.contains("android.intent.category.BROWSABLE"));
+            assert!(filter.contains("android.intent.category.DEFAULT"));
+        }
+        assert!(verified[0].contains("android:host=\"links.example.org\""));
+        assert!(verified[0].contains("android:pathPrefix=\"/tasks/\""));
+        assert!(verified[1].contains("android:host=\"help.example.org\""));
+        assert!(verified[1].contains("android:path=\"/about\""));
+        assert!(xml.contains("android:scheme=\"notes\""));
+        assert!(!xml.contains("{{"));
+        project.config.https_links.clear();
+        write_project(&project, &tools, &gradle)?;
+        let xml = fs::read_to_string(manifest)?;
+        assert!(!xml.contains("autoVerify"));
+        assert!(xml.contains("android:scheme=\"notes\""));
+        Ok(())
+    }
 
     #[test]
     fn firebase_is_only_in_opted_in_builds() -> Result<()> {

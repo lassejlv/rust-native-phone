@@ -85,6 +85,11 @@ impl Project {
         let mut command = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
         command
             .current_dir(&self.dir)
+            .env("RNP_HTTPS_LINKS", self.config.https_links.join("\n"))
+            .env(
+                "RNP_LINK_SCHEME",
+                self.config.scheme.as_deref().unwrap_or_default(),
+            )
             .args([subcommand, "--package", &self.package])
             .args(["--bin", &self.binary, "--target", triple]);
         command

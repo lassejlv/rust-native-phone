@@ -16,6 +16,7 @@ mod drawing;
 mod effects;
 mod images;
 mod layers;
+mod links;
 mod list;
 mod location;
 mod map;

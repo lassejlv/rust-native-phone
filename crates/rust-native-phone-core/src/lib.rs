@@ -15,6 +15,7 @@ mod drawing;
 mod effect;
 mod element;
 mod icon;
+mod links;
 mod location;
 mod network;
 mod notification;
@@ -56,6 +57,7 @@ pub use element::{
     SwipeAction, Tab, Tabs, TextArea, TextField, Toggle,
 };
 pub use icon::Icon;
+pub use links::HttpsLink;
 pub use location::{LocationError, LocationPermission};
 pub use network::{RequestId, StreamEvent};
 pub use notification::Notification;

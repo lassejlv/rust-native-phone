@@ -80,6 +80,7 @@ fn content(page: Page, s: &State, v: &mut View<Msg>) {
         Page::Dialogs => dialogs(s, v),
         Page::Translations => crate::translations::view(&s.translations, v),
         Page::Phone => phone(s, v),
+        Page::Links => crate::links::view(&s.links, v),
         Page::Push => crate::push::view(&s.push, v),
         Page::Activities => crate::activities::view(&s.activities, v),
         Page::Account => crate::account::view(&s.account, v),

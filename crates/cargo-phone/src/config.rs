@@ -16,6 +16,9 @@ pub(crate) struct Config {
     pub build: u32,
     /// The start of links that open the app, such as `notes` for `notes://tasks/5`.
     pub scheme: Option<String>,
+    /// Exact HTTPS URLs or URL subtrees ending in `/*`.
+    #[serde(default)]
+    pub https_links: Vec<String>,
     /// Whether the app shows notifications.
     #[serde(default)]
     pub notifications: bool,
@@ -192,6 +195,7 @@ impl Config {
                 "the scheme `{scheme}` should be small letters, digits, dots, + or -, such as notes"
             );
         }
+        config.validate_links()?;
         if let Some(accent) = &config.accent {
             accent.colors()?;
         }
@@ -311,6 +315,34 @@ mod tests {
         assert!(is_scheme("com.example.notes-2"));
         for scheme in ["", "Notes", "2notes", "no tes", "x\"/><a", "https", "file"] {
             assert!(!is_scheme(scheme), "{scheme:?} should be refused");
+        }
+    }
+
+    #[test]
+    fn https_links_require_specific_hosts_and_safe_path_patterns() {
+        let parse = |rule: &str| {
+            Config::parse(
+                &json!({"phone": {"id":"org.example.notes", "https-links": [rule]}}),
+                "notes",
+            )
+        };
+        assert!(parse("https://links.example.org/tasks/*").is_ok());
+        for rule in [
+            "http://links.example.org/tasks/*",
+            "https://links.example.org",
+            "https://*.example.org/tasks/*",
+            "https://localhost/*",
+            "https://127.0.0.1/*",
+            "https://bad-.example.org/*",
+            "https://links.example.org:8080/*",
+            "https://links.example.org/tasks*",
+            "https://links.example.org//other",
+            "https://links.example.org/../other",
+            "https://links.example.org/\"/>",
+            "https://links.example.org/tasks?x=1",
+            "https://links.example.org/tasks/#anchor",
+        ] {
+            assert!(parse(rule).is_err(), "accepted {rule:?}");
         }
     }
 

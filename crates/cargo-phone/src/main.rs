@@ -9,6 +9,7 @@ mod create;
 mod doctor;
 mod icon;
 mod ios;
+mod links;
 mod project;
 mod shell;
 mod watch;

@@ -420,8 +420,8 @@ extern "system" fn Java_dev_rustnative_phone_Native_link<'local>(
     link: JString<'local>,
 ) {
     env.with_env(|env| -> Result<()> {
-        if let Some(link) = text(env, &link)? {
-            send(Event::Link(link));
+        if let Some(event) = text(env, &link)?.and_then(Event::view_link) {
+            send(event);
         }
         Ok(())
     })

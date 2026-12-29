@@ -47,6 +47,7 @@ pub mod storage;
 pub use platform::{device, run};
 #[cfg(not(target_os = "ios"))]
 pub use rust_native_phone_core::GoogleCredential;
+pub use rust_native_phone_core::HttpsLink;
 pub use rust_native_phone_core::routes;
 pub use rust_native_phone_core::{
     Action, Align, Answer, App, ButtonStyle, Color, Commands, Confirm, Date, Detent, Device,

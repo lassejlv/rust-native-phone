@@ -314,6 +314,16 @@ impl<S: 'static, M: 'static> Tester<S, M> {
         self.runtime.send(Event::Link(link.to_owned()));
     }
 
+    /// Simulate an HTTPS handoff. Returns whether a rule accepted the link.
+    /// This tests dispatch, not OS verification of the website.
+    pub fn open_https_link(&mut self, link: &str, rules: &[crate::HttpsLink<'_>]) -> bool {
+        let Some(event) = Event::matched_link(link.to_owned(), rules.iter().copied()) else {
+            return false;
+        };
+        self.runtime.send(event);
+        true
+    }
+
     /// Inspect how a keyed child is placed in its layers.
     pub fn layer(&self, key: &str) -> Option<crate::Layer> {
         let id = self.find(|node, tree, _| {
