@@ -34,6 +34,9 @@ pub enum EffectKind {
     Haptic(Haptic),
     /// Ask the screen reader to speak a short message.
     Announce(String),
+    /// Control the player with this view key.
+    #[cfg(feature = "media")]
+    Media(String, crate::MediaCommand),
     /// Change the app's light or dark appearance.
     Appearance(crate::Appearance),
     /// Put text on the clipboard.
@@ -119,6 +122,8 @@ impl EffectKind {
             Self::WebSocket(operation) => matches!(operation, crate::SocketOperation::Open(_)),
             #[cfg(feature = "background-jobs")]
             Self::ScheduleJob(_) | Self::CancelJob => true,
+            #[cfg(feature = "media")]
+            Self::Media(..) => false,
             #[cfg(not(target_os = "android"))]
             Self::Activity(_) => true,
             #[cfg(not(target_os = "ios"))]

@@ -14,6 +14,7 @@ background-jobs = ["async", "dep:inventory"]
 json = ["dep:serde", "dep:serde_json"]
 # Lets backends send elements to another language.
 serde = ["dep:serde"]
+media = []
 
 [dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "time"], optional = true }

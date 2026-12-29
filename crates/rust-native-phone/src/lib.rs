@@ -79,6 +79,10 @@ pub use rust_native_phone_core::{DragItem, Gesture, Reorder, SwipeDirection};
 #[cfg(feature = "background-jobs")]
 pub use rust_native_phone_core::{JobContext, JobError, background_job};
 pub use rust_native_phone_core::{LocationError, LocationPermission};
+#[cfg(feature = "media")]
+pub use rust_native_phone_core::{
+    Media, MediaCommand, MediaError, MediaEvent, MediaSource, MediaState,
+};
 pub use rust_native_phone_core::{Size, SizeClass, SplitPane, WindowMetrics};
 pub use rust_native_phone_core::{
     SocketError, SocketEvent, SocketId, SocketMessage, SocketOperation,

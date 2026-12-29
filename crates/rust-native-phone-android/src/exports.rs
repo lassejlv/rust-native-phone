@@ -33,7 +33,7 @@ unsafe extern "C" {
     fn main(argc: c_int, argv: *const *const c_char) -> c_int;
 }
 
-fn runtime() -> Option<Rc<Runtime<Views>>> {
+pub(crate) fn runtime() -> Option<Rc<Runtime<Views>>> {
     RUNTIME.with(|cell| cell.get().cloned())
 }
 
@@ -156,6 +156,14 @@ extern "system" fn Java_dev_rustnative_phone_Native_input<'local>(
             return Ok(());
         };
         let value = match kind {
+            #[cfg(feature = "media")]
+            140..=146 => {
+                let duration = text(env, &content)?;
+                let Some(event) = crate::media::snapshot(kind, number, duration.as_deref()) else {
+                    return Ok(());
+                };
+                Value::Media(event)
+            }
             1 => Value::Text(text(env, &content)?.unwrap_or_default()),
             2 => Value::Bool(number != 0.0),
             3 => Value::Number(number),
@@ -199,6 +207,8 @@ fn slot_from(code: jint) -> Option<Slot> {
         48 => Slot::TextLink,
         56 => Slot::Menu,
         100 => Slot::AccessibilityAction,
+        #[cfg(feature = "media")]
+        140 => Slot::Media,
         _ => return None,
     })
 }

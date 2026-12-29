@@ -14,6 +14,7 @@
 | `v.drawing(40.0, \|d\| …)` | Paths and shapes in a view 40 points tall |
 | `v.icon(Icon::Star)` | A symbol |
 | `v.image("photo.png")`, `v.image(&user.picture_url)` | A picture from the assets folder, the web or a file |
+| `v.video(key, source, Msg::Playback)`, `v.audio(…)` | Inline video or audio without a surface, with the `media` feature |
 | `v.map(style, \|map\| …)` | A native map with lines and tappable marker views |
 | `v.button("Save", Msg::Save)` | A button |
 | `v.menu_button("More", [("Copy", Msg::Copy)])` | A button that opens a menu |
@@ -613,6 +614,46 @@ A quiet background shows until the picture arrives, and stays if it doesn't. Set
 
 Pictures load in the background, shrink to the size they are shown at, and stay in memory while there is room. Rows that scroll away stop loading theirs. Like other answers, pictures aren't saved on the phone, so they load again after a restart.
 
+## Audio and video
+
+Add `features = ["media"]` to the `rust-native-phone` dependency. For bundled files set `assets = "assets"` under `[package.metadata.phone]`. The player uses AVPlayer on iOS and MediaPlayer on Android. Nothing plays or contacts a server until you call `play`.
+
+```rust
+use rust_native_phone::{Commands, MediaEvent, MediaSource, View};
+use std::time::Duration;
+
+enum Msg { Play, Pause, Jump, Playback(MediaEvent) }
+
+fn view(last: &Option<MediaEvent>, v: &mut View<Msg>) {
+    v.video("clip", MediaSource::asset("sunrise.mp4"), Msg::Playback)
+        .height(200.0)
+        .accessibility("Sunrise over rolling hills");
+    v.button("Play", Msg::Play);
+    v.button("Pause", Msg::Pause);
+    v.button("Go to 3 seconds", Msg::Jump);
+    if let Some(event) = last {
+        v.label(format!("{} seconds", event.position.as_secs()));
+    }
+}
+
+fn update(last: &mut Option<MediaEvent>, msg: Msg, commands: &mut Commands<Msg>) {
+    match msg {
+        Msg::Play => commands.play("clip"),
+        Msg::Pause => commands.pause("clip"),
+        Msg::Jump => commands.seek("clip", Duration::from_secs(3)),
+        Msg::Playback(event) => *last = Some(event),
+    }
+}
+```
+
+For audio, replace the video with `v.audio("clip", MediaSource::asset("sample.m4a"), Msg::Playback);`. Use `MediaSource::file(path)` for an absolute path the app can read, or `MediaSource::https(url)` for a trusted HTTPS URL without embedded credentials. The server sees the request, including any query string. Check links from other people. Neither player needs microphone or photo permissions.
+
+Give each player a unique, nonempty key. Commands target the mounted player after rendering. Seeking before play sets the start position. `MediaEvent` reports `position`, `duration` (`None` if unknown) and `state`: `Loading`, `Playing`, `Paused`, `Completed` or `Failed(MediaError)`. Expect progress about four times a second during playback. Play again to replay or retry. Label the video and provide accessible buttons, a transcript or captions as appropriate.
+
+The system can pause playback when the app leaves the foreground, another app needs audio or headphones disconnect. Resume explicitly. Removing the player or changing its source releases it. Pause it yourself when keeping it mounted behind a different screen.
+
+Try **Audio and video** in Gallery. The clips are an original silent sunrise and a low-volume noise signal. **Error** opens a deliberately missing file. `Tester::media(key)` inspects a player, `take_effects()` records commands, and `media_event(key, event)` delivers a snapshot without opening the file.
+
 ## Photos
 
 ```rust,ignore
@@ -946,6 +987,7 @@ Wait for `Opened` before sending text or `SocketMessage::Binary(bytes)`. `comman
 | `sender()` | Get a handle for sending messages from any thread, for sockets and sync loops |
 | `after(delay, Msg::Tick)` | Wait |
 | `haptic(Haptic::Success)` | Tap the user's finger |
+| `play(key)`, `pause(key)`, `seek(key, position)` | Control an audio or video player (`media` feature) |
 | `appearance(Appearance::System)` | Follow the system again after forcing light or dark mode |
 | `notify(notification, Msg::Allowed)`, `cancel_notification("id")` | Show a notification now or later, or take it back |
 | `notification_permission`, `request_notification_permission`, `register_push` | Check permission, ask for it, or register for remote notifications |
@@ -1204,7 +1246,9 @@ Live Activities support one Swift attributes type per app and ActivityKit's 4 KB
 
 Drags carry one in-app reference, not files, clipboard data or items from other apps. Reordering is by dropping on a visible row in the same section, not between sections or into an empty list. There is no guaranteed edge autoscroll. A context menu or long press takes precedence over lifting that surface. A scroll view can claim a swipe along its scrolling axis. Use a separate surface for gestures that compete with controls or scrolling.
 
-Location is foreground only. Maps don't provide routing or offline tile downloads. There is no video support yet. Push doesn't run Rust work in the background or send notifications from a server for you. Translations don't handle plural rules or change the language of system UI.
+Location is foreground only. Maps don't provide routing or offline tile downloads. Push doesn't run Rust work in the background or send notifications from a server for you. Translations don't handle plural rules or change the language of system UI.
+
+Playback is foreground only. No background service, lock screen controls, DRM or picture in picture. Codec support, buffering and seek precision depend on the phone and source. Use uncompressed Android assets such as `.mp4` and `.m4a`; `content://` and `file://` URLs aren't file paths. Recreating the Android activity resets the native player. iOS leaves the audio category alone, so the default respects silent mode.
 
 Fonts take one face per asset, not a font collection. Stack corners shape the background, not a crop for child views. Gradients have two colors. Blur isn't a way to hide sensitive data. Android backdrop blur doesn't capture separate windows or `SurfaceView` content. Drawings have one accessibility label and no hit testing per shape. The headless tester checks properties and messages, not pixels.
 

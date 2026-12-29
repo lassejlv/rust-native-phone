@@ -17,6 +17,8 @@ mod biometrics;
 mod exports;
 mod gestures;
 mod host;
+#[cfg(feature = "media")]
+mod media;
 mod native;
 mod output;
 mod socket;

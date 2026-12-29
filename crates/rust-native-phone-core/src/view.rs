@@ -64,6 +64,9 @@ pub enum Slot {
     Reorder,
     /// A custom screen reader action; the value is its title.
     AccessibilityAction,
+    /// A playback update.
+    #[cfg(feature = "media")]
+    Media,
 }
 
 /// The new value that came with an event.
@@ -95,6 +98,9 @@ pub enum Value {
     Drop(crate::DragItem),
     /// A proposed change to the order of a section.
     Reorder(crate::Reorder),
+    /// A playback snapshot.
+    #[cfg(feature = "media")]
+    Media(crate::MediaEvent),
 }
 
 pub(crate) type Handler<M> = Box<dyn FnOnce(Value) -> Option<M>>;

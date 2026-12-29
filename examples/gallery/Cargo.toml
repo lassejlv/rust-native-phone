@@ -37,7 +37,7 @@ id = "dev.rustnative.gallery.widget"
 folder = "widget"
 
 [dependencies]
-rust-native-phone = { workspace = true, features = ["background-jobs"] }
+rust-native-phone = { workspace = true, features = ["background-jobs", "media"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
