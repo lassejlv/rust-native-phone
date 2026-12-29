@@ -467,7 +467,7 @@ nav.screen("Trees", |v| {
 
 Use the same `Msg::Back` as the stack. The iOS edge swipe and Android system Back still work. Pass a state value instead of `true` to switch the bar on and off without replacing the screen. Give each icon button a spoken name and a square target of at least 48 points.
 
-Try [Floating map controls](../examples/gallery/src/map_controls.rs) in Gallery. In a test, `app.navigation_bar_hidden("Trees")` returns `Some(true)` by title or screen key. Use `app.choose_menu("Map options", "Fit markers")`, `app.tap("Back")` or `app.go_back()`.
+Try [Floating map controls](../examples/gallery/src/floating_map.rs) in Gallery. In a test, `app.navigation_bar_hidden("Trees")` returns `Some(true)` by title or screen key. Use `app.choose_menu("Map options", "Fit markers")`, `app.tap("Back")` or `app.go_back()`.
 
 ### Links
 
