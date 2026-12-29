@@ -21,6 +21,7 @@ mod pages;
 mod purchases;
 mod push;
 mod radios;
+mod sheet;
 mod state;
 mod streaming;
 mod styling;

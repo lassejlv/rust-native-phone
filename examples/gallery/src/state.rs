@@ -51,6 +51,7 @@ pub enum Page {
     Media,
     Documents,
     Layers,
+    LinkedSheet,
     Native,
     Maps,
     Bluetooth,
@@ -59,7 +60,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 41] = [
+    pub const ALL: [Self; 42] = [
         Self::Bundle,
         Self::Text,
         Self::Styling,
@@ -96,6 +97,7 @@ impl Page {
         Self::Media,
         Self::Documents,
         Self::Layers,
+        Self::LinkedSheet,
         Self::Native,
         Self::Maps,
         Self::Bluetooth,
@@ -144,6 +146,7 @@ impl Page {
             Self::Media => "Audio and video",
             Self::Documents => "Documents",
             Self::Layers => "Layers and draggable sheets",
+            Self::LinkedSheet => "Linked sheet",
             Self::Native => "Your own native views",
             Self::Maps => "Maps and location",
             Self::Bluetooth => "Bluetooth accessories",
@@ -195,6 +198,7 @@ fn search(word: &str) -> Request {
 #[derive(Debug)]
 pub struct State {
     pub layers: crate::layers::State,
+    pub sheet_demo: crate::sheet::State,
     pub links: crate::links::State,
     pub account: crate::account::Account,
     pub biometrics: crate::biometrics::State,
@@ -255,6 +259,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             layers: crate::layers::State::default(),
+            sheet_demo: crate::sheet::State::default(),
             links: crate::links::State::default(),
             open: None,
             account: crate::account::Account::default(),
@@ -313,6 +318,7 @@ impl Default for State {
 #[derive(Debug)]
 pub enum Msg {
     Layers(crate::layers::Message),
+    Swatches(crate::sheet::Message),
     Link(String),
     PreviewLink(String),
     Maps(crate::maps::Msg),
@@ -432,6 +438,7 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Push(message) => crate::push::update(&mut s.push, message, commands),
         Msg::Translations(msg) => crate::translations::update(&mut s.translations, msg, commands),
         Msg::Layers(message) => s.layers.update(message),
+        Msg::Swatches(message) => s.sheet_demo.update(message),
         Msg::Motion(msg) => s.motion.update(msg),
         Msg::Gestures(msg) => s.gestures.update(msg),
         Msg::Accessibility(msg) => s.accessibility.update(msg, commands),

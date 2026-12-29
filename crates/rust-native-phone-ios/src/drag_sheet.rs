@@ -4,22 +4,24 @@ use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained, sel,
 };
 use objc2_foundation::{NSObject, NSRunLoop, NSRunLoopCommonModes, NSString, ns_string};
-use objc2_quartz_core::{CACornerMask, CACurrentMediaTime, CADisplayLink};
+use objc2_quartz_core::{CACurrentMediaTime, CADisplayLink};
 use objc2_ui_kit::{
     NSLayoutConstraint, NSObjectUIAccessibility, UIAccessibilityIsReduceMotionEnabled, UIButton,
-    UIColor, UIControlEvents, UIGestureRecognizerState, UILayoutConstraintAxis,
-    UIPanGestureRecognizer, UIStackView, UIView,
+    UIControlEvents, UIGestureRecognizerState, UIPanGestureRecognizer, UIView,
 };
 use rust_native_phone_core::{DragSheet, NodeId, Slot, Value};
 
-use crate::{application::send, controls::round};
+use crate::application::send;
+mod geometry;
+mod surface;
+use surface::Surface;
 
 pub(crate) struct PanelState {
     id: NodeId,
-    view: Retained<UIStackView>,
-    handle: Retained<UIButton>,
+    view: Retained<Surface>,
     height: Retained<NSLayoutConstraint>,
     pan: Retained<UIPanGestureRecognizer>,
+    tracking: Cell<bool>,
     heights: RefCell<Vec<f64>>,
     selected: Cell<usize>,
     start: Cell<f64>,
@@ -42,12 +44,14 @@ define_class!(
         fn grab(&self, _: &UIButton) {
             self.stop();
             let state = self.ivars();
+            state.tracking.set(true);
             state.start.set(state.view.bounds().size.height);
         }
 
         #[unsafe(method(cycle:))]
         fn cycle(&self, _: &UIButton) {
             let state = self.ivars();
+            state.tracking.set(false);
             let next = (state.selected.get() + 1) % state.heights.borrow().len();
             send(state.id, Slot::Change, Value::Index(next));
         }
@@ -55,6 +59,7 @@ define_class!(
         #[unsafe(method(cancel:))]
         fn cancel(&self, _: &UIButton) {
             if !matches!(self.ivars().pan.state(), UIGestureRecognizerState::Began | UIGestureRecognizerState::Changed) {
+                self.ivars().tracking.set(false);
                 self.settle();
             }
         }
@@ -65,12 +70,14 @@ define_class!(
             match pan.state() {
                 UIGestureRecognizerState::Began | UIGestureRecognizerState::Changed => {
                     self.stop();
+                    state.tracking.set(true);
                     let height = state.start.get() - pan.translationInView(None).y;
                     let heights = state.heights.borrow();
                     let limit = height.clamp(heights[0], heights[heights.len()-1]);
                     self.move_to((limit + (height - limit) * 0.15).max(44.0));
                 }
                 UIGestureRecognizerState::Ended => {
+                    state.tracking.set(false);
                     let speed = -pan.velocityInView(None).y;
                     let projected = state.view.bounds().size.height + speed * 0.18;
                     let distance = |value: f64| (value - projected).abs();
@@ -80,7 +87,10 @@ define_class!(
                     state.release.set(speed);
                     send(state.id, Slot::Change, Value::Index(next));
                 }
-                _ => self.settle(),
+                _ => {
+                    state.tracking.set(false);
+                    self.settle();
+                }
             }
         }
 
@@ -89,15 +99,11 @@ define_class!(
             let state = self.ivars();
             let target = self.target();
             let elapsed = CACurrentMediaTime() - state.time.get();
-            let delta = state.start.get() - target;
-            let rate = 22.0;
-            let remaining = (delta + (state.velocity.get() + rate * delta) * elapsed)
-                * (-rate * elapsed).exp();
-            if elapsed > 0.55 || (elapsed > 0.12 && remaining.abs() < 0.2) {
+            if let Some(height) = geometry::spring(state.start.get(), target, state.velocity.get(), elapsed) {
+                self.move_to(height);
+            } else {
                 self.stop();
                 self.move_to(target);
-            } else {
-                self.move_to((target + remaining).max(44.0));
             }
         }
     }
@@ -105,50 +111,18 @@ define_class!(
 
 impl Panel {
     pub(crate) fn new(id: NodeId, mtm: MainThreadMarker) -> Retained<Self> {
-        let view = UIStackView::new(mtm);
-        view.setTranslatesAutoresizingMaskIntoConstraints(false);
-        view.setAxis(UILayoutConstraintAxis::Vertical);
-        view.setBackgroundColor(Some(&UIColor::secondarySystemBackgroundColor()));
-        round(&view, 20.0);
-        view.layer().setMaskedCorners(
-            CACornerMask::LayerMinXMinYCorner | CACornerMask::LayerMaxXMinYCorner,
-        );
+        let view = Surface::new(mtm);
         let height = view.heightAnchor().constraintEqualToConstant(44.0);
         height.setPriority(700.0);
         height.setActive(true);
-        let handle = UIButton::new(mtm);
-        handle.setAccessibilityLabel(Some(ns_string!("Resize sheet")), mtm);
-        handle
-            .heightAnchor()
-            .constraintEqualToConstant(44.0)
-            .setActive(true);
-        let grip = UIView::new(mtm);
-        grip.setUserInteractionEnabled(false);
-        grip.setTranslatesAutoresizingMaskIntoConstraints(false);
-        grip.setBackgroundColor(Some(&UIColor::tertiaryLabelColor()));
-        round(&grip, 2.5);
-        handle.addSubview(&grip);
-        grip.widthAnchor()
-            .constraintEqualToConstant(36.0)
-            .setActive(true);
-        grip.heightAnchor()
-            .constraintEqualToConstant(5.0)
-            .setActive(true);
-        grip.centerXAnchor()
-            .constraintEqualToAnchor(&handle.centerXAnchor())
-            .setActive(true);
-        grip.centerYAnchor()
-            .constraintEqualToAnchor(&handle.centerYAnchor())
-            .setActive(true);
-        view.addArrangedSubview(&handle);
         let pan = UIPanGestureRecognizer::new(mtm);
         pan.setMaximumNumberOfTouches(1);
-        handle.addGestureRecognizer(&pan);
+        view.handle().addGestureRecognizer(&pan);
         let this = Self::alloc(mtm).set_ivars(PanelState {
             id,
             view,
             height,
-            handle: handle.clone(),
+            tracking: Cell::default(),
             pan: pan.clone(),
             heights: RefCell::default(),
             selected: Cell::default(),
@@ -160,6 +134,7 @@ impl Panel {
         });
         // SAFETY: init is NSObject's designated initializer.
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
+        let handle = this.handle();
         // SAFETY: Panel implements the selectors above with the corresponding UIKit argument.
         unsafe {
             pan.addTarget_action(&this, sel!(drag:));
@@ -187,10 +162,11 @@ impl Panel {
     }
 
     pub(crate) fn content(&self, scroll: &UIView) {
-        let view = &self.ivars().view;
-        if scroll.superview().is_none() {
-            view.addArrangedSubview(scroll);
-        }
+        self.ivars().view.content(scroll);
+    }
+
+    pub(crate) fn handle(&self) -> &UIButton {
+        self.ivars().view.handle()
     }
 
     pub(crate) fn apply(&self, props: &DragSheet) {
@@ -198,12 +174,20 @@ impl Panel {
         state
             .heights
             .replace(props.heights.iter().copied().map(f64::from).collect());
-        state.selected.set(props.selected);
+        let changed = state.selected.replace(props.selected) != props.selected;
+        let style = props.style.as_deref().cloned().unwrap_or_default();
+        state.view.apply(&style);
+        if changed && style.scroll_to_top_on_change {
+            state.view.scroll_to_top();
+        }
         let value = format!("{} of {}", props.selected + 1, props.heights.len());
-        state
-            .handle
+        self.handle()
+            .setAccessibilityLabel(Some(ns_string!("Resize sheet")), self.mtm());
+        self.handle()
             .setAccessibilityValue(Some(&NSString::from_str(&value)), self.mtm());
-        self.settle();
+        if !state.tracking.get() {
+            self.settle();
+        }
     }
 
     fn target(&self) -> f64 {

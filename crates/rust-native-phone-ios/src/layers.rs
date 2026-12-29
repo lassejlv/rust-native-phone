@@ -160,6 +160,24 @@ impl LayersView {
                     .constraintGreaterThanOrEqualToAnchor(&start),
                 view.bottomAnchor().constraintEqualToAnchor(&end),
             ]);
+        } else if child.common.above_sheet
+            && layer.bar.is_none()
+            && (layer.vertical == Align::End
+                || (layer.vertical == Align::Fill && child.common.height.is_none()))
+            && let Some(sheet) = children.iter().find(|other| other.sheet)
+        {
+            let edge = view
+                .bottomAnchor()
+                .constraintEqualToAnchor(&sheet.view.topAnchor());
+            edge.setPriority(699.0);
+            constraints.push(edge);
+            if layer.vertical == Align::Fill {
+                constraints.extend([
+                    view.topAnchor().constraintEqualToAnchor(&top),
+                    view.heightAnchor()
+                        .constraintGreaterThanOrEqualToConstant(0.0),
+                ]);
+            }
         } else if layer.vertical == Align::Fill && child.common.height.is_none() {
             constraints.extend([
                 view.topAnchor().constraintEqualToAnchor(&top),
