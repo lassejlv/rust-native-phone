@@ -75,6 +75,7 @@ fn content(page: Page, s: &State, v: &mut View<Msg>) {
         Page::Network => network(s, v),
         Page::Camera => camera(s, v),
         Page::Native => native_views(v),
+        Page::Maps => crate::maps::view(&s.maps, v),
         Page::LongList | Page::Search | Page::Photos => {}
     }
 }

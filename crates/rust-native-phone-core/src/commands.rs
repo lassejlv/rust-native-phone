@@ -48,7 +48,11 @@ impl<M: 'static> Commands<M> {
         self.pending.push(Pending { kind, reply: None });
     }
 
-    fn ask(&mut self, kind: EffectKind, reply: impl FnOnce(Reply) -> Option<M> + 'static) {
+    pub(crate) fn ask(
+        &mut self,
+        kind: EffectKind,
+        reply: impl FnOnce(Reply) -> Option<M> + 'static,
+    ) {
         self.pending.push(Pending {
             kind,
             reply: Some(Box::new(reply)),

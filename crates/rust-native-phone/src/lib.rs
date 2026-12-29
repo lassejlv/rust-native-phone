@@ -53,6 +53,8 @@ pub use rust_native_phone_core::{
     Reply, Request, Response, Role, Route, Router, Rows, SecretError, Sender, TabsBuilder, Tester,
     TextAlign, TextStyle, View, Weight,
 };
+pub use rust_native_phone_core::{Coordinate, Map, MapBuilder, MapCamera, MapLine, MapStyle};
+pub use rust_native_phone_core::{LocationError, LocationPermission};
 
 /// Keep code only in iOS builds.
 ///

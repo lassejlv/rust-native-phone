@@ -171,6 +171,18 @@ impl Backend for Views {
         call(|env, host| perform(env, host, &effect));
     }
 
+    fn watch_location(&self, enabled: bool) {
+        call(|env, host| {
+            env.call_method(
+                host,
+                jni_str!("watchLocation"),
+                jni_sig!("(Z)V"),
+                &[JValue::Bool(enabled)],
+            )?;
+            Ok(())
+        });
+    }
+
     fn configure(&self, config: Config) {
         self.config.set(config);
         let weight = config.title_weight.map(|weight| match weight {
@@ -261,6 +273,23 @@ fn perform(env: &mut Env<'_>, host: &JObject<'_>, effect: &Effect) -> Result<()>
             reply(effect, Reply::Flag(opened));
         }
         EffectKind::Fetch(request) => fetch(env, host, token, request)?,
+        EffectKind::LocationPermission => {
+            env.call_method(
+                host,
+                jni_str!("locationPermission"),
+                jni_sig!("(I)V"),
+                &[JValue::Int(token)],
+            )?;
+        }
+        EffectKind::Location(timeout) => {
+            let millis = i64::try_from(timeout.as_millis()).unwrap_or(i64::MAX);
+            env.call_method(
+                host,
+                jni_str!("location"),
+                jni_sig!("(IJ)V"),
+                &[JValue::Int(token), JValue::Long(millis)],
+            )?;
+        }
         EffectKind::After(delay) => {
             let delay = i64::try_from(delay.as_millis()).unwrap_or(i64::MAX);
             env.call_method(

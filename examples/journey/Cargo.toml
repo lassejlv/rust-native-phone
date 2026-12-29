@@ -11,6 +11,14 @@ id = "dev.rustnative.journey"
 name = "Journey"
 scheme = "journey"
 accent = { light = "#171717", dark = "#ededed" }
+assets = "assets"
+
+[package.metadata.phone.ios.info-plist]
+NSLocationWhenInUseUsageDescription = "Show where you are along the route and follow you while the map is open."
+
+[package.metadata.phone.android]
+dependencies = ["org.maplibre.gl:android-sdk:11.13.5"]
+permissions = ["android.permission.ACCESS_COARSE_LOCATION", "android.permission.ACCESS_FINE_LOCATION"]
 
 [dependencies]
 rust-native-phone.workspace = true

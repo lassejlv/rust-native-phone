@@ -29,10 +29,11 @@ pub enum Page {
     Photos,
     Camera,
     Native,
+    Maps,
 }
 
 impl Page {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Text,
         Self::Buttons,
         Self::Inputs,
@@ -47,6 +48,7 @@ impl Page {
         Self::Photos,
         Self::Camera,
         Self::Native,
+        Self::Maps,
     ];
 
     pub fn title(self) -> &'static str {
@@ -65,6 +67,7 @@ impl Page {
             Self::Photos => "Pictures from the web",
             Self::Camera => "Photo library and camera",
             Self::Native => "Your own native views",
+            Self::Maps => "Maps and location",
         }
     }
 }
@@ -135,6 +138,7 @@ pub struct State {
     pub found: Query<Crates>,
     pub photos: Query<Vec<WebPhoto>>,
     pub photo: Option<Photo>,
+    pub maps: crate::maps::State,
 }
 
 /// A speed test that is under way.
@@ -176,12 +180,14 @@ impl Default for State {
             found: Query::new(),
             photos: Query::new(),
             photo: None,
+            maps: crate::maps::State::default(),
         }
     }
 }
 
 #[derive(Debug)]
 pub enum Msg {
+    Maps(crate::maps::Msg),
     Open(Page),
     Back,
     Press,
@@ -239,8 +245,12 @@ pub enum Msg {
 
 pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
     match msg {
+        Msg::Maps(msg) => crate::maps::update(&mut s.maps, msg, commands),
         Msg::Open(page) => {
             s.open = Some(page);
+            if page == Page::Maps {
+                s.maps = crate::maps::State::default();
+            }
             s.log = "Nothing yet".into();
             if page == Page::Search && s.found.data().is_none() {
                 s.found.fetch(search(&s.word), commands, Msg::Found);

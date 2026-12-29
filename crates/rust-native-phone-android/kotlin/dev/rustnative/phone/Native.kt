@@ -37,6 +37,7 @@ internal object Native {
     @JvmStatic external fun reply(token: Int, kind: Int, index: Int, text: String?)
     @JvmStatic external fun response(token: Int, status: Int, body: ByteArray, error: String?)
     @JvmStatic external fun lifecycle(foreground: Boolean)
+    @JvmStatic external fun position(token: Int, watch: Boolean, status: Int, latitude: Double, longitude: Double)
     @JvmStatic external fun link(link: String)
     @JvmStatic external fun wake()
 

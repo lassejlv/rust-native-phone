@@ -1,5 +1,7 @@
 use std::{fmt, marker::PhantomData, ops::RangeInclusive};
 
+pub(crate) mod map;
+
 use crate::{
     Action, ActionSide, Align, Button, ButtonStyle, Color, Common, Date, DatePicker, Detent,
     Divider, Element, Fit, Icon, IconView, Image, ImageSource, Insets, Keyboard, Label, List,
@@ -29,6 +31,8 @@ pub enum Slot {
     Refresh,
     /// The action at this position behind a row was pressed.
     Swipe(u8),
+    /// A foreground location update.
+    Location,
 }
 
 /// The new value that came with an event.
@@ -46,6 +50,8 @@ pub enum Value {
     Index(usize),
     /// A picked date.
     Date(Date),
+    /// A position or why it couldn't be read.
+    Location(Result<crate::Coordinate, crate::LocationError>),
 }
 
 pub(crate) type Handler<M> = Box<dyn FnOnce(Value) -> Option<M>>;
@@ -99,6 +105,22 @@ impl<M: 'static> View<M> {
 
     pub(crate) fn finish(self) -> (Drafts, Handlers<M>) {
         (Drafts(self.drafts), self.handlers)
+    }
+
+    /// Receive location changes while this screen or tab is open in the foreground.
+    /// Omit the call to stop. The last visible listener wins.
+    pub fn watch_location(
+        &mut self,
+        message: impl FnOnce(Result<crate::Coordinate, crate::LocationError>) -> M + 'static,
+    ) {
+        self.handlers.push((
+            self.parent,
+            Slot::Location,
+            Box::new(move |value| match value {
+                Value::Location(result) => Some(message(result)),
+                _ => None,
+            }),
+        ));
     }
 
     fn add<E>(&mut self, element: Element) -> Handle<'_, M, E> {

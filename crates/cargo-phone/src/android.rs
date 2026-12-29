@@ -316,7 +316,10 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
                 ("build", config.build.to_string()),
                 ("version", quote(&project.version)),
                 ("java", quote_paths(&[backend.join("java")])),
-                ("kotlin", quote_paths(&[backend.join("kotlin")])),
+                (
+                    "kotlin",
+                    kotlin_sources(backend, &config.android.dependencies),
+                ),
                 ("resources", quote_paths(&resources)),
                 ("assets", quote_paths(&assets)),
                 ("rules", quote_paths(&rules)),
@@ -598,6 +601,16 @@ fn quote(text: &str) -> String {
     format!("'{}'", text.replace('\\', "\\\\").replace('\'', "\\'"))
 }
 
+fn kotlin_sources(backend: &Path, dependencies: &[String]) -> String {
+    let maps = dependencies
+        .iter()
+        .any(|name| name.starts_with("org.maplibre.gl:android-sdk:"));
+    quote_paths(&[
+        backend.join("kotlin"),
+        backend.join(if maps { "maps" } else { "without-maps" }),
+    ])
+}
+
 fn quote_paths(paths: &[PathBuf]) -> String {
     let quoted: Vec<_> = paths
         .iter()
@@ -686,6 +699,16 @@ pub(crate) fn print_devices(tools: &Toolchain) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn maplibre_sources_are_opt_in() {
+        let backend = Path::new("backend");
+        assert!(kotlin_sources(backend, &[]).contains("without-maps"));
+        assert!(
+            !kotlin_sources(backend, &["org.maplibre.gl:android-sdk:11.13.5".into()])
+                .contains("without-maps")
+        );
+    }
 
     #[test]
     fn lists_only_devices_that_are_ready() {

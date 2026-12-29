@@ -31,6 +31,8 @@ pub enum Element {
     Icon(IconView),
     /// A picture from the app's assets.
     Image(Image),
+    /// A native map whose children are marker views.
+    Map(Box<crate::Map>),
     /// A push button.
     Button(Button),
     /// One line of editable text.
@@ -117,6 +119,15 @@ impl Props for Stack {
     fn of(element: &mut Element) -> Option<&mut Self> {
         match element {
             Element::Column(stack) | Element::Row(stack) | Element::Scroll(stack) => Some(stack),
+            _ => None,
+        }
+    }
+}
+
+impl Props for crate::Map {
+    fn of(element: &mut Element) -> Option<&mut Self> {
+        match element {
+            Element::Map(map) => Some(map),
             _ => None,
         }
     }
