@@ -64,6 +64,16 @@ enum Command {
         #[arg(long)]
         bundle: bool,
     },
+    /// Build and sign an App Store IPA locally without contacting App Store Connect
+    Export {
+        #[command(subcommand)]
+        destination: Export,
+    },
+    /// Validate a signed IPA with Apple, optionally uploading it after validation
+    Submit {
+        #[command(subcommand)]
+        destination: Submit,
+    },
     /// Type-check the app for both platforms, which works on any computer
     Check {
         /// Defaults to both
@@ -76,6 +86,29 @@ enum Command {
     Devices,
     /// Find out what is missing to build for each platform
     Doctor,
+}
+
+#[derive(Debug, Subcommand)]
+enum Export {
+    /// Export with the app's distribution identity and App Store profiles
+    Ios {
+        #[arg(short, long)]
+        package: Option<String>,
+        /// Build the device bundle without using credentials, signing or creating an IPA
+        #[arg(long)]
+        check: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum Submit {
+    /// Send an IPA to Apple for validation
+    Ios {
+        ipa: PathBuf,
+        /// Also upload the build to App Store Connect after validation
+        #[arg(long)]
+        upload: bool,
+    },
 }
 
 #[derive(Debug, Clone, Args)]
@@ -151,6 +184,16 @@ fn execute(command: Command) -> Result<()> {
             }
             Ok(())
         }
+        Command::Export {
+            destination: Export::Ios { package, check },
+        } => {
+            let project = Project::load(package.as_deref())?;
+            println!("{}", ios::export(&project, check)?.display());
+            Ok(())
+        }
+        Command::Submit {
+            destination: Submit::Ios { ipa, upload },
+        } => ios::submit(&ipa, upload),
         Command::Check { platform, package } => {
             let project = Project::load(package.as_deref())?;
             let platforms =

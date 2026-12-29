@@ -19,8 +19,8 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --target aarch64-apple-ios --target aarch64-linux-android
       - run: cargo +stable fmt --check
       - run: cargo +stable clippy --locked --all-targets -- -D warnings
-      - run: cargo +stable clippy --locked --target aarch64-apple-ios --package today --package gallery -- -D warnings
-      - run: cargo +stable clippy --locked --target aarch64-linux-android --package today --package gallery -- -D warnings
+      - run: cargo +stable clippy --locked --target aarch64-apple-ios --package today --package gallery --package journey -- -D warnings
+      - run: cargo +stable clippy --locked --target aarch64-linux-android --package today --package gallery --package journey -- -D warnings
       - run: cargo +stable test --locked
       - run: cargo +stable install --locked cargo-audit
       - run: cargo +stable audit
@@ -44,3 +44,13 @@ jobs:
       - run: cargo run --locked --package cargo-phone -- phone doctor
       - run: cargo run --locked --package cargo-phone -- phone build ${{ matrix.platform }} --release --package today
       - run: cargo run --locked --package cargo-phone -- phone build ${{ matrix.platform }} --release --package gallery
+      - run: cargo run --locked --package cargo-phone -- phone build ${{ matrix.platform }} --release --package journey
+      - name: Check Journey's simulator bundle and App Store build
+        if: matrix.platform == 'ios'
+        run: |
+          app=target/phone/ios/release-iphonesimulator/journey.app
+          codesign --verify --deep --strict "$app"
+          test -s "$app/Assets.car"
+          test -x "$app/PlugIns/JourneyWidget.appex/JourneyWidget"
+          plutil -lint "$app/PrivacyInfo.xcprivacy" "$app/da.lproj/InfoPlist.strings"
+          cargo run --locked --package cargo-phone -- phone export ios -p journey --check

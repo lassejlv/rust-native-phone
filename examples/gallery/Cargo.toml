@@ -12,6 +12,9 @@ name = "Gallery"
 assets = "assets"
 notifications = true
 
+[package.metadata.phone.ios]
+resources = ["resources/PrivacyInfo.xcprivacy", "resources/da.lproj"]
+
 [package.metadata.phone.ios.info-plist]
 NSCameraUsageDescription = "To show the photo you take on the Photos page."
 

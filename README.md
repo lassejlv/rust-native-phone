@@ -59,6 +59,8 @@ If you installed `cargo-phone` before the Android backend switched to Kotlin, re
 | `cargo phone run` | Build, open on a phone or simulator, and show what the app prints |
 | `cargo phone run --watch` | Do it again whenever a file changes |
 | `cargo phone build` | Build for every platform this computer can build for |
+| `cargo phone export ios` | Sign a distribution build and write an IPA locally |
+| `cargo phone submit ios app.ipa` | Ask Apple to validate an IPA; add `--upload` to upload after validation |
 | `cargo phone check` | Type-check for both platforms on any computer |
 | `cargo phone devices` | List phones, simulators and emulators |
 
@@ -84,6 +86,7 @@ assert!(app.shows("Count: 1"));
 
 - [Guide](docs/guide.md): controls, screens and links, data from a server, commands, settings, security and limits
 - [Today](examples/today): a small tasks app with a router, tabs, sheets, swipe actions and saved data
+- [Journey](examples/journey): a trip planner with a sample timetable, a home screen widget and localized permission text
 - [Gallery](examples/gallery): every control and phone feature
 
 This is version 0.1, so expect the API to change.

@@ -36,6 +36,16 @@ impl AppIcon {
             .with_context(|| format!("saving {}", path.display()))
     }
 
+    pub(crate) fn save_catalog_icon(&self, path: &Path) -> Result<()> {
+        let pixels = self
+            .image
+            .resize_exact(MINIMUM, MINIMUM, FilterType::Lanczos3);
+        if pixels.color().has_alpha() && pixels.pixels().any(|(_, _, pixel)| pixel[3] != 255) {
+            bail!("the iOS app icon must not contain transparency");
+        }
+        pixels.to_rgb8().save(path).context("writing the iOS icon")
+    }
+
     /// The color in the corner, for the area around the icon on Android.
     pub(crate) fn background(&self) -> String {
         let [red, green, blue, _] = self.image.get_pixel(0, 0).0;
