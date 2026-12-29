@@ -363,6 +363,9 @@ fn info_plist(project: &Project, mode: Mode, xcode: &Xcode) -> Result<Dictionary
         );
     }
     bundle::merge(&mut info, &config.ios.info_plist)?;
+    if config.background_jobs {
+        background_job_plist(&mut info, &config.id)?;
+    }
     if let Some(env) = entitlements(project, None, mode)?.get("aps-environment") {
         info.insert("RNPAPNsEnvironment".into(), env.clone());
     }
@@ -370,6 +373,27 @@ fn info_plist(project: &Project, mode: Mode, xcode: &Xcode) -> Result<Dictionary
         info.insert("NSSupportsLiveActivities".into(), true.into());
     }
     Ok(info)
+}
+
+fn background_job_plist(info: &mut Dictionary, id: &str) -> Result<()> {
+    let identifier = format!("{id}.rnp.refresh");
+    for (key, entry) in [
+        ("UIBackgroundModes", "fetch"),
+        ("BGTaskSchedulerPermittedIdentifiers", identifier.as_str()),
+    ] {
+        if !info.contains_key(key) {
+            info.insert(key.into(), Value::Array(Vec::new()));
+        }
+        let list = info
+            .get_mut(key)
+            .and_then(Value::as_array_mut)
+            .with_context(|| format!("`{key}` must be an array"))?;
+        if !list.iter().any(|value| value.as_string() == Some(entry)) {
+            list.push(entry.into());
+        }
+    }
+    info.insert("RNPBackgroundJobIdentifier".into(), identifier.into());
+    Ok(())
 }
 
 fn xcode_fields(version: &str) -> Result<(String, &str)> {
@@ -485,6 +509,39 @@ pub(crate) fn print_devices(xcode: &Xcode) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn registering_refresh_preserves_existing_background_modes_and_identifiers() -> Result<()> {
+        let mut info = Dictionary::new();
+        info.insert(
+            "UIBackgroundModes".into(),
+            Value::Array(vec!["remote-notification".into()]),
+        );
+        info.insert(
+            "BGTaskSchedulerPermittedIdentifiers".into(),
+            Value::Array(vec!["com.example.other".into()]),
+        );
+        background_job_plist(&mut info, "com.example.app")?;
+        background_job_plist(&mut info, "com.example.app")?;
+        assert_eq!(
+            info["UIBackgroundModes"],
+            Value::Array(vec!["remote-notification".into(), "fetch".into()])
+        );
+        assert_eq!(
+            info["BGTaskSchedulerPermittedIdentifiers"],
+            Value::Array(vec![
+                "com.example.other".into(),
+                "com.example.app.rnp.refresh".into()
+            ])
+        );
+        assert_eq!(
+            info["RNPBackgroundJobIdentifier"].as_string(),
+            Some("com.example.app.rnp.refresh")
+        );
+        info.insert("UIBackgroundModes".into(), "invalid".into());
+        assert!(background_job_plist(&mut info, "com.example.app").is_err());
+        Ok(())
+    }
 
     #[test]
     fn embeds_the_xcode_version_and_build_in_store_format() -> Result<()> {

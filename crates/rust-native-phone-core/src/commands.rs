@@ -17,6 +17,7 @@ pub type Waker = Arc<dyn Fn() + Send + Sync>;
 pub(crate) enum Callback<M> {
     Once(Box<dyn FnOnce(Reply) -> Option<M>>),
     Stream(Stream<M>),
+    Socket(Box<dyn FnMut(crate::SocketEvent) -> M>),
 }
 
 pub(crate) struct Pending<M> {
@@ -31,6 +32,8 @@ pub struct Commands<M> {
     pub(crate) focus: Option<String>,
     pub(crate) accessibility_focus: Option<String>,
     pub(crate) scroll: Option<String>,
+    #[cfg(feature = "async")]
+    pub(crate) tasks: crate::tasks::Tasks,
     sender: Sender<M>,
 }
 
@@ -50,11 +53,13 @@ impl<M: 'static> Commands<M> {
             focus: None,
             accessibility_focus: None,
             scroll: None,
+            #[cfg(feature = "async")]
+            tasks: Default::default(),
             sender,
         }
     }
 
-    fn push(&mut self, kind: EffectKind) {
+    pub(crate) fn push(&mut self, kind: EffectKind) {
         self.pending.push(Pending {
             effect: Effect {
                 token: next_token(),
@@ -435,19 +440,29 @@ impl<M> Confirm<M> {
     }
 }
 
+pub(crate) enum Delivery<M> {
+    Message(M),
+    #[cfg(feature = "async")]
+    Task(crate::TaskId, Option<M>),
+}
+
 /// Sends messages to the app from any thread.
 pub struct Sender<M> {
-    messages: mpsc::Sender<M>,
+    messages: mpsc::Sender<Delivery<M>>,
     wake: Waker,
 }
 
 impl<M> Sender<M> {
-    pub(crate) fn new(messages: mpsc::Sender<M>, wake: Waker) -> Self {
+    pub(crate) fn new(messages: mpsc::Sender<Delivery<M>>, wake: Waker) -> Self {
         Self { messages, wake }
     }
 
     /// Send a message. It is dropped if the app has closed.
     pub fn send(&self, message: M) {
+        self.deliver(Delivery::Message(message));
+    }
+
+    pub(crate) fn deliver(&self, message: Delivery<M>) {
         if self.messages.send(message).is_ok() {
             (self.wake)();
         }

@@ -331,6 +331,17 @@ fn perform(env: &mut Env<'_>, host: &JObject<'_>, effect: &Effect) -> Result<()>
         }
         EffectKind::Fetch(request) => fetch(env, host, token, request, false)?,
         EffectKind::StreamLines(request) => fetch(env, host, token, request, true)?,
+        EffectKind::WebSocket(operation) => crate::socket::perform(env, host, token, operation)?,
+        #[cfg(feature = "background-jobs")]
+        EffectKind::ScheduleJob(delay) => reply(
+            effect,
+            Reply::Job(crate::background::request(env, host, Some(*delay))?),
+        ),
+        #[cfg(feature = "background-jobs")]
+        EffectKind::CancelJob => reply(
+            effect,
+            Reply::Job(crate::background::request(env, host, None)?),
+        ),
         EffectKind::CancelRequest(id) => {
             env.call_method(
                 host,

@@ -18,6 +18,8 @@ mod styling;
 #[cfg(test)]
 mod tests;
 mod translations;
+mod web_socket;
+mod work;
 
 use rust_native_phone::App;
 
@@ -25,6 +27,7 @@ fn main() {
     rust_native_phone::run(
         App::new(state::State::default(), pages::app, state::update)
             .on_push(push::event)
+            .on_background_job(work::finished)
             .translations(translations::FILES)
             .expect("Gallery ships valid translations")
             .on_lifecycle(state::Msg::Lifecycle),

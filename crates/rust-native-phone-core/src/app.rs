@@ -3,7 +3,7 @@ use std::{collections::HashMap, fmt, sync::mpsc};
 use crate::{
     Commands, Effect, EffectKind, Event, NodeId, PushEvent, Sender, Slot, StreamEvent,
     StringsError, Token, Value, View, Waker, Weight,
-    commands::{Callback, Pending},
+    commands::{Callback, Delivery, Pending},
     strings::Catalog,
     view::{Drafts, Handler, Handlers},
 };
@@ -40,6 +40,8 @@ pub struct App<S, M> {
     on_window: Option<Box<dyn Fn(crate::WindowMetrics) -> M>>,
     link: Option<LinkFn<M>>,
     push: Option<Box<dyn Fn(PushEvent) -> M>>,
+    #[cfg(feature = "background-jobs")]
+    pub(crate) job: Option<crate::background::JobListener<M>>,
     #[cfg(not(target_os = "android"))]
     activity_token: Option<Box<dyn Fn(crate::ActivityToken) -> M>>,
     start: Option<M>,
@@ -74,6 +76,8 @@ impl<S: 'static, M: 'static> App<S, M> {
             on_window: None,
             link: None,
             push: None,
+            #[cfg(feature = "background-jobs")]
+            job: None,
             #[cfg(not(target_os = "android"))]
             activity_token: None,
             start: None,
@@ -195,7 +199,9 @@ pub(crate) struct Running<S, M> {
     /// The id of each described element, by its position.
     ids: Vec<NodeId>,
     replies: HashMap<Token, Callback<M>>,
-    inbox: mpsc::Receiver<M>,
+    inbox: mpsc::Receiver<Delivery<M>>,
+    #[cfg(feature = "async")]
+    tasks: crate::tasks::Tasks,
     sender: Sender<M>,
 }
 
@@ -210,6 +216,8 @@ impl<S: 'static, M: 'static> Running<S, M> {
             ids: Vec::new(),
             replies: HashMap::new(),
             inbox,
+            #[cfg(feature = "async")]
+            tasks: Default::default(),
             sender: Sender::new(messages, wake),
         }
     }
@@ -237,6 +245,18 @@ impl<S: 'static, M: 'static> Running<S, M> {
                 .collect(),
             Event::Reply { token, reply } => match self.replies.remove(&token)? {
                 Callback::Once(handler) => handler(reply).into_iter().collect(),
+                Callback::Socket(mut handler) => {
+                    let crate::Reply::WebSocket(event) = reply else {
+                        self.replies.insert(token, Callback::Socket(handler));
+                        return None;
+                    };
+                    let terminal = event.terminal();
+                    let message = handler(event);
+                    if !terminal {
+                        self.replies.insert(token, Callback::Socket(handler));
+                    }
+                    vec![message]
+                }
                 Callback::Stream(mut stream) => {
                     let reading = matches!(reply, crate::Reply::Chunk(_));
                     let events = stream.receive(reply);
@@ -263,6 +283,14 @@ impl<S: 'static, M: 'static> Running<S, M> {
                 .map(|message| message(event))
                 .into_iter()
                 .collect(),
+            #[cfg(feature = "background-jobs")]
+            Event::BackgroundJob(result) => self
+                .app
+                .job
+                .as_ref()
+                .map(|f| f(result))
+                .into_iter()
+                .collect(),
             #[cfg(not(target_os = "android"))]
             Event::ActivityToken(token) => self
                 .app
@@ -271,7 +299,20 @@ impl<S: 'static, M: 'static> Running<S, M> {
                 .map(|message| message(token))
                 .into_iter()
                 .collect(),
-            Event::Wake => self.inbox.try_iter().collect(),
+            Event::Wake => {
+                let mut outcome = None;
+                for delivery in self.inbox.try_iter().collect::<Vec<_>>() {
+                    let message = match delivery {
+                        Delivery::Message(message) => Some(message),
+                        #[cfg(feature = "async")]
+                        Delivery::Task(id, result) => self.tasks.remove(&id).and(result),
+                    };
+                    if let Some(message) = message {
+                        self.update_one(message, outcome.get_or_insert_default());
+                    }
+                }
+                return outcome;
+            }
             Event::Window(metrics) => {
                 if self.window.replace(metrics) == Some(metrics) {
                     return None;
@@ -305,7 +346,11 @@ impl<S: 'static, M: 'static> Running<S, M> {
             self.sender.clone(),
             std::mem::take(&mut self.app.translations),
         );
+        #[cfg(feature = "async")]
+        std::mem::swap(&mut self.tasks, &mut commands.tasks);
         (self.app.update)(&mut self.app.state, message, &mut commands);
+        #[cfg(feature = "async")]
+        std::mem::swap(&mut self.tasks, &mut commands.tasks);
         self.app.translations = commands.translations;
         if commands.focus.is_some() {
             outcome.focus = commands.focus;
@@ -317,6 +362,24 @@ impl<S: 'static, M: 'static> Running<S, M> {
             outcome.scroll = commands.scroll;
         }
         for Pending { effect, reply } in commands.pending {
+            if let EffectKind::WebSocket(operation) = &effect.kind
+                && let Some(id) = operation.socket()
+            {
+                if !self.replies.contains_key(&id.0) {
+                    continue;
+                }
+                if matches!(operation, crate::SocketOperation::Cancel(_)) {
+                    self.replies.remove(&id.0);
+                    let opened_here = outcome.effects.iter().any(|pending| pending.token == id.0);
+                    outcome.effects.retain(|pending| {
+                        pending.token != id.0
+                            && !matches!(&pending.kind, EffectKind::WebSocket(op) if op.socket() == Some(id))
+                    });
+                    if opened_here {
+                        continue;
+                    }
+                }
+            }
             if let EffectKind::CancelRequest(token) = effect.kind {
                 if self.replies.remove(&token).is_none() {
                     continue;

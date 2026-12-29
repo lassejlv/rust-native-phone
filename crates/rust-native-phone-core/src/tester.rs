@@ -17,6 +17,7 @@ use crate::{
 pub struct Tester<S, M> {
     app: Rc<RefCell<Running<S, M>>>,
     runtime: Runtime<Headless>,
+    wakes: std::sync::mpsc::Receiver<()>,
 }
 
 impl<S, M> fmt::Debug for Tester<S, M> {
@@ -77,14 +78,24 @@ impl<S: 'static, M: 'static> Tester<S, M> {
 
     /// Launch with the given device language, including for the start hook.
     pub fn with_device_language(app: App<S, M>, language: &str) -> Self {
-        let app = Rc::new(RefCell::new(Running::new(app, Arc::new(|| {}))));
+        let (wake, wakes) = std::sync::mpsc::sync_channel(1);
+        let app = Rc::new(RefCell::new(Running::new(
+            app,
+            Arc::new(move || {
+                let _ = wake.try_send(());
+            }),
+        )));
         let backend = Headless {
             language: RefCell::new(language.to_owned()),
             ..Headless::default()
         };
         let runtime = Runtime::new(backend, Box::new(Rc::clone(&app)));
         runtime.start();
-        Self { app, runtime }
+        Self {
+            app,
+            runtime,
+            wakes,
+        }
     }
 
     /// Simulate a device language change without restarting the app.
@@ -547,6 +558,7 @@ impl<S: 'static, M: 'static> Tester<S, M> {
 
     /// Answer the oldest outstanding effect. A stream accepts a [`Reply::Response`] with
     /// empty body, any number of [`Reply::Chunk`]s, then [`Reply::Done`] or an error response.
+    /// Socket and job replies are matched independently of other outstanding effects.
     ///
     /// # Panics
     ///
@@ -590,16 +602,63 @@ impl<S: 'static, M: 'static> Tester<S, M> {
 
     /// Handle messages that other threads have sent so far.
     pub fn receive(&mut self) {
+        let _ = self.wakes.try_recv();
         self.runtime.send(Event::Wake);
+    }
+
+    /// Wait for a worker to wake the app, then deliver queued messages.
+    /// Returns false on timeout. A wake can race with cancellation.
+    pub fn wait_for_wake(&mut self, timeout: std::time::Duration) -> bool {
+        if self.wakes.recv_timeout(timeout).is_err() {
+            return false;
+        }
+        self.receive();
+        true
+    }
+
+    /// Take WebSocket connections for interleaved [`answer`](Self::answer) calls.
+    pub fn take_sockets(&mut self) -> Vec<Effect> {
+        self.runtime
+            .backend()
+            .effects
+            .borrow_mut()
+            .extract_if(.., |effect| {
+                matches!(
+                    effect.kind,
+                    EffectKind::WebSocket(crate::SocketOperation::Open(_))
+                )
+            })
+            .collect()
+    }
+
+    /// Deliver an OS job's final result, separately from scheduling it.
+    #[cfg(feature = "background-jobs")]
+    pub fn background_job(&mut self, result: Result<(), crate::JobError>) {
+        self.runtime.send(Event::BackgroundJob(result));
     }
 
     fn next_token(&self, reply: &Reply) -> Option<Token> {
         let mut effects = self.runtime.backend().effects.borrow_mut();
         let next = effects.iter().position(|effect| {
+            if matches!(effect.kind, EffectKind::WebSocket(_))
+                != matches!(reply, Reply::WebSocket(_))
+            {
+                return false;
+            }
+            #[cfg(feature = "background-jobs")]
+            if matches!(
+                effect.kind,
+                EffectKind::ScheduleJob(_) | EffectKind::CancelJob
+            ) != matches!(reply, Reply::Job(_))
+            {
+                return false;
+            }
             effect.kind.has_reply() && self.app.borrow().awaiting(effect.token)
         })?;
         if matches!(effects[next].kind, EffectKind::StreamLines(_))
             && matches!(reply, Reply::Response(Ok(_)) | Reply::Chunk(_))
+            || matches!(effects[next].kind, EffectKind::WebSocket(_))
+                && matches!(reply, Reply::WebSocket(event) if !event.terminal())
         {
             return Some(effects[next].token);
         }

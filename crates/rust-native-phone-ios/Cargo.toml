@@ -7,7 +7,11 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+background-jobs = ["dep:objc2-background-tasks", "rust-native-phone-core/background-jobs"]
+
 [target.'cfg(target_os = "ios")'.dependencies]
+objc2-background-tasks = { version = "0.3", optional = true }
 block2 = "0.6"
 dispatch2 = "0.3"
 # UIKit forwards some text field setters at run time, which the assertions take for typos.

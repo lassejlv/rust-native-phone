@@ -96,6 +96,8 @@ define_class!(
             _options: Option<&NSDictionary<UIApplicationLaunchOptionsKey>>,
         ) -> bool {
             LISTENER.set(Some(NotificationListener::start()));
+            #[cfg(feature = "background-jobs")]
+            crate::background::register();
             true
         }
 
