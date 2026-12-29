@@ -21,7 +21,7 @@ pub(crate) struct Project {
     pub binary: String,
     /// Cargo's folder for compiled code.
     pub target: PathBuf,
-    /// Folder of the `rust-native-phone-android` crate, which has the Java sources.
+    /// Folder of the `rust-native-phone-android` crate, which has the Android sources.
     pub android_backend: Option<PathBuf>,
     /// Folders of the app and the packages on this computer that it uses.
     pub sources: Vec<PathBuf>,

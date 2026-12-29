@@ -31,6 +31,7 @@ android {
     sourceSets {
         main {
             java.srcDirs = [{{java}}]
+            kotlin.srcDirs = [{{kotlin}}]
             res.srcDirs = [{{resources}}]
             assets.srcDirs = [{{assets}}]
         }
