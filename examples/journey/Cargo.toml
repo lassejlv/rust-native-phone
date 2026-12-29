@@ -10,6 +10,7 @@ publish = false
 id = "dev.rustnative.journey"
 name = "Journey"
 scheme = "journey"
+notifications = true
 accent = { light = "#171717", dark = "#ededed" }
 
 [dependencies]

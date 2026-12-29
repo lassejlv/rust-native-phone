@@ -38,6 +38,8 @@ internal object Native {
     @JvmStatic external fun response(token: Int, status: Int, body: ByteArray, error: String?)
     @JvmStatic external fun lifecycle(foreground: Boolean)
     @JvmStatic external fun link(link: String)
+    @JvmStatic external fun notificationPermission(token: Int, status: String)
+    @JvmStatic external fun push(kind: String, value: String)
     @JvmStatic external fun wake()
 
     fun hold(view: View, id: Int, enabled: Boolean) {

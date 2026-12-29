@@ -14,8 +14,8 @@ use jni::{
     sys::{jboolean, jdouble, jint},
 };
 use rust_native_phone_core::{
-    App, Date, Event, FetchError, Lifecycle, Photo, PhotoError, Reply, Response, Runtime, Slot,
-    Value,
+    App, Date, Event, FetchError, Lifecycle, NotificationPermission, Photo, PhotoError, PushError,
+    PushEvent, PushService, Reply, Response, Runtime, Slot, Value,
 };
 
 use crate::{
@@ -75,6 +75,8 @@ fn keep_exports() {
         Java_dev_rustnative_phone_Native_response as *const (),
         Java_dev_rustnative_phone_Native_lifecycle as *const (),
         Java_dev_rustnative_phone_Native_link as *const (),
+        Java_dev_rustnative_phone_Native_notificationPermission as *const (),
+        Java_dev_rustnative_phone_Native_push as *const (),
         Java_dev_rustnative_phone_Native_wake as *const (),
     ]);
 }
@@ -218,6 +220,56 @@ extern "system" fn Java_dev_rustnative_phone_Native_reply<'local>(
             token: token.cast_unsigned(),
             reply,
         });
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_rustnative_phone_Native_notificationPermission<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    token: jint,
+    status: JString<'local>,
+) {
+    env.with_env(|env| -> Result<()> {
+        let permission = match status.try_to_string(env)?.as_str() {
+            "authorized" => NotificationPermission::Authorized,
+            "denied" => NotificationPermission::Denied,
+            "not_determined" => NotificationPermission::NotDetermined,
+            _ => NotificationPermission::Unavailable,
+        };
+        send(Event::Reply {
+            token: token.cast_unsigned(),
+            reply: Reply::NotificationPermission(permission),
+        });
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_rustnative_phone_Native_push<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    kind: JString<'local>,
+    value: JString<'local>,
+) {
+    env.with_env(|env| -> Result<()> {
+        let value = value.try_to_string(env)?;
+        let event = match kind.try_to_string(env)?.as_str() {
+            "registered" => PushEvent::Registered {
+                service: PushService::Fcm,
+                token: value,
+            },
+            "not_authorized" => PushEvent::RegistrationFailed(PushError::NotAuthorized),
+            "not_configured" => PushEvent::RegistrationFailed(PushError::NotConfigured),
+            "registration_failed" => PushEvent::RegistrationFailed(PushError::Failed(value)),
+            "received" => PushEvent::Received(value),
+            "opened" => PushEvent::Opened(value),
+            _ => return Ok(()),
+        };
+        send(Event::Push(event));
         Ok(())
     })
     .resolve::<ThrowRuntimeExAndDefault>();

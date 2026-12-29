@@ -6,8 +6,8 @@ use std::{
 };
 
 use crate::{
-    Choice, Dialog, EffectKind, FetchError, Haptic, Notification, Photo, PhotoError, Reply,
-    Request, Response, Role,
+    Choice, Dialog, EffectKind, FetchError, Haptic, Notification, NotificationPermission, Photo,
+    PhotoError, Reply, Request, Response, Role,
 };
 
 /// Wakes the UI thread so it picks up messages sent from other threads.
@@ -149,6 +149,39 @@ impl<M: 'static> Commands<M> {
                     .and_then(|response| response.json()),
             )
         });
+    }
+
+    /// Read notification permission without asking the user.
+    pub fn notification_permission(
+        &mut self,
+        message: impl FnOnce(NotificationPermission) -> M + 'static,
+    ) {
+        self.permission(EffectKind::NotificationPermission, message);
+    }
+
+    /// Ask for permission without scheduling a notification or registering for push.
+    pub fn request_notification_permission(
+        &mut self,
+        message: impl FnOnce(NotificationPermission) -> M + 'static,
+    ) {
+        self.permission(EffectKind::RequestNotificationPermission, message);
+    }
+
+    fn permission(
+        &mut self,
+        kind: EffectKind,
+        message: impl FnOnce(NotificationPermission) -> M + 'static,
+    ) {
+        self.ask(kind, |reply| match reply {
+            Reply::NotificationPermission(status) => Some(message(status)),
+            _ => None,
+        });
+    }
+
+    /// Register without prompting. [`App::on_push`](crate::App::on_push) receives
+    /// the token, later changes and failures.
+    pub fn register_push(&mut self) {
+        self.push(EffectKind::RegisterPush { at_launch: false });
     }
 
     /// Show a notification, now or later. The message says whether the user allows them.

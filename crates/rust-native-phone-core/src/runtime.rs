@@ -5,7 +5,8 @@ use std::{
 };
 
 use crate::{
-    Backend, Lifecycle, NodeId, Program, Renderer, Reply, Slot, Token, Value, app::Outcome,
+    Backend, Lifecycle, NodeId, Program, PushEvent, Renderer, Reply, Slot, Token, Value,
+    app::Outcome,
 };
 
 /// Something that happened outside the app's own code.
@@ -31,6 +32,8 @@ pub enum Event {
     Lifecycle(Lifecycle),
     /// A link opened the app.
     Link(String),
+    /// A push registration, delivery or tap.
+    Push(PushEvent),
     /// Another thread sent a message.
     Wake,
 }

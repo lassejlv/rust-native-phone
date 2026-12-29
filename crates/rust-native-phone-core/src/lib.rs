@@ -12,6 +12,7 @@ mod element;
 mod icon;
 mod notification;
 mod photo;
+mod push;
 mod query;
 mod renderer;
 mod router;
@@ -39,6 +40,7 @@ pub use element::{
 pub use icon::Icon;
 pub use notification::Notification;
 pub use photo::{Photo, PhotoError};
+pub use push::{NotificationPermission, PushError, PushEvent, PushService};
 pub use query::{Answer, Query};
 pub use renderer::{Backend, Renderer};
 pub use router::{Route, Router, fill_path, is_valid_pattern, match_path};
