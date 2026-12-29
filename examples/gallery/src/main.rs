@@ -1,6 +1,7 @@
 //! Every control and phone API on its own screen.
 
 mod activities;
+mod controls;
 mod layers;
 mod maps;
 mod motion;

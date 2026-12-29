@@ -8,7 +8,8 @@ use objc2_foundation::{NSArray, NSObject};
 use objc2_ui_kit::{
     NSDirectionalEdgeInsets, NSDirectionalRectEdge, NSLayoutConstraint,
     UIAdaptivePresentationControllerDelegate, UIColor, UILayoutConstraintAxis,
-    UIPresentationController, UIResponder, UIScrollView, UIStackView, UIView, UIViewController,
+    UIPresentationController, UIResponder, UIScrollView, UISearchController,
+    UISearchResultsUpdating, UIStackView, UIView, UIViewController,
 };
 use rust_native_phone_core::{Element, NodeId, Slot, Value};
 
@@ -79,6 +80,14 @@ define_class!(
 
     // SAFETY: `NSObjectProtocol` has no safety requirements.
     unsafe impl NSObjectProtocol for Page {}
+
+    // SAFETY: The signature matches UIKit's required search updater callback.
+    unsafe impl UISearchResultsUpdating for Page {
+        #[unsafe(method(updateSearchResultsForSearchController:))]
+        fn search_changed(&self, controller: &UISearchController) {
+            crate::search::changed(self.ivars().id, controller);
+        }
+    }
 
     // SAFETY: The signature matches UIKit's.
     unsafe impl UIAdaptivePresentationControllerDelegate for Page {

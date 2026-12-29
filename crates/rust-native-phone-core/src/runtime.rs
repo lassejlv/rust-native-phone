@@ -5,7 +5,7 @@ use std::{
 };
 
 use crate::{
-    Backend, Lifecycle, NodeId, Program, PushEvent, Renderer, Reply, Slot, Token, Value,
+    Backend, Element, Lifecycle, NodeId, Program, PushEvent, Renderer, Reply, Slot, Token, Value,
     app::Outcome,
 };
 
@@ -118,11 +118,21 @@ impl<B: Backend> Runtime<B> {
     }
 
     fn drain(&self) {
-        while let Some(event) = self.next_event() {
+        while let Some(mut event) = self.next_event() {
             if let Event::Lifecycle(change) = event {
                 let before = self.is_watching_location();
                 self.foreground.set(change == Lifecycle::Foreground);
                 self.sync_location(before);
+            }
+            if let Event::Input {
+                node,
+                value: Value::Date(date) | Value::DateTime(crate::DateTime { date, .. }),
+                ..
+            } = &mut event
+                && let Some(Element::DatePicker(picker)) =
+                    self.renderer.tree().get(*node).map(|node| &node.element)
+            {
+                *date = picker.clamp(*date);
             }
             let touched = match &event {
                 Event::Input {
@@ -171,6 +181,9 @@ impl<B: Backend> Runtime<B> {
         let before = self.is_watching_location();
         self.location_listener.set(listener);
         self.sync_location(before);
+        if let Some(key) = outcome.scroll.filter(|key| !key.is_empty()) {
+            self.scroll_to(&key);
+        }
         if let Some(id) = outcome
             .focus
             .and_then(|key| self.renderer.tree().find_key(&key))
@@ -179,6 +192,22 @@ impl<B: Backend> Runtime<B> {
         }
         for effect in outcome.effects {
             self.backend().perform(effect);
+        }
+    }
+
+    fn scroll_to(&self, key: &str) {
+        let tree = self.renderer.tree();
+        let Some(id) = tree.find_key(key) else { return };
+        let mut target = id;
+        for (parent, node) in tree.ancestors(id) {
+            match node.element {
+                Element::ListRow(_) => target = parent,
+                Element::Scroll(_) | Element::HorizontalScroll(_) | Element::List(_) => {
+                    self.backend().scroll_to(parent, target);
+                    break;
+                }
+                _ => {}
+            }
         }
     }
 }

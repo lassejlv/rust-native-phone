@@ -158,6 +158,8 @@ mod tests {
     impl Backend for Observer {
         fn watch_location(&self, _: bool) {}
 
+        fn scroll_to(&self, _: NodeId, _: NodeId) {}
+
         fn create(&self, id: NodeId, node: &Node, tree: &Tree) {
             self.update(id, node, tree);
         }
