@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained,
@@ -7,9 +7,10 @@ use objc2::{
 use objc2_foundation::{NSArray, NSObject};
 use objc2_ui_kit::{
     NSDirectionalEdgeInsets, NSDirectionalRectEdge, NSLayoutConstraint,
-    UIAdaptivePresentationControllerDelegate, UIColor, UILayoutConstraintAxis,
-    UIPresentationController, UIResponder, UIScrollView, UISearchController,
-    UISearchResultsUpdating, UIStackView, UIView, UIViewController,
+    UIAdaptivePresentationControllerDelegate, UIColor, UIGestureRecognizer,
+    UIGestureRecognizerDelegate, UILayoutConstraintAxis, UIPresentationController, UIResponder,
+    UIScrollView, UISearchController, UISearchResultsUpdating, UIStackView, UIView,
+    UIViewController,
 };
 use rust_native_phone_core::{NodeId, Slot, Value};
 
@@ -35,6 +36,7 @@ pub(crate) enum Backdrop {
 pub(crate) struct PageState {
     id: NodeId,
     backdrop: Backdrop,
+    bar_hidden: Cell<bool>,
     stack: Retained<UIStackView>,
     constraints: RefCell<Vec<Retained<NSLayoutConstraint>>>,
 }
@@ -59,6 +61,26 @@ define_class!(
 
     // SAFETY: `NSObjectProtocol` has no safety requirements.
     unsafe impl NSObjectProtocol for Page {}
+
+    // SAFETY: The signature matches UIKit's gesture delegate callback.
+    unsafe impl UIGestureRecognizerDelegate for Page {
+        #[unsafe(method(gestureRecognizerShouldBegin:))]
+        fn should_begin_pop(&self, _pop: &UIGestureRecognizer) -> bool {
+            self.navigationController().is_some_and(|nav| {
+                self.bar_hidden()
+                    && nav.viewControllers().count() > 1
+                    && nav.transitionCoordinator().is_none()
+                    && nav.topViewController().as_deref() == Some(self.as_ref())
+            })
+        }
+
+        #[unsafe(method(gestureRecognizer:shouldBeRequiredToFailByGestureRecognizer:))]
+        fn edge_before_map(&self, _pop: &UIGestureRecognizer, other: &UIGestureRecognizer) -> bool {
+            other.downcast_ref::<objc2_ui_kit::UIPanGestureRecognizer>().is_some()
+                && std::iter::successors(other.view(), |view| view.superview())
+                    .any(|view| view.downcast_ref::<crate::map::MapHost>().is_some())
+        }
+    }
 
     // SAFETY: The signature matches UIKit's required search updater callback.
     unsafe impl UISearchResultsUpdating for Page {
@@ -89,6 +111,7 @@ impl Page {
         let this = Self::alloc(mtm).set_ivars(PageState {
             id,
             backdrop,
+            bar_hidden: Cell::new(false),
             stack: stack.clone(),
             constraints: RefCell::default(),
         });
@@ -106,6 +129,14 @@ impl Page {
 
     pub(crate) fn stack(&self) -> &UIStackView {
         &self.ivars().stack
+    }
+
+    pub(crate) fn bar_hidden(&self) -> bool {
+        self.ivars().bar_hidden.get()
+    }
+
+    pub(crate) fn set_bar_hidden(&self, hidden: bool) {
+        self.ivars().bar_hidden.set(hidden);
     }
 
     /// Pin the content to the edges its first and last child call for.

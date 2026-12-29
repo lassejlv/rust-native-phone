@@ -10,6 +10,7 @@ mod controls;
 #[cfg(debug_assertions)]
 mod devtools;
 mod documents;
+mod floating_map;
 mod gestures;
 mod layers;
 mod links;

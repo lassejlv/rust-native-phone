@@ -134,6 +134,7 @@ internal class Host(private val activity: AppCompatActivity) {
     private fun applyNode(element: Element, node: JSONObject) {
         element.accessibility?.reset()
         element.applyCommon(node.getJSONObject("common"))
+        if (element is ScreenElement) element.setBarHidden(node.optBoolean("navigation_bar_hidden"))
         element.apply(node.getJSONObject("element"))
         element.accessibility = Accessibility.apply(element, node.getJSONObject("common"))
         element.applyMotion(node.getJSONObject("common").optJSONObject("motion"))

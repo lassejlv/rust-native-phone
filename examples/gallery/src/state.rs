@@ -24,6 +24,7 @@ pub enum Page {
     Calendar,
     Scrolling,
     Adaptive,
+    FloatingMap,
     Menus,
     Progress,
     Motion,
@@ -61,7 +62,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 43] = [
+    pub const ALL: [Self; 44] = [
         Self::Bundle,
         Self::Text,
         Self::Styling,
@@ -71,6 +72,7 @@ impl Page {
         Self::Calendar,
         Self::Scrolling,
         Self::Adaptive,
+        Self::FloatingMap,
         Self::Menus,
         Self::Progress,
         Self::Motion,
@@ -118,6 +120,7 @@ impl Page {
             Self::Calendar => "Dates and times",
             Self::Scrolling => "Scrolling and grids",
             Self::Adaptive => "Adaptive layout",
+            Self::FloatingMap => "Floating map controls",
             Self::Menus => "Search and menus",
             Self::Progress => "Progress and timers",
             Self::Motion => "Motion",
@@ -202,6 +205,7 @@ fn search(word: &str) -> Request {
 pub struct State {
     pub layers: crate::layers::State,
     pub sheet_demo: crate::sheet::State,
+    pub floating_map: crate::floating_map::State,
     pub links: crate::links::State,
     pub account: crate::account::Account,
     pub biometrics: crate::biometrics::State,
@@ -264,6 +268,7 @@ impl Default for State {
         Self {
             layers: crate::layers::State::default(),
             sheet_demo: crate::sheet::State::default(),
+            floating_map: crate::floating_map::State::default(),
             links: crate::links::State::default(),
             open: None,
             account: crate::account::Account::default(),
@@ -324,6 +329,7 @@ impl Default for State {
 pub enum Msg {
     Layers(crate::layers::Message),
     Swatches(crate::sheet::Message),
+    FloatingMap(crate::floating_map::Msg),
     Link(String),
     PreviewLink(String),
     Maps(crate::maps::Msg),
@@ -446,6 +452,7 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Translations(msg) => crate::translations::update(&mut s.translations, msg, commands),
         Msg::Layers(message) => s.layers.update(message),
         Msg::Swatches(message) => s.sheet_demo.update(message),
+        Msg::FloatingMap(message) => s.floating_map.update(message),
         Msg::Motion(msg) => s.motion.update(msg),
         Msg::Gestures(msg) => s.gestures.update(msg),
         Msg::Accessibility(msg) => s.accessibility.update(msg, commands),
@@ -453,6 +460,7 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Metric(metric) => s.metric = metric,
         Msg::Back => match s.open.take() {
             Some(Page::Adaptive) => s.metric = None,
+            Some(Page::FloatingMap) => s.floating_map = crate::floating_map::State::default(),
             Some(Page::Biometrics) => s.biometrics.close(commands),
             Some(Page::Streaming) => s.streaming.cancel(commands),
             Some(Page::Work) => s.work.cancel(commands),

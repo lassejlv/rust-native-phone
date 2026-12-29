@@ -264,7 +264,7 @@ impl Control {
             (Self::Icon(view), Element::Icon(props)) => apply_icon(view, props),
             (Self::Image(picture), Element::Image(props)) => picture.apply(props, &node.common),
             (Self::Button(button, target), Element::Button(props)) => {
-                apply_button(button, props);
+                apply_button(button, props, &node.common);
                 let menu = (!props.menu.is_empty())
                     .then(|| crate::menus::menu(*target.ivars(), &props.menu, button.mtm()));
                 button.setMenu(menu.as_deref());
@@ -592,7 +592,7 @@ fn apply_icon(view: &UIImageView, props: &IconView) {
     unsafe { view.setTintColor(Some(&style::color(props.color))) };
 }
 
-fn apply_button(button: &UIButton, props: &Button) {
+fn apply_button(button: &UIButton, props: &Button, frame: &rust_native_phone_core::Common) {
     let mtm = button.mtm();
     let has_glass = objc2::available!(ios = 26.0);
     let configuration = match props.style {
@@ -611,6 +611,19 @@ fn apply_button(button: &UIButton, props: &Button) {
     configuration.setTitleLineBreakMode(NSLineBreakMode::ByTruncatingTail);
     if props.style != ButtonStyle::Plain {
         configuration.setButtonSize(UIButtonConfigurationSize::Large);
+    }
+    if props.title.is_empty()
+        && props.icon.is_some()
+        && frame.width.is_some()
+        && frame.width == frame.height
+    {
+        configuration.setCornerStyle(objc2_ui_kit::UIButtonConfigurationCornerStyle::Capsule);
+        configuration.setContentInsets(objc2_ui_kit::NSDirectionalEdgeInsets {
+            top: 0.0,
+            leading: 0.0,
+            bottom: 0.0,
+            trailing: 0.0,
+        });
     }
     let destructive = props.role == Role::Destructive;
     if props.style == ButtonStyle::Filled {

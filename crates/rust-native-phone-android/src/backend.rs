@@ -14,32 +14,20 @@ use jni::{
     objects::{JIntArray, JObject, JObjectArray, JString},
 };
 use rust_native_phone_core::{
-    Backend, Common, Config, Device, Effect, EffectKind, Element, Event, Node, NodeId, Reply,
-    Request, SecretError, SignInRequest, Tree, Weight,
+    Backend, Config, Device, Effect, EffectKind, Element, Event, Node, NodeId, Reply, Request,
+    SecretError, SignInRequest, Tree, Weight,
 };
 use serde::Serialize;
 
 use crate::host::{call, try_call};
 use crate::native::NativeFactory;
+use crate::props::props;
 
 /// Sends the view tree to the Kotlin host as small JSON documents.
 #[derive(Debug, Default)]
 pub(crate) struct Views {
     config: Cell<Config>,
     changed_lists: RefCell<BTreeSet<NodeId>>,
-}
-
-#[derive(Serialize)]
-struct Props<'node> {
-    element: &'node Element,
-    common: &'node Common,
-}
-
-fn props(node: &Node) -> String {
-    json(&Props {
-        element: &node.element,
-        common: &node.common,
-    })
 }
 
 fn json(value: &impl Serialize) -> String {
@@ -65,7 +53,7 @@ impl Backend for Views {
 
     fn create(&self, id: NodeId, node: &Node, tree: &Tree) {
         crate::animation::set(id, node.common.motion.as_deref(), true);
-        let props = props(node);
+        let props = props(id, node, tree);
         let in_row = tree.in_list_row(id);
         call(|env, host| {
             let props = env.new_string(&props)?;
@@ -99,12 +87,12 @@ impl Backend for Views {
         });
     }
 
-    fn update(&self, id: NodeId, node: &Node, _: &Tree) {
+    fn update(&self, id: NodeId, node: &Node, tree: &Tree) {
         crate::animation::set(id, node.common.motion.as_deref(), false);
         if matches!(node.element, Element::Section(_)) {
             self.changed_lists.borrow_mut().insert(node.parent);
         }
-        let props = props(node);
+        let props = props(id, node, tree);
         call(|env, host| {
             let props = env.new_string(&props)?;
             env.call_method(
