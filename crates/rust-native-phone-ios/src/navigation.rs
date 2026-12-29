@@ -41,8 +41,9 @@ impl NavigationBar {
             return;
         };
         if let Some(page) = shown.downcast_ref::<Page>()
-            && page.bar_hidden()
             && controller.viewControllers().count() > 1
+            && (page.bar_hidden()
+                || pop.delegate().as_deref() == Some(ProtocolObject::from_ref(page)))
         {
             self.original.borrow_mut().get_or_insert_with(|| {
                 pop.delegate()

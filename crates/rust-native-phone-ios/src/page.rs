@@ -78,8 +78,7 @@ define_class!(
         #[unsafe(method(gestureRecognizerShouldBegin:))]
         fn should_begin_pop(&self, _pop: &UIGestureRecognizer) -> bool {
             self.navigationController().is_some_and(|nav| {
-                self.bar_hidden()
-                    && nav.viewControllers().count() > 1
+                nav.viewControllers().count() > 1
                     && nav.transitionCoordinator().is_none()
                     && nav.topViewController().as_deref() == Some(self.as_ref())
             })
