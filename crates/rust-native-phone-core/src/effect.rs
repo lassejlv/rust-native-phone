@@ -22,6 +22,8 @@ pub enum EffectKind {
     Dialog(Dialog),
     /// Tap the user's finger.
     Haptic(Haptic),
+    /// Change the app's light or dark appearance.
+    Appearance(crate::Appearance),
     /// Put text on the clipboard.
     Copy(String),
     /// Read text from the clipboard. Replies with [`Reply::Text`].
@@ -89,6 +91,7 @@ impl EffectKind {
             | Self::PickPhoto
             | Self::TakePhoto => true,
             Self::Haptic(_)
+            | Self::Appearance(_)
             | Self::Copy(_)
             | Self::Share(_)
             | Self::HideKeyboard

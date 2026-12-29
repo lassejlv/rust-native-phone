@@ -1,6 +1,7 @@
 package dev.rustnative.phone
 
 import android.content.Context
+import android.graphics.Canvas
 import android.view.View
 import android.view.View.MeasureSpec.AT_MOST
 import android.view.View.MeasureSpec.EXACTLY
@@ -16,6 +17,10 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
  * spacers and fields take it, otherwise flexible ones such as text do, otherwise nobody does.
  */
 internal class StackLayout(context: Context, private val horizontal: Boolean) : ViewGroup(context) {
+    init {
+        clipToPadding = false
+    }
+
     class Params : LayoutParams(WRAP_CONTENT, WRAP_CONTENT) {
         var growth = "fixed"
         var fixedWidth = WRAP_CONTENT
@@ -26,6 +31,11 @@ internal class StackLayout(context: Context, private val horizontal: Boolean) : 
     var align = if (horizontal) "center" else "fill"
 
     override fun shouldDelayChildPressedState() = false
+
+    override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
+        (child.background as? SurfaceDrawable)?.drawShadow(canvas, child)
+        return super.drawChild(canvas, child, drawingTime)
+    }
 
     override fun generateDefaultLayoutParams() = Params()
 

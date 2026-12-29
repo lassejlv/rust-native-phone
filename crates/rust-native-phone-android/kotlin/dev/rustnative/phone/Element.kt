@@ -34,6 +34,7 @@ internal abstract class Element(val host: Host, val id: Int) {
     /** Apply the settings every element has. */
     fun applyCommon(common: JSONObject) {
         val view = view() ?: return
+        view.alpha = common.optDouble("opacity", 1.0).toFloat()
         if (!common.isNull("accessibility")) {
             view.contentDescription = common.getString("accessibility")
         }

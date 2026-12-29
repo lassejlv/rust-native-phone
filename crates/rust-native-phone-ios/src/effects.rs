@@ -35,6 +35,17 @@ pub(crate) fn perform(backend: &Uikit, effect: Effect, mtm: MainThreadMarker) {
     match effect.kind {
         EffectKind::Dialog(dialog) => show_dialog(backend, token, &dialog, mtm),
         EffectKind::Haptic(haptic) => play(haptic, mtm),
+        EffectKind::Appearance(mode) => {
+            use objc2_ui_kit::UIUserInterfaceStyle;
+            use rust_native_phone_core::Appearance;
+            if let Some(window) = backend.root().view().and_then(|view| view.window()) {
+                window.setOverrideUserInterfaceStyle(match mode {
+                    Appearance::Light => UIUserInterfaceStyle::Light,
+                    Appearance::Dark => UIUserInterfaceStyle::Dark,
+                    Appearance::System => UIUserInterfaceStyle::Unspecified,
+                });
+            }
+        }
         EffectKind::Copy(text) => {
             // SAFETY: The string is valid.
             unsafe {

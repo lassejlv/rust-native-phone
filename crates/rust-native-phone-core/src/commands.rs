@@ -98,6 +98,11 @@ impl<M: 'static> Commands<M> {
         self.push(EffectKind::Haptic(haptic));
     }
 
+    /// Override light or dark mode for this app, or follow the system again.
+    pub fn appearance(&mut self, appearance: crate::Appearance) {
+        self.push(EffectKind::Appearance(appearance));
+    }
+
     /// Put text on the clipboard.
     pub fn copy(&mut self, text: impl Into<String>) {
         self.push(EffectKind::Copy(text.into()));

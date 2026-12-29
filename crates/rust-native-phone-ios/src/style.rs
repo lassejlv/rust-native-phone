@@ -126,6 +126,17 @@ pub(crate) fn font(style: TextStyle, weight: Option<Weight>) -> Retained<UIFont>
 }
 
 pub(crate) fn weighted_font(style: &UIFontTextStyle, weight: Weight) -> Retained<UIFont> {
+    let font = UIFont::systemFontOfSize_weight(base_size(style), font_weight(weight));
+    UIFontMetrics::metricsForTextStyle(style).scaledFontForFont(&font)
+}
+
+pub(crate) fn asset_font(style: TextStyle, name: &NSString) -> Option<Retained<UIFont>> {
+    let style = text_style(style);
+    let font = UIFont::fontWithName_size(name, base_size(style))?;
+    Some(UIFontMetrics::metricsForTextStyle(style).scaledFontForFont(&font))
+}
+
+fn base_size(style: &UIFontTextStyle) -> f64 {
     // SAFETY: The category is a constant that UIKit sets before the app launches.
     let normal = unsafe {
         UITraitCollection::traitCollectionWithPreferredContentSizeCategory(
@@ -138,9 +149,7 @@ pub(crate) fn weighted_font(style: &UIFontTextStyle, weight: Weight) -> Retained
             Some(&normal),
         );
     // SAFETY: Font descriptors for text styles always have a size.
-    let size = unsafe { descriptor.pointSize() };
-    let font = UIFont::systemFontOfSize_weight(size, font_weight(weight));
-    UIFontMetrics::metricsForTextStyle(style).scaledFontForFont(&font)
+    unsafe { descriptor.pointSize() }
 }
 
 pub(crate) fn symbol(icon: Icon) -> Option<Retained<UIImage>> {

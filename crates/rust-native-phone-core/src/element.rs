@@ -31,6 +31,10 @@ pub enum Element {
     Divider(Divider),
     /// Text.
     Label(Label),
+    /// Styled runs and inline links in one block of text.
+    RichLabel(crate::RichLabel),
+    /// Vector paths drawn in a shared coordinate space.
+    Drawing(crate::Drawing),
     /// A symbol.
     Icon(IconView),
     /// A picture from the app's assets.
@@ -152,6 +156,8 @@ pub struct Common {
     pub width: Option<f32>,
     /// A fixed height in points.
     pub height: Option<f32>,
+    /// Alpha multiplier for the view and its contents, or full opacity when absent.
+    pub opacity: Option<f32>,
 }
 
 #[cfg(feature = "serde")]
@@ -200,6 +206,8 @@ pub struct Stack {
     pub align: Align,
     /// The fill behind the children.
     pub background: Option<Color>,
+    /// Additional surface treatments, only allocated when requested.
+    pub decoration: Option<Box<crate::Decoration>>,
     /// Corner radius of the fill in points.
     pub radius: f32,
     /// Whether the whole stack can be tapped.
@@ -215,6 +223,7 @@ impl Stack {
             padding: Insets::default(),
             align,
             background: None,
+            decoration: None,
             radius: 0.0,
             tappable: false,
             holdable: false,
@@ -223,7 +232,7 @@ impl Stack {
 }
 
 /// Text and how it looks.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Label {
     /// The words.
@@ -240,6 +249,10 @@ pub struct Label {
     pub align: TextAlign,
     /// Whether a line runs through the text.
     pub strikethrough: bool,
+    /// A font file in the app's assets, or the platform font.
+    pub font: Option<String>,
+    /// Additional space between letters in points.
+    pub letter_spacing: Option<f32>,
 }
 
 /// A symbol with a size.
@@ -328,6 +341,10 @@ impl From<&String> for ImageSource {
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Image {
+    /// Draw just the alpha channel in this color.
+    pub tint: Option<Color>,
+    /// Blur radius in points.
+    pub blur: f32,
     /// Where it comes from.
     pub source: ImageSource,
     /// How it fits its frame.

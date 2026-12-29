@@ -7,6 +7,7 @@ mod native;
 mod pages;
 mod push;
 mod state;
+mod styling;
 #[cfg(test)]
 mod tests;
 

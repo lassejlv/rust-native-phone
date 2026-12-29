@@ -17,6 +17,7 @@ const SECRET: &str = "token";
 pub enum Page {
     Bundle,
     Text,
+    Styling,
     Buttons,
     Inputs,
     Choices,
@@ -37,9 +38,10 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Bundle,
         Self::Text,
+        Self::Styling,
         Self::Buttons,
         Self::Inputs,
         Self::Choices,
@@ -63,6 +65,7 @@ impl Page {
         match self {
             Self::Bundle => "App bundle",
             Self::Text => "Text and images",
+            Self::Styling => "Styling and drawing",
             Self::Buttons => "Buttons",
             Self::Inputs => "Text fields",
             Self::Choices => "Switches and pickers",
@@ -142,6 +145,8 @@ pub struct State {
     pub rating: f64,
     pub size: usize,
     pub theme: usize,
+    pub blurred: bool,
+    pub blur_panel: bool,
     pub date: Date,
     pub progress: f32,
     pub rows: u32,
@@ -183,6 +188,8 @@ impl Default for State {
             rating: 3.0,
             size: 1,
             theme: 0,
+            blurred: false,
+            blur_panel: false,
             date: Date {
                 year: 2026,
                 month: 12,
@@ -223,6 +230,8 @@ pub enum Msg {
     Rating(f64),
     Size(usize),
     Theme(usize),
+    ToggleImageBlur,
+    PanelBlur(bool),
     Date(Date),
     StartProgress,
     Tick,
@@ -306,7 +315,9 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Volume(value) => s.volume = value,
         Msg::Rating(value) => s.rating = value,
         Msg::Size(index) => s.size = index,
-        Msg::Theme(index) => s.theme = index,
+        Msg::Theme(index) => crate::styling::appearance(s, index, commands),
+        Msg::ToggleImageBlur => s.blurred = !s.blurred,
+        Msg::PanelBlur(on) => s.blur_panel = on,
         Msg::Date(date) => s.date = date,
         Msg::StartProgress => {
             s.progress = 0.0;

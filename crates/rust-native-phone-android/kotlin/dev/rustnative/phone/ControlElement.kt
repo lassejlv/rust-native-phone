@@ -48,6 +48,8 @@ internal abstract class ControlElement(host: Host, id: Int, growth: String) : El
     companion object {
         fun create(host: Host, id: Int, kind: String, inRow: Boolean): Element = when (kind) {
             "label" -> LabelControl(host, id)
+            "rich_label" -> RichLabelElement(host, id)
+            "drawing" -> DrawingElement(host, id)
             "icon" -> IconControl(host, id)
             "image" -> ImageElement(host, id)
             "button" -> ButtonControl(host, id)
@@ -94,8 +96,7 @@ internal abstract class ControlElement(host: Host, id: Int, growth: String) : El
         override fun view() = label
 
         override fun apply(props: JSONObject) {
-            val weight = if (props.isNull("weight")) null else props.getString("weight")
-            Palette.textStyle(label, props.getString("style"), weight)
+            Typography.apply(label, props)
             label.setTextColor(Palette.color(host.context(), props.getString("color")))
             val text = props.getString("text")
             if (label.text.toString() != text) label.text = text

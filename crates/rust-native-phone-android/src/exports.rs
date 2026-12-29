@@ -164,6 +164,7 @@ fn slot_from(code: jint) -> Option<Slot> {
         6 => Slot::LongPress,
         SWIPE..=31 => Slot::Swipe(u8::try_from(code - SWIPE).ok()?),
         32 => Slot::NativeEvent,
+        48 => Slot::TextLink,
         _ => return None,
     })
 }

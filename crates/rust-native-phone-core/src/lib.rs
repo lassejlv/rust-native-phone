@@ -9,6 +9,7 @@ mod activity;
 mod app;
 mod commands;
 mod device;
+mod drawing;
 mod effect;
 mod element;
 mod icon;
@@ -22,6 +23,7 @@ mod router;
 mod runtime;
 mod secret;
 mod style;
+mod styling;
 mod tester;
 #[cfg(test)]
 mod tests;
@@ -33,6 +35,7 @@ pub use activity::{ActivityContent, ActivityOperation, ActivityToken, LiveActivi
 pub use app::{App, Config, Lifecycle, Program};
 pub use commands::{Commands, Confirm, Sender, Waker};
 pub use device::Device;
+pub use drawing::{Drawing, Path, Segment, Shape};
 pub use effect::{
     Choice, Dialog, Effect, EffectKind, FetchError, Haptic, Method, Reply, Request, Response, Token,
 };
@@ -53,6 +56,7 @@ pub use router::{Route, Router, fill_path, is_valid_pattern, match_path};
 pub use runtime::{Event, Runtime};
 pub use secret::SecretError;
 pub use style::{Align, Color, TextAlign, TextStyle, Weight};
+pub use styling::{Appearance, BlurStyle, Decoration, Gradient, RichLabel, RichText, Shadow, Span};
 pub use tester::Tester;
 pub use tree::{ListChanges, ListSection, Node, NodeId, Tree, list_changes};
 pub use view::layers::{Bar, DragSheet, Layer, Layers};
