@@ -11,6 +11,7 @@ mod devtools;
 mod documents;
 mod gestures;
 mod layers;
+mod links;
 mod maps;
 mod media;
 mod motion;
@@ -32,6 +33,7 @@ use rust_native_phone::App;
 
 fn main() {
     let app = App::new(state::State::default(), pages::app, state::update)
+        .on_link(state::Msg::Link)
         .on_push(push::event)
         .on_background_job(work::finished)
         .translations(translations::FILES)

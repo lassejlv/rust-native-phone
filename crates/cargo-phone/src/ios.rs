@@ -560,6 +560,66 @@ mod tests {
     }
 
     #[test]
+    fn universal_links_extend_only_the_apps_associated_domains() -> Result<()> {
+        let mut project = Project {
+            icons: Default::default(),
+            package: "notes".into(),
+            version: "1.0".into(),
+            binary: "notes".into(),
+            dir: ".".into(),
+            target: "target".into(),
+            android_backend: None,
+            sources: Vec::new(),
+            config: crate::config::Config::parse(
+                &serde_json::json!({"phone": {
+                    "id": "com.example.notes",
+                    "https-links": [
+                        "https://notes.example.org/tasks/*",
+                        "https://notes.example.org/about",
+                        "https://help.example.org/*"
+                    ],
+                    "ios": {
+                        "device-entitlements": {
+                            "com.apple.developer.associated-domains": [
+                                "webcredentials:notes.example.org",
+                                "applinks:help.example.org"
+                            ]
+                        },
+                        "extensions": [{"name":"Widget","id":"com.example.notes.widget","folder":"widget"}]
+                    }
+                }}),
+                "notes",
+            )?,
+        };
+        let key = "com.apple.developer.associated-domains";
+        for mode in [Mode::Store, Mode::Simulator] {
+            assert_eq!(
+                entitlements(&project, None, mode)?[key],
+                Value::Array(vec![
+                    "applinks:notes.example.org".into(),
+                    "applinks:help.example.org".into()
+                ])
+            );
+        }
+        let device = entitlements(&project, None, Mode::Device)?;
+        let domains = device[key].as_array().unwrap();
+        assert_eq!(domains.len(), 3);
+        assert!(domains.contains(&"webcredentials:notes.example.org".into()));
+        assert!(domains.contains(&"applinks:notes.example.org".into()));
+        let ext = &project.config.ios.extensions[0];
+        assert!(!entitlements(&project, Some(ext), Mode::Store)?.contains_key(key));
+        project
+            .config
+            .ios
+            .device_entitlements
+            .insert(key.into(), true.into());
+        assert!(entitlements(&project, None, Mode::Device).is_err());
+        project.config.https_links.clear();
+        assert!(!entitlements(&project, None, Mode::Store)?.contains_key(key));
+        Ok(())
+    }
+
+    #[test]
     fn selects_entitlements_for_each_destination() -> Result<()> {
         let project = Project {
             icons: Default::default(),

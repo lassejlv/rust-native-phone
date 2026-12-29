@@ -122,8 +122,9 @@ impl<S: 'static, M: 'static> App<S, M> {
 
     /// Send a message when a link opens the app, such as `notes://tasks/5`.
     ///
-    /// Set the app's `scheme` under `[package.metadata.phone]` to receive links, and pass
-    /// them to [`Router::open`](crate::Router::open). Any app or website can send one.
+    /// Set `scheme` or `https-links` under `[package.metadata.phone]` and pass the
+    /// URL to [`Router::open`](crate::Router::open). HTTPS links also need a website
+    /// association. Any app or website can send a link; don't treat it as authorization.
     #[must_use]
     pub fn on_link(mut self, message: impl Fn(String) -> M + 'static) -> Self {
         self.link = Some(Box::new(message));

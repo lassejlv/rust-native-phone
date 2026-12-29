@@ -151,6 +151,7 @@ dependencies = [
  "clap",
  "image",
  "plist",
+ "rust-native-phone-core",
  "serde",
  "serde_json",
  "tempfile",

@@ -34,6 +34,7 @@ pub enum Page {
     Dialogs,
     Translations,
     Phone,
+    Links,
     Push,
     Activities,
     Account,
@@ -57,7 +58,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 39] = [
+    pub const ALL: [Self; 40] = [
         Self::Bundle,
         Self::Text,
         Self::Styling,
@@ -77,6 +78,7 @@ impl Page {
         Self::Dialogs,
         Self::Translations,
         Self::Phone,
+        Self::Links,
         Self::Push,
         Self::Activities,
         Self::Account,
@@ -120,6 +122,7 @@ impl Page {
             Self::Dialogs => "Dialogs and sheets",
             Self::Translations => "Translations",
             Self::Phone => "Phone features",
+            Self::Links => "App links",
             Self::Push => "Push notifications",
             Self::Activities => rust_native_phone::platform! {
                 ios => "Live Activities",
@@ -189,6 +192,7 @@ fn search(word: &str) -> Request {
 #[derive(Debug)]
 pub struct State {
     pub layers: crate::layers::State,
+    pub links: crate::links::State,
     pub account: crate::account::Account,
     pub biometrics: crate::biometrics::State,
     pub purchases: crate::purchases::Store,
@@ -247,6 +251,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             layers: crate::layers::State::default(),
+            links: crate::links::State::default(),
             open: None,
             account: crate::account::Account::default(),
             biometrics: crate::biometrics::State::default(),
@@ -303,6 +308,8 @@ impl Default for State {
 #[derive(Debug)]
 pub enum Msg {
     Layers(crate::layers::Message),
+    Link(String),
+    PreviewLink(String),
     Maps(crate::maps::Msg),
     Radio(crate::radios::Msg),
     Account(crate::account::Action),
@@ -385,6 +392,14 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Maps(msg) => crate::maps::update(&mut s.maps, msg, commands),
         Msg::Documents(msg) => crate::documents::update(&mut s.documents, msg, commands),
         Msg::Radio(msg) => s.radios.update(s.open, msg, commands),
+        Msg::PreviewLink(url) => s.links.preview = url,
+        Msg::Link(url) => {
+            if let Some(id) = crate::links::item(&url) {
+                update(s, Msg::Back, commands);
+                s.open = Some(Page::Links);
+                s.links.received = Some(id);
+            }
+        }
         Msg::Account(action) => crate::account::update(&mut s.account, action, commands),
         Msg::Biometrics(msg) => s.biometrics.update(msg, commands),
         Msg::Purchases(action) => s.purchases.update(action, commands),

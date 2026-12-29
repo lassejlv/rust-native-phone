@@ -359,7 +359,65 @@ App::new(state, view, update).on_link(Msg::Link)
 Msg::Link(link) => { s.router.open(&link); }
 ```
 
-`open` puts home behind the new place, and returns `false` for links that don't match a route. Any app or website can send a link, so only open screens from one. Don't delete, send or buy anything until the user confirms. Web links that start with `https://` aren't supported yet.
+`open` puts home behind the new place, and returns `false` for links that don't match a route. Any app or website can send a link, so only open screens from one. Don't delete, send or buy anything until the user confirms.
+
+#### Universal Links and Android App Links
+
+To open the same screen from a website, reinstall `cargo-phone` when upgrading and add `https-links` to the app's `Cargo.toml`. The custom scheme is optional.
+
+```toml
+[package.metadata.phone]
+id = "com.example.notes"
+scheme = "notes"
+https-links = [
+    "https://links.example.org/tasks/*",
+    "https://links.example.org/about",
+]
+```
+
+`/about` is exact. `/tasks/*` matches `/tasks/` and everything under it, not `/tasks` or `/tasks-old`. Add `/tasks` separately to include it. Use `/*` for all paths on a host. Use lowercase DNS names and case-sensitive paths made of ASCII letters, digits, `/`, `-`, `.`, `_` and `~`. List each subdomain separately.
+
+`cargo phone` adds `applinks:` entries to the app's Associated Domains entitlement and generates a separate Android `autoVerify` filter per rule. The same rules check incoming URLs before `App::on_link`. The callback gets the full URL, including any query and fragment, after startup or when the app is already running. `Router::open` matches the path only. It doesn't verify the host if you call it directly.
+
+Both platforms need proof that the site belongs to the app. Replace the example host and placeholders below with your own values. Serve both files as JSON over HTTPS without redirects on each host.
+
+**iOS:** Enable Associated Domains for the app ID and use a matching provisioning profile. In `/.well-known/apple-app-site-association` (no filename extension), use the signed application identifier, including its App ID prefix. Match the paths in `Cargo.toml`:
+
+```json
+{
+  "applinks": {
+    "details": [{
+      "appIDs": ["APP_ID_PREFIX.com.example.notes"],
+      "components": [{ "/": "/tasks/*" }, { "/": "/about" }]
+    }]
+  }
+}
+```
+
+**Android:** In `/.well-known/assetlinks.json`, use the package name and colon-separated SHA-256 fingerprint of the certificate that signed the installed app. For Play App Signing use the app signing certificate, not the upload certificate.
+
+```json
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "com.example.notes",
+    "sha256_cert_fingerprints": ["APP_SIGNING_CERTIFICATE_SHA256"]
+  }
+}]
+```
+
+After verification, tap a matching link from another app with the receiving app closed, then again with it in the background. A plain resume shouldn't repeat the last link. On Android 12 and later, `adb shell pm get-app-links com.example.notes` shows domain verification status.
+
+For a headless test, pass the same rules explicitly. `open_https_link` returns whether a rule matched. `open_link` injects an already accepted link, including a local notification path.
+
+```rust,ignore
+let rules = [HttpsLink::parse("https://links.example.org/tasks/*").unwrap()];
+assert!(app.open_https_link("https://links.example.org/tasks/5?from=mail", &rules));
+assert!(!app.open_https_link("https://other.example.org/tasks/5", &rules));
+```
+
+[Gallery → App links](../examples/gallery/src/links.rs) previews matching locally. Its `.example` host is reserved and can't verify. Use `gallery://items/7` to try a real custom-scheme handoff without a website.
 
 ## Maps
 
@@ -1370,6 +1428,8 @@ One document picker at a time. Imports are all or nothing, up to 32 files and 64
 Bluetooth is foreground LE central only: one filtered scan or connection and one outstanding GATT operation. Writes require a response and are limited to 512 bytes or the platform's lower limit. No classic Bluetooth, advertising, background restoration or automatic reconnect. NFC supports one foreground NDEF session, not tag formatting, locking, card emulation or raw card protocols. The tag must be writable and have enough space. Physical hardware and system permissions are required. `Tester` exercises messages, not radio behavior.
 
 Purchases need iOS 15+ or a compatible Google Play Store and a configured app catalog. The framework exposes regular one-time options and standard subscription plans, not promotional offer selection, installments, rentals, preorders, Apple non-renewing subscriptions or plan switching. Store updates aren't background jobs or complete purchase histories. Your server verifies transactions and maintains entitlements.
+
+HTTPS links require a verified website association for normal browser handoff. Verification can be cached, and the user's settings may keep links in the browser. Neither `Tester` nor a matching URL proves verification or authenticates the sender. Host wildcards, ports, credentials in URLs, dot segments, encoded path separators and arbitrary path globs aren't supported.
 
 Browser sign-in supports custom-scheme redirects with a query, not HTTPS redirects or a fragment. Restart sign-in if the system kills the app. Android needs a browser with Custom Tabs and a Google credential provider for Google sign-in. The framework doesn't exchange authorization codes or validate tokens for your server.
 

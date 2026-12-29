@@ -23,6 +23,7 @@ mod effects;
 mod gestures;
 mod images;
 mod layers;
+mod links;
 mod list;
 mod location;
 mod map;
