@@ -1,0 +1,62 @@
+package dev.rustnative.phone
+
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import org.json.JSONObject
+
+/** The native side of one element in the Rust view tree. */
+internal abstract class Element(val host: Host, val id: Int) {
+    /**
+     * How the element takes spare space. `page` and `spacer` grow both ways, `fill`
+     * and `flexible` only sideways, and `fixed` not at all.
+     */
+    var growth = "fixed"
+
+    /** In pixels, or `WRAP_CONTENT`. */
+    var width = WRAP_CONTENT
+    var height = WRAP_CONTENT
+
+    /** The view to put in the parent, or null if the parent draws this element itself. */
+    abstract fun view(): View?
+
+    /** Change only what differs from [props]. */
+    abstract fun apply(props: JSONObject)
+
+    open fun setChildren(children: List<Element>) {}
+
+    /** The element is no longer described. */
+    open fun close() {}
+
+    open fun focus() {}
+
+    /** Apply the settings every element has. */
+    fun applyCommon(common: JSONObject) {
+        val view = view() ?: return
+        if (!common.isNull("accessibility")) {
+            view.contentDescription = common.getString("accessibility")
+        }
+        width = size(common, "width")
+        height = size(common, "height")
+        (view.parent as? StackLayout)?.let(::placeIn)
+    }
+
+    private fun size(common: JSONObject, side: String): Int {
+        if (common.isNull(side)) return WRAP_CONTENT
+        return Palette.dp(host.context(), common.getDouble(side))
+    }
+
+    fun placeIn(stack: StackLayout) {
+        val params = checkNotNull(view()).layoutParams as StackLayout.Params
+        params.growth = growth
+        params.fixedWidth = width
+        params.fixedHeight = height
+        stack.requestLayout()
+    }
+
+    companion object {
+        fun detach(view: View) {
+            (view.parent as? ViewGroup)?.removeView(view)
+        }
+    }
+}

@@ -306,4 +306,4 @@ There is no location, push notification or video support yet, and no way to uplo
 
 ## How it works
 
-`rust-native-phone-core` turns the view function into a tree and finds what changed. `rust-native-phone-ios` applies the changes to UIKit through `objc2`, all in Rust. `rust-native-phone-android` sends them to a small Java layer that comes with the crate, because Android only accepts activities and listeners as Java classes. `cargo-phone` builds that layer into each app, so apps themselves contain no Java.
+`rust-native-phone-core` turns the view function into a tree and finds what changed. `rust-native-phone-ios` applies the changes to UIKit through `objc2`, all in Rust. `rust-native-phone-android` sends them through JNI to a Kotlin layer that owns the activity, Material views and platform services. `cargo-phone` builds that layer into each app using the Android Gradle plugin's built-in Kotlin support. App code stays in Rust.

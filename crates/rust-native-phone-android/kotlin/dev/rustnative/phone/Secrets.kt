@@ -39,7 +39,6 @@ internal object Secrets {
     }
 
     /** Authenticate the name too, so secrets can't be swapped in the file. */
-    @JvmStatic
     fun save(context: Context, name: String, value: String) {
         val cipher = Cipher.getInstance(CIPHER)
         cipher.init(Cipher.ENCRYPT_MODE, key())
@@ -51,7 +50,6 @@ internal object Secrets {
         }
     }
 
-    @JvmStatic
     fun load(context: Context, name: String): String? {
         val stored = file(context).getString(name, null) ?: return null
         val bytes = Base64.decode(stored, Base64.NO_WRAP)
@@ -62,7 +60,6 @@ internal object Secrets {
         return cipher.doFinal(bytes, IV_LENGTH, bytes.size - IV_LENGTH).decodeToString()
     }
 
-    @JvmStatic
     fun forget(context: Context, name: String) {
         file(context).edit().remove(name).apply()
     }

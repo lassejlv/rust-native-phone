@@ -4,7 +4,7 @@ use jni::{Env, JavaVM, errors::Result, jni_sig, jni_str, objects::JObject, refs:
 
 type HostRef = Arc<Global<JObject<'static>>>;
 
-/// The Java object that owns the current activity's views.
+/// The Kotlin host that owns the current activity's views.
 static HOST: RwLock<Option<HostRef>> = RwLock::new(None);
 
 pub(crate) fn set_host(host: Global<JObject<'static>>) {
@@ -13,7 +13,7 @@ pub(crate) fn set_host(host: Global<JObject<'static>>) {
         .expect("no thread panics while holding the lock") = Some(Arc::new(host));
 }
 
-/// Call the Java host from any thread.
+/// Call the Kotlin host from any thread.
 ///
 /// The lock is released first, because the host may call back into Rust.
 pub(crate) fn try_call<T>(
@@ -27,7 +27,7 @@ pub(crate) fn try_call<T>(
     JavaVM::singleton()?.attach_current_thread(|env| work(env, host.as_ref()))
 }
 
-/// Call the Java host and stop with Java's own message if it throws.
+/// Call the Kotlin host and stop with the exception message if it throws.
 pub(crate) fn call<T>(work: impl FnOnce(&mut Env<'_>, &JObject<'static>) -> Result<T>) -> T {
     try_call(work).unwrap_or_else(|error| panic!("an Android call failed: {error:?}"))
 }
@@ -48,7 +48,7 @@ pub(crate) fn call<T>(work: impl FnOnce(&mut Env<'_>, &JObject<'static>) -> Resu
 ///
 /// # Errors
 ///
-/// If Java throws or a class or method doesn't exist.
+/// If Android throws or a class or method doesn't exist.
 ///
 /// # Panics
 ///

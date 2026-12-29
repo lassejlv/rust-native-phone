@@ -50,7 +50,9 @@ cargo phone run ios
 cargo phone run android
 ```
 
-`doctor` says what is missing. iOS needs a Mac with Xcode. Android needs the Android SDK, the NDK and Java 17 or later, which Android Studio includes.
+`doctor` says what is missing. iOS needs a Mac with Xcode. Android needs the Android SDK, the NDK and a JDK (17 or later), which Android Studio includes. Gradle compiles the framework's Kotlin code without a separate Kotlin installation.
+
+If you installed `cargo-phone` before the Android backend switched to Kotlin, rerun the install command above before building an updated app. Older versions of the CLI don't include Kotlin sources in the APK.
 
 | Command | What it does |
 | --- | --- |

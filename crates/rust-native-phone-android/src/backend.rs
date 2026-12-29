@@ -35,7 +35,7 @@ pub fn native_view(
     NativeView::from_factory(factory)
 }
 
-/// Sends the view tree to the Java host as small JSON documents.
+/// Sends the view tree to the Kotlin host as small JSON documents.
 #[derive(Debug, Default)]
 pub(crate) struct Views {
     config: Cell<Config>,

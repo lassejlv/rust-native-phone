@@ -40,7 +40,6 @@ internal object Native {
     @JvmStatic external fun link(link: String)
     @JvmStatic external fun wake()
 
-    @JvmStatic
     fun hold(view: View, id: Int, enabled: Boolean) {
         val listener = if (enabled) {
             View.OnLongClickListener {
@@ -52,7 +51,6 @@ internal object Native {
         view.isLongClickable = enabled
     }
 
-    @JvmStatic
     fun send(id: Int, slot: Int) {
         input(id, slot, NONE, 0.0, null)
     }
