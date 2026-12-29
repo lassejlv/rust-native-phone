@@ -19,6 +19,9 @@ pub(crate) struct Config {
     /// Whether the app shows notifications.
     #[serde(default)]
     pub notifications: bool,
+    /// Include StoreKit 2 and Google Play Billing in native builds.
+    #[serde(default)]
+    pub purchases: bool,
     /// The color of the main button, switches and selection.
     pub accent: Option<Accent>,
     /// A square PNG, at least 1024 pixels wide.

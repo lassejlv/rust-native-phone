@@ -33,6 +33,7 @@ pub enum Page {
     Push,
     Activities,
     Account,
+    Purchases,
     Haptics,
     Network,
     Streaming,
@@ -45,7 +46,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 28] = [
         Self::Bundle,
         Self::Text,
         Self::Styling,
@@ -64,6 +65,7 @@ impl Page {
         Self::Push,
         Self::Activities,
         Self::Account,
+        Self::Purchases,
         Self::Haptics,
         Self::Network,
         Self::Streaming,
@@ -98,6 +100,7 @@ impl Page {
                 android => "Ongoing notifications",
             },
             Self::Account => "Sign-in and preferences",
+            Self::Purchases => "Purchases and subscriptions",
             Self::Haptics => "Haptics",
             Self::Network => "Network and threads",
             Self::Streaming => "Streaming and cancellation",
@@ -154,6 +157,7 @@ fn search(word: &str) -> Request {
 pub struct State {
     pub layers: crate::layers::State,
     pub account: crate::account::Account,
+    pub purchases: crate::purchases::Store,
     pub open: Option<Page>,
     pub translations: crate::translations::State,
     pub log: String,
@@ -203,6 +207,7 @@ impl Default for State {
             layers: crate::layers::State::default(),
             open: None,
             account: crate::account::Account::default(),
+            purchases: crate::purchases::Store::default(),
             translations: crate::translations::State::default(),
             log: "Nothing yet".into(),
             presses: 0,
@@ -249,6 +254,7 @@ pub enum Msg {
     Layers(crate::layers::Message),
     Maps(crate::maps::Msg),
     Account(crate::account::Action),
+    Purchases(crate::purchases::Action),
     Open(Page),
     Back,
     Press,
@@ -316,6 +322,7 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
     match msg {
         Msg::Maps(msg) => crate::maps::update(&mut s.maps, msg, commands),
         Msg::Account(action) => crate::account::update(&mut s.account, action, commands),
+        Msg::Purchases(action) => s.purchases.update(action, commands),
         Msg::Open(page) => {
             s.open = Some(page);
             if page == Page::Maps {

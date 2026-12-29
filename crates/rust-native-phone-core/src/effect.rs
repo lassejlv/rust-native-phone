@@ -44,6 +44,8 @@ pub enum EffectKind {
     OpenWebPage(String),
     /// Request a browser or native credential, or check one.
     SignIn(crate::SignInRequest),
+    /// Query or interact with the app store.
+    Store(crate::StoreRequest),
     /// Read a typed value from the app's preferences.
     ReadPreference(String),
     /// Hand text to another app.
@@ -95,6 +97,7 @@ impl EffectKind {
     pub(crate) fn has_reply(&self) -> bool {
         match self {
             Self::Dialog(dialog) => !dialog.choices.is_empty(),
+            Self::Store(request) => !matches!(request, crate::StoreRequest::Observe),
             #[cfg(not(target_os = "android"))]
             Self::Activity(_) => true,
             #[cfg(not(target_os = "ios"))]
@@ -131,6 +134,8 @@ impl EffectKind {
 /// What came back from an effect.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Reply {
+    /// Answer from StoreKit or Google Play.
+    Store(crate::StoreReply),
     /// It happened.
     Done,
     /// The user backed out.

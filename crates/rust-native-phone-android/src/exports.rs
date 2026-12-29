@@ -271,6 +271,17 @@ extern "system" fn Java_dev_rustnative_phone_Native_reply<'local>(
             3 => Reply::Text(text(env, &content)?),
             4 => Reply::Flag(index != 0),
             64 | 65 => crate::account::sign_in_reply(kind, index, text(env, &content)?),
+            170 | 171 => {
+                use rust_native_phone_core::{StoreError, StoreReply};
+                let response = text(env, &content)?.unwrap_or_default();
+                let answer: StoreReply = serde_json::from_str(&response)
+                    .unwrap_or(StoreReply::Error(StoreError::Failed));
+                if kind == 171 {
+                    send(Event::PurchaseUpdate(answer.into_purchases()));
+                    return Ok(());
+                }
+                Reply::Store(answer)
+            }
             5 => {
                 let text = text(env, &content)?.unwrap_or_default();
                 Reply::Photo(match index {

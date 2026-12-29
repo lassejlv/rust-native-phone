@@ -12,6 +12,7 @@ name = "Gallery"
 scheme = "gallery"
 assets = "assets"
 notifications = true
+purchases = true
 
 [package.metadata.phone.ios]
 resources = ["resources/PrivacyInfo.xcprivacy", "resources/da.lproj"]

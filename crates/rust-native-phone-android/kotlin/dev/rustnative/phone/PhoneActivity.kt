@@ -41,6 +41,7 @@ class PhoneActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         Account.resumed()
+        Purchases.resumed(this)
     }
 
     override fun onPause() {

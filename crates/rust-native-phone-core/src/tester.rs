@@ -472,6 +472,23 @@ impl<S: 'static, M: 'static> Tester<S, M> {
             .collect()
     }
 
+    /// Deliver a store update independently of any pending checkout.
+    pub fn purchase_update(&mut self, result: Result<Vec<crate::Purchase>, crate::StoreError>) {
+        self.runtime.send(Event::PurchaseUpdate(result));
+    }
+
+    /// Take store commands to answer individually. Leaves the launch observer alone.
+    pub fn take_store_requests(&mut self) -> Vec<Effect> {
+        self.runtime
+            .backend()
+            .effects
+            .borrow_mut()
+            .extract_if(.., |effect| {
+                matches!(effect.kind, EffectKind::Store(_)) && effect.kind.has_reply()
+            })
+            .collect()
+    }
+
     /// Answer one of the [requests](Self::take_requests).
     pub fn answer(&mut self, request: &Effect, reply: Reply) {
         let token = request.token;

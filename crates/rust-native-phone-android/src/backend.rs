@@ -257,6 +257,15 @@ fn send_text(
 fn perform(env: &mut Env<'_>, host: &JObject<'_>, effect: &Effect) -> Result<()> {
     let token = effect.token.cast_signed();
     match &effect.kind {
+        EffectKind::Store(request) => {
+            let props = env.new_string(json(request))?;
+            env.call_method(
+                host,
+                jni_str!("store"),
+                jni_sig!("(ILjava/lang/String;)V"),
+                &[JValue::Int(token), JValue::Object(&props)],
+            )?;
+        }
         EffectKind::Dialog(dialog) => {
             let props = env.new_string(json(dialog))?;
             env.call_method(

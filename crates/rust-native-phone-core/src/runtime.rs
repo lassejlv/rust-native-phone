@@ -36,6 +36,8 @@ pub enum Event {
     Link(String),
     /// A push registration, delivery or tap.
     Push(PushEvent),
+    /// A batch of purchase changes, or a store error.
+    PurchaseUpdate(Result<Vec<crate::Purchase>, crate::StoreError>),
     /// A new or rotated push token for a Live Activity.
     #[cfg(not(target_os = "android"))]
     ActivityToken(crate::ActivityToken),

@@ -306,6 +306,12 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
                 lines
             });
     let mut kotlin = kotlin_sources(backend, &config.android.dependencies);
+    if config.purchases {
+        kotlin.push(backend.join("purchases"));
+        dependencies.push_str("    implementation 'com.android.billingclient:billing:9.2.1'\n");
+    } else {
+        kotlin.push(backend.join("without-purchases"));
+    }
     let google_services = gradle.join("app/google-services.json");
     let fcm = config.android.google_services.is_some();
     if let Some(path) = &config.android.google_services {
@@ -785,6 +791,45 @@ mod tests {
         let xml = fs::read_to_string(manifest)?;
         assert!(!xml.contains("Fcm"));
         assert!(xml.contains("phone.Notifications"));
+        Ok(())
+    }
+
+    #[test]
+    fn billing_and_its_permission_are_opt_in() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path();
+        let tools = Toolchain {
+            sdk: root.join("sdk"),
+            ndk: root.join("ndk"),
+            java: "java".into(),
+        };
+        let mut project = Project {
+            package: "sample".into(),
+            version: "1.0".into(),
+            config: crate::config::Config::parse(
+                &serde_json::json!({"phone": {"id": "com.example.app"}}),
+                "sample",
+            )?,
+            dir: root.into(),
+            binary: "sample".into(),
+            target: root.join("target"),
+            android_backend: Some(root.join("backend")),
+            sources: Vec::new(),
+        };
+        let gradle = root.join("gradle");
+        assert!(!project.config.purchases);
+        for enabled in [false, true, false] {
+            project.config.purchases = enabled;
+            write_project(&project, &tools, &gradle)?;
+            let build = fs::read_to_string(gradle.join("app/build.gradle"))?;
+            assert_eq!(
+                build.contains("com.android.billingclient:billing:"),
+                enabled
+            );
+            assert_eq!(build.contains("without-purchases"), !enabled);
+            let xml = fs::read_to_string(gradle.join("app/src/main/AndroidManifest.xml"))?;
+            assert!(!xml.contains("com.android.vending.BILLING"));
+        }
         Ok(())
     }
 

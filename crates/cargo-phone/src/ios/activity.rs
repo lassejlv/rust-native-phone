@@ -52,9 +52,9 @@ pub(super) fn link(
     args: &BuildArgs,
 ) -> Result<Vec<String>> {
     let ios = &project.config.ios;
-    let Some(activity) = &ios.live_activity else {
+    if ios.live_activity.is_none() && !project.config.purchases {
         return Ok(Vec::new());
-    };
+    }
     let folder = project
         .output("ios")
         .join("activities")
@@ -62,9 +62,7 @@ pub(super) fn link(
         .join(triple)
         .join(args.profile());
     fs::create_dir_all(&folder)?;
-    let bridge = folder.join("RNPActivities.swift");
     let object = folder.join("RNPActivities.o");
-    fs::write(&bridge, source(activity)?)?;
     let target = target(triple, &ios.minimum);
     let path = xcode.sdk_path(sdk)?;
     let swift = || xcode.xcrun(["--sdk", sdk, "swiftc", "-sdk", &path, "-target", &target]);
@@ -81,15 +79,24 @@ pub(super) fn link(
     if args.release {
         compile.arg("-O");
     }
-    compile.arg(&bridge);
-    for file in &activity.sources {
-        let file = project.dir.join(file);
-        ensure!(
-            file.is_file(),
-            "missing Live Activity source: {}",
-            file.display()
-        );
-        compile.arg(file);
+    if let Some(activity) = &ios.live_activity {
+        let bridge = folder.join("RNPActivities.swift");
+        fs::write(&bridge, source(activity)?)?;
+        compile.arg(&bridge);
+        for file in &activity.sources {
+            let file = project.dir.join(file);
+            ensure!(
+                file.is_file(),
+                "missing Live Activity source: {}",
+                file.display()
+            );
+            compile.arg(file);
+        }
+    }
+    if project.config.purchases {
+        let bridge = folder.join("RNPPurchases.swift");
+        fs::write(&bridge, include_str!("../../templates/ios/Purchases.swift"))?;
+        compile.arg(bridge);
     }
     shell::run(compile.arg("-o").arg(&object))?;
 
@@ -100,9 +107,14 @@ pub(super) fn link(
         format!("-Cmetadata=activities-{:x}", hash.finish()),
         format!("-Clink-arg={}", object.display()),
         format!("-Lnative={path}/usr/lib/swift"),
-        "-Clink-arg=-Wl,-u,_OBJC_CLASS_$_RNPActivities".into(),
         "-Clink-arg=-Wl,-rpath,/usr/lib/swift".into(),
     ];
+    if ios.live_activity.is_some() {
+        flags.push("-Clink-arg=-Wl,-u,_OBJC_CLASS_$_RNPActivities".into());
+    }
+    if project.config.purchases {
+        flags.push("-Clink-arg=-Wl,-u,_OBJC_CLASS_$_RNPPurchases".into());
+    }
     for path in info.paths.runtime_library_paths {
         flags.push(format!("-Lnative={path}"));
     }

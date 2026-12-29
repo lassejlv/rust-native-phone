@@ -438,6 +438,45 @@ Try this with your own public client settings on Gallery's Sign-in and preferenc
 
 On a computer, `Tester` supports both platforms' controls and replies. `take_sign_ins()` returns the pending requests. For a browser request, copy `state` from its URL into a test callback and `answer` with `Reply::BrowserSignIn(Ok(BrowserLink(link)))`.
 
+## Purchases and subscriptions
+
+Update `cargo-phone` alongside the framework, configure your products in the stores, then opt in:
+
+```toml
+[package.metadata.phone]
+purchases = true
+```
+
+This links the Swift-only StoreKit 2 API on iOS and includes Google Play Billing 9.2.1 on Android. The Play library supplies its billing permission. Without the setting the commands report `StoreError::Unsupported`. Gallery’s **Purchases and subscriptions** page only reads the catalog or owned items after a tap. Its sample identifiers need not exist in a store; it can't start checkout.
+
+Register `app.on_purchase_update(Msg::Updates)` at launch, even if checkout is on a different screen. Use the same verification path for purchases returned directly, in updates and after a restore. In `update`:
+
+```rust,ignore
+Msg::Prices => commands.store_products(ProductKind::Subscription, ["sample.studio"], Msg::Products),
+Msg::Buy(option) => commands.purchase(&option, Msg::Checkout),
+Msg::Refresh => commands.owned_purchases(Msg::Owned),
+Msg::Restore => commands.restore_purchases(Msg::Owned),
+```
+
+`Products(Result<Vec<StoreProduct>, StoreError>)` contains the available options. Use `ProductKind::OneTime` for consumables and permanent unlocks. Query up to 20 IDs of one kind at a time. Show the store's localized `name` and `price`, and explain the subscription `period` (for example `P1M` means one month). Play can return multiple base plans for one product; keep the selected option. Checkout looks it up again. Refresh stale prices on `ProductUnavailable`.
+
+`Checkout(Result<PurchaseOutcome, StoreError>)` distinguishes `Cancelled`, `Pending`, `Purchased(purchase)` and, on iOS, `Unverified(purchase)`. Pending payments and Ask to Buy can complete outside the app. Don't retry checkout automatically.
+
+`Updates` and `Owned` take `Result<Vec<Purchase>, StoreError>`. Updates can repeat and aren't a replacement for a full refresh. StoreKit listens for transactions and replays unfinished work. Play listens for changes and queries purchases on resume. `owned_purchases` reads current StoreKit entitlements or Play purchases (including pending and suspended items). Reserve `restore_purchases` for a Restore button: it also calls `AppStore.sync()` on iOS, which can prompt for authentication. Consumed items aren't restored.
+
+### Verification and delivery
+
+**No client result grants access.** Check `PurchaseState`, then send `purchase.proof` over an authenticated connection to your server. Never log proofs or put store credentials in an app. Match `PurchaseProof` variants inside `ios!` or `android!` as appropriate:
+
+- `StoreKit { signed_transaction, verified, .. }`: reject a failed local check. Verify the signed JWS with Apple's App Store Server Library and check the app, environment, product, transaction, quantity, expiry and revocation. `ios! { commands.subscription_status("sample.studio", Msg::Owned); }` returns the group's latest transactions, including inactive plans. `subscription` distinguishes subscribed, grace period, billing retry, expiration and revocation when available.
+- `Play { token, acknowledged }`: verify the purchase token with the Google Play Developer API for your package and products. Check payment and subscription state, quantities and linked replacements. Play's renewal flag and `Suspended` are hints. `NotRenewing` doesn't mean expired. Use the server for grace, pause, hold and expiry dates.
+
+Bind purchases to the authenticated account and record delivery idempotently. Multiple Play items can share one token; check and deliver them together. Reconcile renewals, refunds and revocations with the store servers. Never grant or finish pending, rejected or revoked purchases.
+
+Only **after verification and durable delivery**, call `commands.finish_purchase(&purchase, Msg::Finished)` to finish an unfinished StoreKit transaction or acknowledge an unacknowledged Play purchase. For a Play consumable use `commands.consume_purchase` instead, inside `android!`. Prefer server-side Play acknowledgement or consumption when available; don't do both. Acknowledge within Play's deadline (normally three days after payment completes). Both commands return `Err(StoreError::NotFinishable)` immediately for ineligible local states; if queued, `Finished(Result<(), StoreError>)` reports the native result. Reconcile failures before retrying and don't deliver twice.
+
+Test without accounts using `Tester::take_store_requests` and `answer` with `Reply::Store(StoreReply::…)`. Inject delayed transactions with `purchase_update`. See the [synthetic flows](../crates/rust-native-phone-core/tests/purchases.rs).
+
 ## Pictures from the web
 
 Give `v.image` an address that starts with `https://`:
@@ -895,6 +934,8 @@ Install the distribution certificate with its private key in Keychain. Install a
 
 ## Limits
 
+Purchases need iOS 15+ or a compatible Google Play Store and a configured app catalog. The framework exposes regular one-time options and standard subscription plans, not promotional offer selection, installments, rentals, preorders, Apple non-renewing subscriptions or plan switching. Store updates aren't background jobs or complete purchase histories. Your server verifies transactions and maintains entitlements.
+
 Browser sign-in supports custom-scheme redirects with a query, not HTTPS redirects or a fragment. Restart sign-in if the system kills the app. Android needs a browser with Custom Tabs and a Google credential provider for Google sign-in. The framework doesn't exchange authorization codes or validate tokens for your server.
 
 The phone may combine repeated response headers. Streaming is for UTF-8 text with lines up to 1 MiB. The app handles SSE fields, event boundaries and reconnection. A stream can time out when the server goes quiet or stop when the phone suspends the app.
@@ -913,4 +954,4 @@ Fonts take one face per asset, not a font collection. Stack corners shape the ba
 
 ## How it works
 
-`rust-native-phone-core` turns the view function into a tree and finds what changed. `rust-native-phone-ios` applies the changes to UIKit through `objc2` in Rust. Only Live Activities need the optional Swift bridge to ActivityKit. `rust-native-phone-android` sends changes through JNI to a Kotlin layer that owns the activity, Material views and platform services. `cargo-phone` builds that layer into each app using the Android Gradle plugin's built-in Kotlin support.
+`rust-native-phone-core` turns the view function into a tree and finds what changed. `rust-native-phone-ios` applies the changes to UIKit through `objc2` in Rust. Live Activities and purchases use optional Swift bridges to ActivityKit and StoreKit 2. `rust-native-phone-android` sends changes through JNI to a Kotlin layer that owns the activity, Material views and platform services. `cargo-phone` builds that layer into each app using the Android Gradle plugin's built-in Kotlin support.

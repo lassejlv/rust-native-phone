@@ -72,6 +72,10 @@ pub use rust_native_phone_core::{
 pub use rust_native_phone_core::{Coordinate, Map, MapBuilder, MapCamera, MapLine, MapStyle};
 pub use rust_native_phone_core::{DateTime, Time};
 pub use rust_native_phone_core::{LocationError, LocationPermission};
+pub use rust_native_phone_core::{
+    ProductKind, Purchase, PurchaseId, PurchaseOutcome, PurchaseProof, PurchaseState, StoreError,
+    StoreProduct, StoreReply, StoreRequest, SubscriptionState,
+};
 pub use rust_native_phone_core::{Strings, StringsError};
 
 /// Keep code only in iOS builds.

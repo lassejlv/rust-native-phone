@@ -25,6 +25,7 @@ mod network;
 mod notifications;
 mod page;
 mod photos;
+mod purchases;
 mod push;
 mod scrolling;
 mod search;
