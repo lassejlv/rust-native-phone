@@ -67,6 +67,15 @@ pub struct Shadow {
     pub offset: [f32; 2],
 }
 
+impl Shadow {
+    pub(crate) fn normalized(mut self) -> Self {
+        self.opacity = finite(self.opacity).clamp(0.0, 1.0);
+        self.radius = finite(self.radius).max(0.0);
+        self.offset = self.offset.map(finite);
+        self
+    }
+}
+
 /// Optional treatments for a stack's background.
 #[derive(Clone, Debug, Default, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
@@ -110,11 +119,8 @@ impl<M> Handle<'_, M, Stack> {
     }
 
     /// Cast a shadow without changing layout. Leave room around the stack for it.
-    pub fn shadow(self, mut shadow: Shadow) -> Self {
-        shadow.opacity = finite(shadow.opacity).clamp(0.0, 1.0);
-        shadow.radius = finite(shadow.radius).max(0.0);
-        shadow.offset = shadow.offset.map(finite);
-        self.decorate(|d| d.shadow = Some(shadow))
+    pub fn shadow(self, shadow: Shadow) -> Self {
+        self.decorate(|d| d.shadow = Some(shadow.normalized()))
     }
 }
 

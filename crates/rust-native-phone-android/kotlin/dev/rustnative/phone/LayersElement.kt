@@ -1,6 +1,8 @@
 package dev.rustnative.phone
 
+import android.graphics.Canvas
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
@@ -58,17 +60,25 @@ internal class LayersElement(host: Host, id: Int) : Element(host, id) {
             }
             val room = MeasureSpec.getSize(heightSpec)
             var obstruction = bottom
+            var sheetEdge: Int? = null
             for (item in items) {
                 if (item !is DragSheetElement) continue
                 val params = item.view().layoutParams as LayoutParams
                 params.bottomMargin = maxOf(bottom, params.bottomMargin)
                 val available = (room - maxOf(top, params.topMargin) - params.bottomMargin).coerceAtLeast(0)
                 params.height = minOf(item.visibleHeight, available)
+                if (sheetEdge == null) sheetEdge = params.bottomMargin + params.height
                 obstruction = maxOf(obstruction, params.bottomMargin + params.height)
             }
             for (item in items) {
-                if (!PageView.scrolls(item)) continue
                 val params = checkNotNull(item.view()).layoutParams as LayoutParams
+                if (item.aboveSheet && item !is DragSheetElement && sheetEdge != null &&
+                    item.layer?.isNull("bar") != false &&
+                    (params.height == MATCH_PARENT || params.gravity and Gravity.VERTICAL_GRAVITY_MASK == Gravity.BOTTOM)
+                ) {
+                    params.bottomMargin = sheetEdge
+                }
+                if (!PageView.scrolls(item)) continue
                 val before = (top - params.topMargin).coerceAtLeast(0)
                 val after = (obstruction - params.bottomMargin).coerceAtLeast(0)
                 when (item) {
@@ -77,6 +87,11 @@ internal class LayersElement(host: Host, id: Int) : Element(host, id) {
                 }
             }
             super.onMeasure(widthSpec, heightSpec)
+        }
+
+        override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
+            (child.background as? SurfaceDrawable)?.drawShadow(canvas, child)
+            return super.drawChild(canvas, child, drawingTime)
         }
 
         override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
