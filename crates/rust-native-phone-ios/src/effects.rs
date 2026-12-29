@@ -59,6 +59,11 @@ pub(crate) fn perform(backend: &Uikit, effect: Effect, mtm: MainThreadMarker) {
         EffectKind::OpenUrl(url) => open_url(token, &url, mtm),
         EffectKind::OpenWebPage(url) => crate::account::web_page(backend, token, &url, mtm),
         EffectKind::SignIn(request) => crate::account::sign_in(backend, token, request, mtm),
+        EffectKind::AuthenticationAvailability(policy) => crate::biometrics::check(token, policy),
+        EffectKind::Authenticate { policy, reason } => {
+            crate::biometrics::authenticate(token, policy, &reason)
+        }
+        EffectKind::CancelAuthentication(id) => crate::biometrics::cancel(id),
         EffectKind::ReadPreference(key) => {
             reply(token, Reply::Preference(crate::account::preference(&key)))
         }

@@ -312,6 +312,36 @@ fn perform(env: &mut Env<'_>, host: &JObject<'_>, effect: &Effect) -> Result<()>
                 .z()?;
             reply(effect, Reply::Flag(opened));
         }
+        EffectKind::AuthenticationAvailability(policy)
+        | EffectKind::Authenticate { policy, .. } => {
+            let credential = match policy {
+                rust_native_phone_core::AuthenticationPolicy::BiometricsOnly => false,
+                rust_native_phone_core::AuthenticationPolicy::BiometricsOrDeviceCredential => true,
+            };
+            let reason = if let EffectKind::Authenticate { reason, .. } = &effect.kind {
+                env.new_string(reason)?
+            } else {
+                JString::null()
+            };
+            env.call_method(
+                host,
+                jni_str!("localAuthentication"),
+                jni_sig!("(IZLjava/lang/String;)V"),
+                &[
+                    JValue::Int(token),
+                    JValue::Bool(credential),
+                    JValue::Object(&reason),
+                ],
+            )?;
+        }
+        EffectKind::CancelAuthentication(id) => {
+            env.call_method(
+                host,
+                jni_str!("cancelAuthentication"),
+                jni_sig!("(I)V"),
+                &[JValue::Int(id.cast_signed())],
+            )?;
+        }
         EffectKind::LocationPermission => {
             env.call_method(
                 host,

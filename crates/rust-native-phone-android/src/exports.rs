@@ -298,6 +298,7 @@ extern "system" fn Java_dev_rustnative_phone_Native_reply<'local>(
             4 => Reply::Flag(index != 0),
             64 | 65 => crate::account::sign_in_reply(kind, index, text(env, &content)?),
             110..=113 => crate::socket::event(kind, index, text(env, &content)?),
+            130 | 131 => crate::biometrics::reply(kind, text(env, &content)?.as_deref()),
             5 => {
                 let text = text(env, &content)?.unwrap_or_default();
                 Reply::Photo(match index {

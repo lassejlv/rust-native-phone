@@ -384,7 +384,9 @@ impl<S: 'static, M: 'static> Running<S, M> {
                     }
                 }
             }
-            if let EffectKind::CancelRequest(token) = effect.kind {
+            if let EffectKind::CancelRequest(token) | EffectKind::CancelAuthentication(token) =
+                effect.kind
+            {
                 if self.replies.remove(&token).is_none() {
                     continue;
                 }

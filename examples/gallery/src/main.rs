@@ -4,6 +4,7 @@ mod accessibility;
 mod account;
 mod activities;
 mod adaptive;
+mod biometrics;
 mod controls;
 #[cfg(debug_assertions)]
 mod devtools;

@@ -20,11 +20,12 @@ resources = ["resources/PrivacyInfo.xcprivacy", "resources/da.lproj"]
 
 [package.metadata.phone.ios.info-plist]
 NSCameraUsageDescription = "To show the photo you take on the Photos page."
+NSFaceIDUsageDescription = "Verify the device owner when you tap Authenticate in the Biometrics demo."
 NSLocationWhenInUseUsageDescription = "Show your position on the Gallery map when you choose to locate or follow yourself."
 
 [package.metadata.phone.android]
 dependencies = ["org.maplibre.gl:android-sdk:11.13.5"]
-permissions = ["android.permission.POST_PROMOTED_NOTIFICATIONS", "android.permission.ACCESS_COARSE_LOCATION", "android.permission.ACCESS_FINE_LOCATION"]
+permissions = ["android.permission.POST_PROMOTED_NOTIFICATIONS", "android.permission.ACCESS_COARSE_LOCATION", "android.permission.ACCESS_FINE_LOCATION", "android.permission.USE_BIOMETRIC"]
 
 [package.metadata.phone.ios.live-activity]
 attributes = "TransferAttributes"
