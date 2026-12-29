@@ -2,19 +2,24 @@
 
 use rust_native_phone::{App, Color, Commands, Icon, TextStyle, View, Weight};
 
+mod ticket;
+
 #[derive(Default)]
 struct State {
     page: Option<Page>,
+    ticket: ticket::State,
 }
 
 #[derive(Clone, Copy)]
 enum Page {
     Trip,
+    Ticket,
 }
 
 enum Msg {
     Open(Page),
     Back,
+    Ticket(ticket::Action),
 }
 
 fn view(s: &State, v: &mut View<Msg>) {
@@ -23,6 +28,9 @@ fn view(s: &State, v: &mut View<Msg>) {
         match s.page {
             Some(Page::Trip) => {
                 nav.screen("Trip details", trip);
+            }
+            Some(Page::Ticket) => {
+                nav.screen("Sample ticket", |v| ticket::view(&s.ticket, v));
             }
             None => {}
         }
@@ -46,6 +54,7 @@ fn home(v: &mut View<Msg>) {
             .on_tap(Msg::Open(Page::Trip));
         });
         list.section("Plan your trip", |rows| {
+            ticket::entry(rows);
             rows.row("schedule", |v| {
                 v.icon(Icon::Clock);
                 v.label("View timetable");
@@ -73,10 +82,11 @@ fn trip(v: &mut View<Msg>) {
     });
 }
 
-fn update(s: &mut State, msg: Msg, _commands: &mut Commands<Msg>) {
+fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
     match msg {
         Msg::Open(page) => s.page = Some(page),
         Msg::Back => s.page = None,
+        Msg::Ticket(action) => ticket::update(&mut s.ticket, action, commands),
     }
 }
 
