@@ -47,6 +47,9 @@ pub enum Element {
     Map(Box<crate::Map>),
     /// A push button.
     Button(Button),
+    /// Apple's own Sign in with Apple control.
+    #[cfg(not(target_os = "android"))]
+    AppleSignInButton(AppleSignInButton),
     /// One line of editable text.
     TextField(TextField),
     /// Several lines of editable text.
@@ -131,6 +134,15 @@ element! {
     Sheet(Sheet),
     Native(NativeView),
 }
+
+#[cfg(not(target_os = "android"))]
+element!(AppleSignInButton(AppleSignInButton));
+
+/// The system draws and localizes this button.
+#[cfg(not(target_os = "android"))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+pub struct AppleSignInButton {}
 
 impl Props for Stack {
     fn of(element: &mut Element) -> Option<&mut Self> {

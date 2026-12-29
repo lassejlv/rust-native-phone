@@ -1,7 +1,9 @@
 //! A journey planner with a sample timetable that works offline.
 
+mod account;
 mod alerts;
 mod departure_updates;
+mod live_updates;
 mod route_details;
 mod route_map;
 mod tracking;
@@ -21,10 +23,13 @@ struct State {
     ticket: ticket::State,
     departures: departure_updates::Departures,
     trip_search: trip_search::Search,
+    live_updates: live_updates::State,
+    account: account::Account,
 }
 
 #[derive(Clone, Copy)]
 enum Page {
+    Account,
     Trip,
     Alerts,
     Tracking,
@@ -33,9 +38,11 @@ enum Page {
     Ticket,
     DepartureUpdates,
     TripSearch,
+    LiveUpdates,
 }
 
 enum Msg {
+    Account(account::Action),
     TripSearch(trip_search::Edit),
     Departures(departure_updates::Msg),
     Open(Page),
@@ -45,6 +52,7 @@ enum Msg {
     RouteDetails(route_details::Message),
     RouteMap(route_map::Msg),
     Ticket(ticket::Action),
+    LiveUpdates(live_updates::Msg),
 }
 
 fn view(s: &State, v: &mut View<Msg>) {
@@ -76,6 +84,12 @@ fn view(s: &State, v: &mut View<Msg>) {
                 nav.screen("Departure updates", |v| {
                     departure_updates::view(&s.departures, v)
                 });
+            }
+            Some(Page::LiveUpdates) => {
+                nav.screen("Live updates", |v| s.live_updates.view(v));
+            }
+            Some(Page::Account) => {
+                nav.screen("Account", |v| account::view(&s.account, v));
             }
             None => {}
         }
@@ -110,6 +124,12 @@ fn home(v: &mut View<Msg>) {
             .chevron()
             .on_tap(Msg::Open(Page::RouteMap));
             departure_updates::entry(rows);
+            rows.row("live-updates", |v| {
+                v.icon(Icon::Refresh);
+                v.label("Live updates");
+            })
+            .chevron()
+            .on_tap(Msg::Open(Page::LiveUpdates));
         });
         list.section("Plan your trip", |rows| {
             rows.row("route-details", |v| {
@@ -137,6 +157,14 @@ fn home(v: &mut View<Msg>) {
             })
             .chevron()
             .on_tap(Msg::Open(Page::Alerts));
+        });
+        list.section("Personal", |rows| {
+            rows.row("account", |v| {
+                v.icon(Icon::Person);
+                v.label("Account");
+            })
+            .chevron()
+            .on_tap(Msg::Open(Page::Account));
         });
     });
 }
@@ -173,11 +201,17 @@ fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::RouteMap(message) => route_map::update(&mut s.route_map, message, commands),
         Msg::Departures(msg) => departure_updates::update(&mut s.departures, msg, commands),
         Msg::TripSearch(edit) => trip_search::update(&mut s.trip_search, edit, commands),
+        Msg::Account(action) => account::update(&mut s.account, action, commands),
         Msg::Open(page) => s.page = Some(page),
         Msg::Tracking(action) => tracking::update(&mut s.tracking, action, commands),
-        Msg::Back => s.page = None,
         Msg::RouteDetails(message) => s.route_details.update(message),
         Msg::Ticket(action) => ticket::update(&mut s.ticket, action, commands),
+        Msg::Back => {
+            if matches!(s.page.take(), Some(Page::LiveUpdates)) {
+                s.live_updates.stop(commands);
+            }
+        }
+        Msg::LiveUpdates(msg) => s.live_updates.update(msg, commands),
     }
 }
 

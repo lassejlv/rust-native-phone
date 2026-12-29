@@ -1,5 +1,6 @@
 //! Every control and phone API on its own screen.
 
+mod account;
 mod activities;
 mod controls;
 mod layers;
@@ -9,6 +10,7 @@ mod native;
 mod pages;
 mod push;
 mod state;
+mod streaming;
 mod styling;
 #[cfg(test)]
 mod tests;

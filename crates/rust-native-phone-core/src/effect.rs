@@ -1,9 +1,19 @@
-use std::{error::Error, fmt, time::Duration};
+use std::{
+    error::Error,
+    fmt,
+    sync::atomic::{AtomicU32, Ordering},
+    time::Duration,
+};
 
 use crate::{Notification, NotificationPermission, Photo, PhotoError, Role};
 
 /// Pairs a finished effect with the message it should send.
 pub type Token = u32;
+
+pub(crate) fn next_token() -> Token {
+    static NEXT: AtomicU32 = AtomicU32::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
 
 /// Something for the platform to do outside the view tree.
 #[derive(Debug, Clone, PartialEq)]
@@ -30,10 +40,20 @@ pub enum EffectKind {
     Paste,
     /// Open a link in the app that handles it. Replies with [`Reply::Flag`].
     OpenUrl(String),
+    /// Present an HTTPS page in the app. Replies with [`Reply::Flag`].
+    OpenWebPage(String),
+    /// Request a browser or native credential, or check one.
+    SignIn(crate::SignInRequest),
+    /// Read a typed value from the app's preferences.
+    ReadPreference(String),
     /// Hand text to another app.
     Share(String),
     /// Send an HTTP request. Replies with [`Reply::Response`].
     Fetch(Request),
+    /// Send a request for lines. Replies with headers, chunks and completion or an error.
+    StreamLines(Request),
+    /// Stop the network task for this token.
+    CancelRequest(Token),
     /// Wait. Replies with [`Reply::Done`].
     After(Duration),
     /// Close the keyboard.
@@ -81,7 +101,11 @@ impl EffectKind {
             Self::OngoingProgress(_) => true,
             Self::Paste
             | Self::OpenUrl(_)
+            | Self::OpenWebPage(_)
+            | Self::SignIn(_)
+            | Self::ReadPreference(_)
             | Self::Fetch(_)
+            | Self::StreamLines(_)
             | Self::After(_)
             | Self::Notify(_)
             | Self::NotificationPermission
@@ -92,6 +116,7 @@ impl EffectKind {
             | Self::TakePhoto => true,
             Self::Haptic(_)
             | Self::Appearance(_)
+            | Self::CancelRequest(_)
             | Self::Copy(_)
             | Self::Share(_)
             | Self::HideKeyboard
@@ -120,6 +145,8 @@ pub enum Reply {
     NotificationPermission(NotificationPermission),
     /// The answer to an HTTP request.
     Response(Result<Response, FetchError>),
+    /// More bytes from a line stream. A chunk needn't end on a UTF-8 or line boundary.
+    Chunk(Vec<u8>),
     /// The photo the user picked or took.
     Photo(Result<Photo, PhotoError>),
     /// The id of the activity started, updated or ended.
@@ -135,6 +162,19 @@ pub enum Reply {
     LocationPermission(crate::LocationPermission),
     /// A single position or why it couldn't be obtained.
     Location(Result<crate::Coordinate, crate::LocationError>),
+    /// Raw browser callback, checked by the sign-in command before delivery.
+    BrowserSignIn(Result<crate::BrowserLink, crate::SignInError>),
+    /// Credential from Apple's authorization controller.
+    #[cfg(not(target_os = "android"))]
+    AppleSignIn(Result<crate::AppleCredential, crate::SignInError>),
+    /// Result of asking Apple about an earlier sign-in.
+    #[cfg(not(target_os = "android"))]
+    AppleCredentialState(Result<crate::AppleCredentialState, crate::SignInError>),
+    /// ID token from Credential Manager.
+    #[cfg(not(target_os = "ios"))]
+    GoogleSignIn(Result<crate::GoogleCredential, crate::SignInError>),
+    /// Saved value, if present and supported.
+    Preference(Option<crate::Preference>),
 }
 
 /// A button in a dialog.
@@ -304,15 +344,37 @@ impl Request {
 }
 
 /// An answer from a server, including error statuses such as 404.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Response {
     /// The HTTP status code.
     pub status: u16,
+    /// Names and values as reported by the platform. It may combine repeated fields.
+    pub headers: Vec<(String, String)>,
     /// The content.
     pub body: Vec<u8>,
 }
 
+impl fmt::Debug for Response {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names: Vec<&str> = self.headers.iter().map(|(name, _)| name.as_str()).collect();
+        f.debug_struct("Response")
+            .field("status", &self.status)
+            .field("headers", &names)
+            .field("body_length", &self.body.len())
+            .finish()
+    }
+}
+
 impl Response {
+    /// The first value for this header name, ignoring ASCII case.
+    #[must_use]
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(field, _)| field.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
+
     /// Whether the status is in the 200s.
     #[must_use]
     pub fn is_success(&self) -> bool {
@@ -431,6 +493,7 @@ mod tests {
     fn error_statuses_become_errors() {
         let response = |status| Response {
             status,
+            headers: Vec::new(),
             body: Vec::new(),
         };
         assert!(response(204).ok().is_ok());

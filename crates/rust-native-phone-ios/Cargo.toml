@@ -12,6 +12,13 @@ block2 = "0.6"
 dispatch2 = "0.3"
 # UIKit forwards some text field setters at run time, which the assertions take for typos.
 objc2 = { version = "0.6", features = ["disable-encoding-assertions"] }
+objc2-authentication-services = { version = "0.3", default-features = false, features = [
+    "std", "block2", "ASAuthorization", "ASAuthorizationAppleIDButton",
+    "ASAuthorizationAppleIDCredential", "ASAuthorizationAppleIDProvider",
+    "ASAuthorizationAppleIDRequest", "ASAuthorizationController", "ASAuthorizationCredential",
+    "ASAuthorizationError", "ASAuthorizationOpenIDRequest", "ASAuthorizationProvider",
+    "ASAuthorizationRequest", "ASWebAuthenticationSession",
+] }
 objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "AVCaptureDevice", "AVMediaFormat"] }
 objc2-core-foundation = "0.3"
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGDataProvider", "CGFont", "CGGradient", "CGContext"] }

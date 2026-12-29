@@ -17,6 +17,7 @@
 | `v.map(style, \|map\| …)` | A native map with lines and tappable marker views |
 | `v.button("Save", Msg::Save)` | A button |
 | `v.menu_button("More", [("Copy", Msg::Copy)])` | A button that opens a menu |
+| `v.apple_sign_in_button(Msg::Apple)` | Apple's localized sign-in button, on iOS |
 | `v.text_field(&s.name, Msg::Name)`, `v.text_area(…)` | Editable text |
 | `v.toggle("Wi-Fi", s.on, Msg::On)` | A switch |
 | `v.slider(s.volume, 0.0..=1.0, Msg::Volume)` | A slider |
@@ -398,6 +399,44 @@ Positions scale with the view. `(0, 0)` is the top left and `(1, 1)` the bottom 
 ### App appearance
 
 In `update`, call `commands.appearance(Appearance::Dark)` or `Appearance::Light` to override the phone's setting. `Appearance::System` follows it again. This lasts for the process, not forever. To remember a choice, save it and apply it in the start message. `Tester::take_effects` includes `EffectKind::Appearance` for each change.
+## Web pages and sign-in
+
+`commands.open_web_page("https://www.rust-lang.org", Msg::Opened)` opens Safari View Controller on iOS and a Custom Tab on Android. `Opened(bool)` says whether the page could be presented, not whether it loaded. This is for HTTPS pages the user reads. For sign-in, use the dedicated commands below.
+
+### Browser sign-in with PKCE
+
+Register a custom redirect such as `com.example.notes://login` with the provider. Set `scheme = "com.example.notes"` under `[package.metadata.phone]`. Make a fresh request on each press:
+
+```rust,ignore
+let request = OAuth::new(authorization_url, public_client_id, "com.example.notes://login", "openid email")?;
+commands.sign_in_with_browser(request, Msg::BrowserResult);
+```
+
+`OAuth::new` adds `response_type=code`, a random state and an S256 challenge. Extra provider parameters can go in the HTTPS authorization URL. The verifier stays in memory. iOS uses `ASWebAuthenticationSession`; Android uses a Custom Tab and consumes the matching link before `App::on_link`.
+
+`BrowserResult(Result<OAuthCallback, SignInError>)` gets the full `link`, decoded `code` and `verifier` only after the redirect and state match. Exchange the code with the same redirect URI and `code_verifier`. Never put a client secret in a phone app. A user dismissal returns `Cancelled`, an OAuth error `Denied`, and a mismatched or ambiguous answer `InvalidCallback`.
+
+### Apple and Google
+
+```rust,ignore
+// In view
+ios! { v.apple_sign_in_button(Msg::Apple); }
+android! { v.button("Sign in with Google", Msg::Google); }
+
+// In update, in the corresponding press handler
+ios! { commands.sign_in_with_apple(nonce, Msg::AppleResult); }
+android! { commands.sign_in_with_google(web_client_id, nonce, Msg::GoogleResult); }
+```
+
+Use a fresh nonce from your server or `sign_in_nonce()?`. Both commands pass the supplied string unchanged. Have your server verify the token's signature, issuer, audience, expiry and nonce before treating anyone as signed in. Don't print the link, code, verifier or tokens.
+
+On iOS, enable Sign in with Apple for the app ID and sign with a provisioning profile that includes it. `AppleResult(Result<AppleCredential, SignInError>)` carries the user identifier, identity token, authorization code and any shared name and email. Apple may only send those details once. Keep the user identifier and call `commands.apple_credential_state(user, Msg::AppleState)` on later launches. The result is `Authorized`, `Revoked`, `NotFound`, `Transferred` or a service error.
+
+On Android, register the app's package and signing certificate with Google. Pass the **web** client ID for your server, not the Android client ID. `GoogleResult(Result<GoogleCredential, SignInError>)` carries the ID token returned by Credential Manager. Reinstall `cargo-phone` when upgrading so Gradle includes the browser and credential libraries.
+
+Try this with your own public client settings on Gallery's Sign-in and preferences page. See [the account example](../examples/journey/src/account.rs) for build-time configuration. The examples discard credentials rather than creating a server session.
+
+On a computer, `Tester` supports both platforms' controls and replies. `take_sign_ins()` returns the pending requests. For a browser request, copy `state` from its URL into a test callback and `answer` with `Reply::BrowserSignIn(Ok(BrowserLink(link)))`.
 
 ## Pictures from the web
 
@@ -593,7 +632,7 @@ v.list(|list| {
 
 Load the first time with `App::on_start(Msg::Load)` or when the screen opens. `list.query` shows a spinner until there is data, or a row to try again. `v.query` does the same for a page without a list. The old data stays while newer data loads and when a refresh fails, which `s.posts.error()` tells you.
 
-Only the answer to the latest request counts, so a slow answer can't replace a newer one. Add `serde` with its `derive` feature to your app for the types.
+A new fetch cancels that query's previous request, so a slow answer can't replace a newer one. Call `s.posts.cancel(commands)` to stop a refresh and keep the old data. Add `serde` with its `derive` feature to your app for the types.
 
 Requests can carry more:
 
@@ -608,6 +647,64 @@ For a single answer that isn't kept, such as after saving a form, use `commands.
 
 Answers and cookies aren't saved on the phone. To show something before the first answer arrives, save it with `storage` and start with `Query::with_data`. Apps that don't need JSON can leave it out with `default-features = false`.
 
+### Headers and cancellation
+
+`commands.fetch` returns a `RequestId`. Keep it in the state if the user can stop the request. `fetch_json` and `stream_lines` return one too.
+
+```rust,ignore
+Msg::Load => {
+    s.loading = Some(commands.fetch(Request::get(URL), Msg::Loaded));
+}
+Msg::Loaded(answer) => {
+    s.loading = None;
+    if let Ok(response) = answer {
+        s.etag = response.header("ETag").map(str::to_owned);
+    }
+}
+Msg::Stop => {
+    if let Some(id) = s.loading.take() {
+        commands.cancel_request(id);
+    }
+}
+```
+
+`header` finds the first value without caring about case. `response.headers` holds all the name and value pairs the phone reports, including those on a 404. A cancellation stops the native task and drops queued replies. It sends no message and can't undo work the server has already done.
+
+### Server-sent events
+
+`stream_lines` sends messages while the connection is still open. For a feed with one `data:` field per event:
+
+```rust,ignore
+Msg::Listen => {
+    let request = Request::get(URL).header("Accept", "text/event-stream");
+    s.feed = Some(commands.stream_lines(request, Msg::Feed));
+}
+Msg::Feed(StreamEvent::Opened(response)) => {
+    if !response.is_success() {
+        if let Some(id) = s.feed.take() {
+            commands.cancel_request(id);
+        }
+    }
+}
+Msg::Feed(StreamEvent::Line(line)) => {
+    if let Some(data) = line.strip_prefix("data:") {
+        s.pending = Some(data.strip_prefix(' ').unwrap_or(data).to_owned());
+    } else if line.is_empty() {
+        if let Some(data) = s.pending.take() {
+            s.latest = Some(data);
+        }
+    }
+}
+Msg::Feed(StreamEvent::Finished | StreamEvent::Failed(_)) => {
+    s.feed = None;
+    s.pending = None;
+}
+```
+
+`Opened` has the status, headers and an empty body. Lines keep their spaces and lose just the line ending (CR, LF or CRLF). One leading UTF-8 byte order mark is ignored. Split characters stay intact and invalid bytes become `�`. A clean end sends any last unterminated line, then `Finished`. A connection error sends `Failed` instead and drops the partial line.
+
+In `Tester`, answer the same stream with `Reply::Response(Ok(Response { status: 200, headers: vec![], body: vec![] }))`, then `Reply::Chunk(b"data: hello\n\n".to_vec())` and `Reply::Done`. Use `take_requests` and `answer` to interleave requests or simulate a late reply after cancellation. [Journey](../examples/journey/src/live_updates.rs) shows how to stop a feed when leaving its screen.
+
 ## Commands
 
 `update` asks for effects through `commands`. Answers come back as messages.
@@ -616,6 +713,8 @@ Answers and cookies aren't saved on the phone. To show something before the firs
 | --- | --- |
 | `alert`, `confirm` | Tell or ask the user |
 | `fetch(request, Msg::Loaded)`, `fetch_json(…)` | Send an HTTPS request with the platform's networking |
+| `stream_lines(request, Msg::Feed)` | Get the status and headers, then one message per line |
+| `cancel_request(id)` | Stop a fetch or stream without another message |
 | `run(move \|\| Msg::Done(work()))` | Do slow work on another thread |
 | `sender()` | Get a handle for sending messages from any thread, for sockets and sync loops |
 | `after(delay, Msg::Tick)` | Wait |
@@ -626,6 +725,9 @@ Answers and cookies aren't saved on the phone. To show something before the firs
 | `pick_photo(Msg::Photo)`, `take_photo(Msg::Photo)` | Get a photo from the user's library or camera |
 | `location_permission(Msg::Permission)`, `location(timeout, Msg::Position)` | Check permission or get one position |
 | `copy`, `paste`, `share`, `open_url` | Work with other apps |
+| `open_web_page`, `sign_in_with_browser` | Show a page or start an OAuth authorization code flow |
+| `sign_in_with_apple`, `apple_credential_state`, `sign_in_with_google` | Use Apple on iOS or Google Credential Manager on Android |
+| `read_preference(key, Msg::Loaded)` | Read a typed value saved by this app |
 | `focus("name")`, `hide_keyboard()` | Move the keyboard to the field with that key, or close it |
 | `scroll_to("day-14")` | Bring a keyed child or list row into view |
 | `toast("Saved")` | Show a short message, only in Android builds |
@@ -637,6 +739,20 @@ Answers and cookies aren't saved on the phone. To show something before the firs
 ## Keeping data
 
 `storage` keeps small values, unencrypted. `files::folder()` is the app's own folder, for photos and documents. `secrets` keeps passwords and tokens in the Keychain on iOS, and encrypts them with a Keystore key on Android. Secrets don't move to another phone in a backup.
+
+### Reading preferences from an earlier version
+
+```rust,ignore
+Msg::Restore => commands.read_preference("favorites", Msg::Favorites),
+Msg::Favorites(Some(Preference::List(items))) => restore(items),
+Msg::Favorites(_) => {}
+```
+
+On iOS this reads `UserDefaults.standard` directly, including values saved by Swift under the same bundle ID. `Preference` distinguishes `Bool`, `Integer` (`i64`), `Real` (`f64`), `Text`, `List`, `Dictionary` and `Data` (raw bytes). Lists and dictionaries may contain other values. Decode `Data` yourself using the format the old app wrote. A missing key or unsupported value returns `None`.
+
+On Android the source is the `app` SharedPreferences file. Booleans, integers, floats and strings keep their types, and string sets become sorted lists. SharedPreferences has no dictionaries or byte arrays. Use a string starting with `json:` for a JSON list or dictionary, or `base64:` for bytes in standard padded Base64. These prefixes only apply to `read_preference`. `storage::get` still reads strings as written. No migration writes or renames anything in the Keychain.
+
+Use `tester.reply(Reply::Preference(Some(Preference::Bool(false))))` to test a saved switch separately from a missing key.
 
 ### Databases
 
@@ -730,10 +846,14 @@ Install the distribution certificate with its private key in Keychain. Install a
 - Both platforms refuse unencrypted `http://` requests.
 - Requests use the phone's own certificate checks, so security updates arrive with the system.
 - Release builds for Android are shrunk, and Gradle's download is checked against a known checksum.
-- Requests leave header values and bodies out of `{:?}`, so tokens don't end up in logs.
+- Requests and responses leave header values and bodies out of `{:?}`, so tokens don't end up in logs.
 - `open_url` opens whatever app handles the link. Check links that come from other people first.
 
 ## Limits
+
+Browser sign-in supports custom-scheme redirects with a query, not HTTPS redirects or a fragment. Restart sign-in if the system kills the app. Android needs a browser with Custom Tabs and a Google credential provider for Google sign-in. The framework doesn't exchange authorization codes or validate tokens for your server.
+
+The phone may combine repeated response headers. Streaming is for UTF-8 text with lines up to 1 MiB. The app handles SSE fields, event boundaries and reconnection. A stream can time out when the server goes quiet or stop when the phone suspends the app.
 
 Grids create all their cells up front. Use lists for thousands of items. Calendar bounds are whole days, not times of day. Menus are flat lists of commands.
 

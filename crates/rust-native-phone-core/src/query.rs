@@ -1,9 +1,8 @@
-use std::{
-    fmt,
-    sync::atomic::{AtomicU64, Ordering},
-};
+use std::fmt;
 
-use crate::{Commands, FetchError, Request, Response};
+use crate::{
+    Commands, FetchError, Request, RequestId, Response, Token, effect::next_token as next_request,
+};
 
 /// Data from a server, and how the latest request for it is going.
 ///
@@ -17,7 +16,7 @@ use crate::{Commands, FetchError, Request, Response};
 pub struct Query<T> {
     data: Option<T>,
     error: Option<FetchError>,
-    waiting_for: Option<u64>,
+    waiting_for: Option<Token>,
 }
 
 impl<T> fmt::Debug for Query<T> {
@@ -43,7 +42,7 @@ impl<T> Default for Query<T> {
 
 /// What came back for a [`Query`]. Pass it to [`Query::receive`].
 pub struct Answer<T> {
-    request: u64,
+    request: Token,
     result: Result<T, FetchError>,
 }
 
@@ -54,13 +53,6 @@ impl<T> fmt::Debug for Answer<T> {
             .field("error", &self.result.as_ref().err())
             .finish_non_exhaustive()
     }
-}
-
-/// Numbers requests across all queries, so an answer can't be taken for one to another query
-/// that has replaced the first.
-fn next_request() -> u64 {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 impl<T> Query<T> {
@@ -112,9 +104,11 @@ impl<T> Query<T> {
         true
     }
 
-    /// Stop waiting for an answer and keep the data there is.
-    pub fn cancel(&mut self) {
-        self.waiting_for = None;
+    /// Cancel the network request and keep the last good data.
+    pub fn cancel<M: 'static>(&mut self, commands: &mut Commands<M>) {
+        if let Some(token) = self.waiting_for.take() {
+            commands.cancel_request(RequestId(token));
+        }
     }
 }
 
@@ -129,10 +123,11 @@ impl<T: 'static> Query<T> {
         commands: &mut Commands<M>,
         message: impl FnOnce(Answer<T>) -> M + 'static,
     ) {
+        self.cancel(commands);
         let number = next_request();
         self.waiting_for = Some(number);
         self.error = None;
-        commands.fetch(request, move |response| {
+        commands.fetch_request(RequestId(number), request, move |response| {
             message(Answer {
                 request: number,
                 result: response.and_then(Response::ok).and_then(read),
@@ -194,6 +189,7 @@ mod tests {
     fn answer(status: u16, body: &str) -> Reply {
         Reply::Response(Ok(Response {
             status,
+            headers: Vec::new(),
             body: body.into(),
         }))
     }
@@ -228,6 +224,35 @@ mod tests {
         app.answer(&requests[0], answer(200, "[1]"));
         assert!(app.state().numbers.is_loading());
         assert!(app.state().numbers.data().is_none());
+    }
+
+    #[test]
+    fn cancel_stops_the_native_refresh_and_keeps_the_last_answer() {
+        let mut app = Tester::new(
+            App::new(
+                Query::with_data(4_u32),
+                |_, v| {
+                    v.button("Stop", None);
+                },
+                |query, msg, commands| match msg {
+                    Some(()) => {
+                        query.fetch(Request::get("/refresh"), commands, |_| panic!("cancelled"))
+                    }
+                    None => query.cancel(commands),
+                },
+            )
+            .on_start(Some(())),
+        );
+        let request = app.take_requests().remove(0);
+        app.tap("Stop");
+        app.answer(&request, answer(200, "8"));
+        assert_eq!(
+            app.take_effects(),
+            [EffectKind::CancelRequest(request.token)]
+        );
+        assert_eq!(app.state().data(), Some(&4));
+        assert!(!app.state().is_loading());
+        assert!(app.state().error().is_none());
     }
 
     #[test]

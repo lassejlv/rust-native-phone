@@ -4,6 +4,7 @@
 //! crate that are useful in app code.
 #![cfg(target_os = "ios")]
 
+mod account;
 mod activity;
 mod animation;
 mod application;
@@ -20,6 +21,7 @@ mod location;
 mod map;
 mod menus;
 mod native;
+mod network;
 mod notifications;
 mod page;
 mod photos;

@@ -32,8 +32,20 @@ class PhoneActivity : AppCompatActivity() {
         val repeated = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (repeated || (application as? PushProvider)?.openPush(intent) == true) return
         if (intent.action == Intent.ACTION_VIEW) {
-            intent.dataString?.let(Native::link)
+            intent.dataString?.let { link ->
+                if (!Account.callback(link)) Native.link(link)
+            }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Account.resumed()
+    }
+
+    override fun onPause() {
+        Account.paused()
+        super.onPause()
     }
 
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")

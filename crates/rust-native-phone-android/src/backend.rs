@@ -15,7 +15,7 @@ use jni::{
 };
 use rust_native_phone_core::{
     Backend, Common, Config, Device, Effect, EffectKind, Element, Event, Node, NodeId, Reply,
-    Request, SecretError, Tree, Weight,
+    Request, SecretError, SignInRequest, Tree, Weight,
 };
 use serde::Serialize;
 
@@ -295,7 +295,6 @@ fn perform(env: &mut Env<'_>, host: &JObject<'_>, effect: &Effect) -> Result<()>
                 .z()?;
             reply(effect, Reply::Flag(opened));
         }
-        EffectKind::Fetch(request) => fetch(env, host, token, request)?,
         EffectKind::LocationPermission => {
             env.call_method(
                 host,
@@ -312,6 +311,64 @@ fn perform(env: &mut Env<'_>, host: &JObject<'_>, effect: &Effect) -> Result<()>
                 jni_sig!("(IJ)V"),
                 &[JValue::Int(token), JValue::Long(millis)],
             )?;
+        }
+        EffectKind::Fetch(request) => fetch(env, host, token, request, false)?,
+        EffectKind::StreamLines(request) => fetch(env, host, token, request, true)?,
+        EffectKind::CancelRequest(id) => {
+            env.call_method(
+                host,
+                jni_str!("cancelRequest"),
+                jni_sig!("(I)V"),
+                &[JValue::Int(id.cast_signed())],
+            )?;
+        }
+        EffectKind::OpenWebPage(url) => {
+            let url = env.new_string(url)?;
+            let opened = env
+                .call_method(
+                    host,
+                    jni_str!("openWebPage"),
+                    jni_sig!("(Ljava/lang/String;)Z"),
+                    &[JValue::Object(&url)],
+                )?
+                .z()?;
+            reply(effect, Reply::Flag(opened));
+        }
+        EffectKind::SignIn(request) => {
+            let (method, first, second) = match request {
+                SignInRequest::Browser { url, redirect_uri } => {
+                    (jni_str!("browserSignIn"), url, redirect_uri)
+                }
+                SignInRequest::Google { client_id, nonce } => {
+                    (jni_str!("googleSignIn"), client_id, nonce)
+                }
+            };
+            let first = env.new_string(first)?;
+            let second = env.new_string(second)?;
+            env.call_method(
+                host,
+                method,
+                jni_sig!("(ILjava/lang/String;Ljava/lang/String;)V"),
+                &[
+                    JValue::Int(token),
+                    JValue::Object(&first),
+                    JValue::Object(&second),
+                ],
+            )?;
+        }
+        EffectKind::ReadPreference(key) => {
+            let key = env.new_string(key)?;
+            let value = read_text(
+                env,
+                host,
+                jni_str!("readPreference"),
+                jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"),
+                &[JValue::Object(&key)],
+            )?;
+            reply(
+                effect,
+                Reply::Preference(value.as_deref().and_then(crate::account::preference)),
+            );
         }
         EffectKind::After(delay) => {
             let delay = i64::try_from(delay.as_millis()).unwrap_or(i64::MAX);
@@ -391,7 +448,13 @@ fn reply(effect: &Effect, reply: Reply) {
     });
 }
 
-fn fetch(env: &mut Env<'_>, host: &JObject<'_>, token: i32, request: &Request) -> Result<()> {
+fn fetch(
+    env: &mut Env<'_>,
+    host: &JObject<'_>,
+    token: i32,
+    request: &Request,
+    stream: bool,
+) -> Result<()> {
     let method = env.new_string(request.method.to_string())?;
     let url = env.new_string(&request.url)?;
     let empty = env.new_string("")?;
@@ -412,7 +475,7 @@ fn fetch(env: &mut Env<'_>, host: &JObject<'_>, token: i32, request: &Request) -
     env.call_method(
         host,
         jni_str!("fetch"),
-        jni_sig!("(ILjava/lang/String;Ljava/lang/String;[Ljava/lang/String;[BI)V"),
+        jni_sig!("(ILjava/lang/String;Ljava/lang/String;[Ljava/lang/String;[BIZ)V"),
         &[
             JValue::Int(token),
             JValue::Object(&method),
@@ -420,6 +483,7 @@ fn fetch(env: &mut Env<'_>, host: &JObject<'_>, token: i32, request: &Request) -
             JValue::Object(&headers),
             JValue::Object(&body),
             JValue::Int(timeout),
+            JValue::Bool(stream),
         ],
     )?;
     Ok(())
