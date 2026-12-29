@@ -7,7 +7,7 @@ use std::{
 
 use crate::{
     Choice, Dialog, Effect, EffectKind, FetchError, Haptic, Notification, NotificationPermission,
-    Photo, PhotoError, Reply, Request, RequestId, Response, Role, StreamEvent, Strings,
+    Photo, PhotoError, Reply, Request, RequestId, Response, Role, StreamEvent, Strings, Token,
     effect::next_token, network::Stream, strings::Catalog,
 };
 
@@ -73,14 +73,13 @@ impl<M: 'static> Commands<M> {
         &mut self,
         kind: EffectKind,
         reply: impl FnOnce(Reply) -> Option<M> + 'static,
-    ) {
+    ) -> Token {
+        let token = next_token();
         self.pending.push(Pending {
-            effect: Effect {
-                token: next_token(),
-                kind,
-            },
+            effect: Effect { token, kind },
             reply: Some(Callback::Once(Box::new(reply))),
         });
+        token
     }
 
     /// Get the current translations, for instance for a dialog or notification.

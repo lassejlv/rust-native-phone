@@ -39,6 +39,8 @@ internal object Native {
     const val SOCKET_TEXT = 111
     const val SOCKET_CLOSED = 112
     const val SOCKET_FAILED = 113
+    const val AUTHENTICATION_AVAILABILITY = 130
+    const val AUTHENTICATION = 131
 
     init {
         System.loadLibrary("app")

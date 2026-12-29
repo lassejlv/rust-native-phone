@@ -1,1 +1,2 @@
 "NSCameraUsageDescription" = "Vis dit billede i galleriet.";
+"NSFaceIDUsageDescription" = "Bekræft enhedens ejer, når du trykker på Authenticate i demoen Biometrics.";

@@ -37,6 +37,7 @@ pub enum Page {
     Push,
     Activities,
     Account,
+    Biometrics,
     Haptics,
     Network,
     Streaming,
@@ -51,7 +52,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 34] = [
         Self::Bundle,
         Self::Text,
         Self::Styling,
@@ -74,6 +75,7 @@ impl Page {
         Self::Push,
         Self::Activities,
         Self::Account,
+        Self::Biometrics,
         Self::Haptics,
         Self::Network,
         Self::Streaming,
@@ -114,6 +116,7 @@ impl Page {
                 android => "Ongoing notifications",
             },
             Self::Account => "Sign-in and preferences",
+            Self::Biometrics => "Biometrics",
             Self::Haptics => "Haptics",
             Self::Network => "Network and threads",
             Self::Streaming => "Streaming and cancellation",
@@ -172,6 +175,7 @@ fn search(word: &str) -> Request {
 pub struct State {
     pub layers: crate::layers::State,
     pub account: crate::account::Account,
+    pub biometrics: crate::biometrics::State,
     pub open: Option<Page>,
     pub translations: crate::translations::State,
     pub log: String,
@@ -226,6 +230,7 @@ impl Default for State {
             layers: crate::layers::State::default(),
             open: None,
             account: crate::account::Account::default(),
+            biometrics: crate::biometrics::State::default(),
             translations: crate::translations::State::default(),
             log: "Nothing yet".into(),
             presses: 0,
@@ -277,6 +282,7 @@ pub enum Msg {
     Layers(crate::layers::Message),
     Maps(crate::maps::Msg),
     Account(crate::account::Action),
+    Biometrics(crate::biometrics::Msg),
     Open(Page),
     Back,
     Press,
@@ -351,6 +357,7 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
     match msg {
         Msg::Maps(msg) => crate::maps::update(&mut s.maps, msg, commands),
         Msg::Account(action) => crate::account::update(&mut s.account, action, commands),
+        Msg::Biometrics(msg) => s.biometrics.update(msg, commands),
         Msg::Open(page) => {
             s.open = Some(page);
             if page == Page::Maps {
@@ -380,6 +387,7 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Metric(metric) => s.metric = metric,
         Msg::Back => match s.open.take() {
             Some(Page::Adaptive) => s.metric = None,
+            Some(Page::Biometrics) => s.biometrics.close(commands),
             Some(Page::Streaming) => s.streaming.cancel(commands),
             Some(Page::Work) => s.work.cancel(commands),
             Some(Page::WebSocket) => s.web_socket.cancel(commands),

@@ -13,7 +13,7 @@ use anyhow::{Context, Result};
 
 use crate::{
     BuildArgs,
-    config::Signing,
+    config::{Android, Signing},
     icon::AppIcon,
     project::{Project, add_target},
     shell,
@@ -377,6 +377,10 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
             include_str!("../templates/android/AndroidManifest.xml"),
             &[
                 ("permissions", permissions),
+                (
+                    "biometrics_permissions",
+                    biometric_permissions(&config.android),
+                ),
                 ("application", when_fcm(FCM_APPLICATION)),
                 ("push", when_fcm(FCM_SERVICE)),
                 (
@@ -408,6 +412,28 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
         ),
     )?;
     write_resources(project, &main.join("res"), icon.as_deref_mut())
+}
+
+/// Credential Manager already brings both permissions into the merged manifest via AndroidX.
+fn biometric_permissions(android: &Android) -> String {
+    let declared = |name: &str| android.permissions.iter().any(|p| p == name);
+    let enabled = declared("android.permission.USE_BIOMETRIC");
+    let mut rules = String::new();
+    if !enabled {
+        rules.push_str("    <uses-permission android:name=\"android.permission.USE_BIOMETRIC\" tools:node=\"remove\" />\n");
+    }
+    if !declared("android.permission.USE_FINGERPRINT") {
+        let attributes = if enabled && android.min_sdk <= 28 {
+            "android:maxSdkVersion=\"28\" tools:node=\"replace\""
+        } else {
+            "tools:node=\"remove\""
+        };
+        let _ = writeln!(
+            rules,
+            "    <uses-permission android:name=\"android.permission.USE_FINGERPRINT\" {attributes} />"
+        );
+    }
+    rules
 }
 
 const GOOGLE_SERVICES_PLUGIN: &str = "    id 'com.google.gms.google-services' version '4.6.0'\n";
@@ -850,6 +876,50 @@ mod tests {
         let xml = fs::read_to_string(manifest)?;
         assert!(!xml.contains("Fcm"));
         assert!(xml.contains("phone.Notifications"));
+        Ok(())
+    }
+
+    #[test]
+    fn biometric_permissions_are_opt_in_even_with_transitive_dependencies() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path();
+        let tools = Toolchain {
+            sdk: root.join("sdk"),
+            ndk: root.join("ndk"),
+            java: "java".into(),
+        };
+        let mut project = Project {
+            icons: Default::default(),
+            package: "example".into(),
+            version: "1.0".into(),
+            config: crate::config::Config::parse(
+                &serde_json::json!({"phone": { "id": "com.example.app" }}),
+                "example",
+            )?,
+            dir: root.into(),
+            binary: "example".into(),
+            target: root.join("target"),
+            android_backend: Some(root.join("backend")),
+            sources: Vec::new(),
+        };
+        let gradle = root.join("gradle");
+        let manifest = gradle.join("app/src/main/AndroidManifest.xml");
+        write_project(&project, &tools, &gradle)?;
+        let disabled = fs::read_to_string(&manifest)?;
+        assert!(disabled.contains("USE_BIOMETRIC\" tools:node=\"remove\""));
+        assert!(disabled.contains("USE_FINGERPRINT\" tools:node=\"remove\""));
+
+        project
+            .config
+            .android
+            .permissions
+            .push("android.permission.USE_BIOMETRIC".into());
+        write_project(&project, &tools, &gradle)?;
+        let enabled = fs::read_to_string(&manifest)?;
+        assert!(enabled.contains("android.permission.USE_BIOMETRIC\" />"));
+        assert_eq!(enabled.matches("USE_BIOMETRIC").count(), 1);
+        assert!(enabled.contains("USE_FINGERPRINT\" android:maxSdkVersion=\"28\""));
+        assert!(!enabled.contains("{{biometrics"));
         Ok(())
     }
 
