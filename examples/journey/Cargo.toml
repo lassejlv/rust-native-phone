@@ -1,0 +1,21 @@
+[package]
+name = "journey"
+description = "A native journey planner built in Rust"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.phone]
+id = "dev.rustnative.journey"
+name = "Journey"
+scheme = "journey"
+accent = { light = "#171717", dark = "#ededed" }
+
+[dependencies]
+rust-native-phone.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lints]
+workspace = true
