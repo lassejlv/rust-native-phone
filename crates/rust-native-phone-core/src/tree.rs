@@ -165,6 +165,9 @@ impl Tree {
             .into_iter()
             .map(|mut draft| {
                 draft.resolve_actions();
+                if let Element::DatePicker(picker) = &mut draft.element {
+                    picker.resolve();
+                }
                 if draft.navigation_bar_hidden
                     && let Element::Screen(screen) = &mut draft.element
                 {

@@ -560,6 +560,16 @@ impl<S: 'static, M: 'static> Tester<S, M> {
         (!sheet.full_screen).then_some(sheet.detent)
     }
 
+    /// The modal sheet's stops in order, excluding full-screen covers.
+    pub fn sheet_detents(&self) -> Option<Vec<crate::Detent>> {
+        let (_, sheet) = self.presentation()?;
+        (!sheet.full_screen).then(|| {
+            std::iter::once(sheet.detent)
+                .chain(sheet.expanded)
+                .collect()
+        })
+    }
+
     /// Drag the sheet away. A full-screen cover stays on screen.
     ///
     /// # Panics

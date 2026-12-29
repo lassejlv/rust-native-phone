@@ -128,6 +128,7 @@ element! {
     Slider(Slider),
     Picker(Picker),
     DatePicker(DatePicker),
+    TimePicker(crate::TimePicker),
     Progress(Progress),
     List(List),
     Section(Section),
@@ -595,6 +596,10 @@ pub struct DatePicker {
     pub min_date: Option<Date>,
     /// Latest selectable day, inclusive.
     pub max_date: Option<Date>,
+    /// Picker appearance and limits on the first and last day.
+    pub options: crate::CalendarOptions,
+    /// IANA zone for interpreting the displayed calendar components.
+    pub time_zone: Option<String>,
 }
 
 /// Progress from 0 to 1, or a spinner when the end is unknown.
@@ -740,6 +745,8 @@ pub struct Sheet {
     pub full_screen: bool,
     /// How tall it opens.
     pub detent: Detent,
+    /// The second stop, when the sheet can expand.
+    pub expanded: Option<Detent>,
 }
 
 /// A view made by app code for one platform.
