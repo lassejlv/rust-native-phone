@@ -1394,6 +1394,22 @@ fn main() {
 
 In debug tests, `Tester::preview(app, "counter")` returns `None` for unknown names. `tester.inspect()` returns the redacted tree. `tester.reload(new_app)` constructs a new tester, passing the selected bytes in memory without touching disk.
 
+## Running on an iOS simulator
+
+On a Mac with Xcode, run `cargo phone run ios` from the app folder. The CLI uses the selected Xcode, including `DEVELOPER_DIR`. If only Command Line Tools are selected, it looks for Xcode in `/Applications`. It never changes the system selection.
+
+On the first run, the CLI asks before each setup step it needs: downloading and installing a compatible iOS runtime (several GB), creating a simulator or adding the Rust simulator target with `rustup`. Press Return to decline. In CI or without an interactive terminal it prints the needed command instead. `cargo phone doctor` checks Xcode, the SDK, runtimes, available simulators and Rust targets without making changes.
+
+```sh
+cargo phone devices
+cargo phone run ios --on "iPhone 18 Pro"
+cargo phone run ios --on <UDID> --watch
+```
+
+Without `--on`, the CLI uses a booted simulator first, then prefers an iPhone on the newest available runtime that meets the app's `minimum`. Use a UDID to distinguish simulators with the same name. `--watch` keeps using that simulator without raising its window on each save.
+
+Xcode 27 opens the selected simulator in Device Hub. Older versions use Simulator.app. If the window can't open, the CLI warns and continues installing and launching the app. A failed boot, install or launch is still an error.
+
 ## Settings
 
 ```toml

@@ -176,14 +176,22 @@ fn execute(command: Command) -> Result<()> {
             let package = build.package.as_deref();
             let on = on.as_deref();
             let platform = platform.map_or_else(running_platform, Ok)?;
+            let project = Project::load(package)?;
+            let simulator = match platform {
+                Platform::Ios if !build.device => Some(ios::SimulatorRun::prepare(&project, on)?),
+                _ => None,
+            };
             let open = |project: &Project, again| match platform {
-                Platform::Ios => ios::open(project, &build, on, again),
+                Platform::Ios => match &simulator {
+                    Some(run) => run.open(project, &build, again),
+                    None => ios::open_on_device(project, &build, on),
+                },
                 Platform::Android => android::open(project, &build, on),
             };
             if watch {
-                watch::run(package, open)
+                watch::run(project, package, open)
             } else {
-                shell::run(&mut open(&Project::load(package)?, false)?)
+                shell::run(&mut open(&project, false)?)
             }
         }
         Command::Build {

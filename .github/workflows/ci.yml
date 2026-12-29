@@ -55,3 +55,19 @@ jobs:
           xcrun nm -u "$app/PlugIns/JourneyWidget.appex/JourneyWidget" | grep -w _NSExtensionMain
           plutil -lint "$app/PrivacyInfo.xcprivacy" "$app/da.lproj/InfoPlist.strings"
           cargo run --locked --package cargo-phone -- phone export ios -p journey --check
+      - name: Launch Today on an available iOS simulator
+        if: matrix.platform == 'ios'
+        timeout-minutes: 5
+        run: |
+          udid=$(xcrun simctl list devices available --json | jq -er '[.devices[][] | select(.name | startswith("iPhone"))] | last.udid')
+          target/debug/cargo-phone phone run ios --release -p today --on "$udid" &
+          runner=$!
+          while kill -0 "$runner" 2>/dev/null; do
+            if xcrun simctl spawn "$udid" launchctl list 2>/dev/null | grep -E '^[0-9]+[[:space:]].*dev\.rustnative\.today'; then
+              xcrun simctl terminate "$udid" dev.rustnative.today
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "cargo phone exited before Today was running"
+          exit 1

@@ -13,6 +13,16 @@ use bundle::entitlements;
 
 mod bundle;
 mod signing;
+mod simulator;
+
+pub(crate) use simulator::{SimulatorRun, report};
+
+const DEVICE_TARGET: &str = "aarch64-apple-ios";
+const SIMULATOR_TARGET: &str = if cfg!(target_arch = "x86_64") {
+    "x86_64-apple-ios"
+} else {
+    "aarch64-apple-ios-sim"
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -22,6 +32,13 @@ enum Mode {
 }
 
 impl Mode {
+    fn target(self) -> &'static str {
+        match self {
+            Self::Simulator => SIMULATOR_TARGET,
+            Self::Device | Self::Store => DEVICE_TARGET,
+        }
+    }
+
     fn sdk(self) -> &'static str {
         match self {
             Self::Simulator => "iphonesimulator",
@@ -48,17 +65,34 @@ pub(crate) struct Simulator {
 
 impl Xcode {
     pub(crate) fn find() -> Result<Self> {
-        if cfg!(not(target_os = "macos")) {
+        let selected = Self {
+            developer_dir: shell::read(&mut shell::command("xcode-select", ["-p"]))
+                .ok()
+                .map(PathBuf::from),
+        };
+        if cfg!(not(target_os = "macos")) && selected.developer_dir.is_none() {
             bail!("building for iOS needs a Mac with Xcode");
         }
-        let works = |xcode: &Self| xcode.sdk_path("iphonesimulator").is_ok();
-        let selected = Self {
-            developer_dir: None,
-        };
-        if works(&selected) {
+        let Err(mut error) = selected.sdk_path("iphonesimulator") else {
             return Ok(selected);
+        };
+        if env::var_os("DEVELOPER_DIR").is_some() {
+            return Err(error).context("checking the Xcode selected by DEVELOPER_DIR");
         }
-        let mut installed: Vec<PathBuf> = fs::read_dir("/Applications")
+        for path in Self::installed(Path::new("/Applications")) {
+            let xcode = Self {
+                developer_dir: Some(path),
+            };
+            match xcode.sdk_path("iphonesimulator") {
+                Ok(_) => return Ok(xcode),
+                Err(reason) => error = reason,
+            }
+        }
+        Err(error).context("no usable iOS simulator SDK; install Xcode and open it once")
+    }
+
+    fn installed(applications: &Path) -> Vec<PathBuf> {
+        let mut installed: Vec<_> = fs::read_dir(applications)
             .into_iter()
             .flatten()
             .flatten()
@@ -68,15 +102,10 @@ impl Xcode {
                 name.starts_with("Xcode") && name.ends_with(".app")
             })
             .map(|path| path.join("Contents/Developer"))
+            .filter(|path| path.is_dir())
             .collect();
         installed.sort();
         installed
-            .into_iter()
-            .map(|path| Self {
-                developer_dir: Some(path),
-            })
-            .find(works)
-            .context("Xcode isn't installed; get it from the App Store and open it once")
     }
 
     fn xcrun<I, S>(&self, arguments: I) -> Command
@@ -99,30 +128,12 @@ impl Xcode {
         shell::read(&mut self.xcrun(["--sdk", sdk, "--show-sdk-path"]))
     }
 
-    pub(crate) fn sdk_version(&self) -> Result<String> {
-        shell::read(&mut self.xcrun(["--sdk", "iphoneos", "--show-sdk-version"]))
-    }
-
-    /// Simulators that can start, from the oldest iOS to the newest.
-    pub(crate) fn simulators(&self) -> Result<Vec<Simulator>> {
-        #[derive(Deserialize)]
-        struct List {
-            devices: std::collections::BTreeMap<String, Vec<Simulator>>,
-        }
-        let json =
-            shell::read(&mut self.xcrun(["simctl", "list", "devices", "available", "--json"]))?;
-        let list: List = serde_json::from_str(&json).context("reading the simulator list")?;
-        Ok(list
-            .devices
-            .into_iter()
-            .filter(|(runtime, _)| runtime.contains("iOS"))
-            .flat_map(|(_, simulators)| simulators)
-            .collect())
-    }
-
     pub(crate) fn has_running_simulator(&self) -> bool {
-        self.simulators()
-            .is_ok_and(|all| all.iter().any(|simulator| simulator.state == "Booted"))
+        self.inventory(None).is_ok_and(|all| {
+            all.devices
+                .iter()
+                .any(|simulator| simulator.state == "Booted")
+        })
     }
 }
 
@@ -134,6 +145,7 @@ pub(crate) fn build(project: &Project, args: &BuildArgs) -> Result<PathBuf> {
     } else {
         Mode::Simulator
     };
+    add_target(mode.target())?;
     build_bundle(project, args, &xcode, mode, true)
 }
 
@@ -145,6 +157,7 @@ pub(crate) fn export(project: &Project, check: bool) -> Result<PathBuf> {
         device: true,
         package: None,
     };
+    add_target(DEVICE_TARGET)?;
     let bundle = build_bundle(project, &args, &xcode, Mode::Store, !check)?;
     if check {
         eprintln!("Built an unsigned device bundle. No IPA was created or submitted.");
@@ -164,13 +177,8 @@ fn build_bundle(
     mode: Mode,
     sign: bool,
 ) -> Result<PathBuf> {
-    let triple = match (args.device, env::consts::ARCH) {
-        (true, _) => "aarch64-apple-ios",
-        (false, "x86_64") => "x86_64-apple-ios",
-        (false, _) => "aarch64-apple-ios-sim",
-    };
+    let triple = mode.target();
     let place = mode.sdk();
-    add_target(triple)?;
     let mut cargo = project.cargo("rustc", triple);
     args.devtools.configure(&mut cargo);
     if args.release {
@@ -415,51 +423,15 @@ fn xcode_fields(version: &str) -> Result<(String, &str)> {
     Ok((format!("{major:02}{minor}{patch}"), build))
 }
 
-/// Build the app. The command that comes back opens it and shows what it prints.
-///
-/// The simulator only comes to the front if the app wasn't opened before, so it doesn't cover the
-/// editor after every change.
-pub(crate) fn open(
-    project: &Project,
-    args: &BuildArgs,
-    on: Option<&str>,
-    again: bool,
-) -> Result<Command> {
-    if args.device {
-        return open_on_device(project, args, on);
-    }
-    let xcode = Xcode::find()?;
-    let simulator = choose(xcode.simulators()?, on)?;
-    let bundle = build(project, args)?;
-    if simulator.state != "Booted" {
-        shell::run(&mut xcode.xcrun(["simctl", "boot", &simulator.udid]))?;
-    }
-    if !again {
-        let mut show = shell::command("open", ["-a", "Simulator"]);
-        xcode.select(&mut show);
-        shell::run(&mut show)?;
-    }
-    shell::run(&mut xcode.xcrun(["simctl", "bootstatus", &simulator.udid]))?;
-    let mut install = xcode.xcrun(["simctl", "install", &simulator.udid]);
-    shell::run(install.arg(&bundle))?;
-    println!("Opening {} on {}", project.name(), simulator.name);
-    Ok(xcode.xcrun([
-        "simctl",
-        "launch",
-        "--console-pty",
-        "--terminate-running-process",
-        &simulator.udid,
-        &project.config.id,
-    ]))
-}
-
 fn choose(simulators: Vec<Simulator>, on: Option<&str>) -> Result<Simulator> {
     if let Some(wanted) = on {
         return simulators
             .into_iter()
-            .rev()
-            .find(|simulator| simulator.name == wanted || simulator.udid == wanted)
-            .with_context(|| format!("no simulator is called `{wanted}`"));
+            .filter(|simulator| simulator.name == wanted || simulator.udid == wanted)
+            .max_by_key(|simulator| simulator.udid == wanted)
+            .with_context(|| {
+                format!("no available iOS simulator matches `{wanted}`; run `cargo phone devices`")
+            });
     }
     let running = simulators
         .iter()
@@ -469,13 +441,16 @@ fn choose(simulators: Vec<Simulator>, on: Option<&str>) -> Result<Simulator> {
         .or_else(|| {
             simulators
                 .into_iter()
-                .rev()
-                .find(|simulator| simulator.name.starts_with("iPhone"))
+                .max_by_key(|simulator| simulator.name.starts_with("iPhone"))
         })
-        .context("there is no simulator yet; run `xcodebuild -downloadPlatform iOS`")
+        .context("no available iOS simulator")
 }
 
-fn open_on_device(project: &Project, args: &BuildArgs, on: Option<&str>) -> Result<Command> {
+pub(crate) fn open_on_device(
+    project: &Project,
+    args: &BuildArgs,
+    on: Option<&str>,
+) -> Result<Command> {
     let xcode = Xcode::find()?;
     let device = on.context("say which iPhone with `--on`; `cargo phone devices` lists them")?;
     let bundle = build(project, args)?;
@@ -496,8 +471,8 @@ fn open_on_device(project: &Project, args: &BuildArgs, on: Option<&str>) -> Resu
 
 /// List real iPhones the way Apple's own tool does.
 pub(crate) fn print_devices(xcode: &Xcode) {
-    if let Ok(simulators) = xcode.simulators() {
-        for simulator in simulators {
+    if let Ok(inventory) = xcode.inventory(None) {
+        for simulator in inventory.devices {
             println!("ios      simulator  {}  {}", simulator.udid, simulator.name);
         }
     }
@@ -542,6 +517,17 @@ mod tests {
         );
         info.insert("UIBackgroundModes".into(), "invalid".into());
         assert!(background_job_plist(&mut info, "com.example.app").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn discovers_full_xcodes_when_only_command_line_tools_are_selected() -> Result<()> {
+        let apps = tempfile::tempdir()?;
+        let full = apps.path().join("Xcode Beta.app/Contents/Developer");
+        fs::create_dir_all(&full)?;
+        fs::create_dir(apps.path().join("Xcode.app"))?;
+        fs::create_dir_all(apps.path().join("Other.app/Contents/Developer"))?;
+        assert_eq!(Xcode::installed(apps.path()), [full]);
         Ok(())
     }
 
