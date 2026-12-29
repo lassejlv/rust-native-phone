@@ -14,6 +14,8 @@ mod app;
 pub mod background;
 mod commands;
 mod device;
+#[cfg(debug_assertions)]
+mod devtools;
 mod drawing;
 mod effect;
 mod element;

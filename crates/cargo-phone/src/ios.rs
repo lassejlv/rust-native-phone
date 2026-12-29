@@ -140,6 +140,7 @@ pub(crate) fn build(project: &Project, args: &BuildArgs) -> Result<PathBuf> {
 pub(crate) fn export(project: &Project, check: bool) -> Result<PathBuf> {
     let xcode = Xcode::find()?;
     let args = BuildArgs {
+        devtools: Default::default(),
         release: true,
         device: true,
         package: None,
@@ -171,6 +172,7 @@ fn build_bundle(
     let place = mode.sdk();
     add_target(triple)?;
     let mut cargo = project.cargo("rustc", triple);
+    args.devtools.configure(&mut cargo);
     if args.release {
         cargo.arg("--release");
     }
@@ -560,6 +562,7 @@ mod tests {
     #[test]
     fn selects_entitlements_for_each_destination() -> Result<()> {
         let project = Project {
+            icons: Default::default(),
             package: "notes".into(),
             version: "1.0.0".into(),
             binary: "notes".into(),
