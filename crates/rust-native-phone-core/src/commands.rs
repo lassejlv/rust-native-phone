@@ -7,8 +7,8 @@ use std::{
 
 use crate::{
     Choice, Dialog, Effect, EffectKind, FetchError, Haptic, Notification, NotificationPermission,
-    Photo, PhotoError, Reply, Request, RequestId, Response, Role, StreamEvent, effect::next_token,
-    network::Stream,
+    Photo, PhotoError, Reply, Request, RequestId, Response, Role, StreamEvent, Strings,
+    effect::next_token, network::Stream, strings::Catalog,
 };
 
 /// Wakes the UI thread so it picks up messages sent from other threads.
@@ -26,6 +26,7 @@ pub(crate) struct Pending<M> {
 
 /// Collects what should happen after an update, such as dialogs and requests.
 pub struct Commands<M> {
+    pub(crate) translations: Catalog,
     pub(crate) pending: Vec<Pending<M>>,
     pub(crate) focus: Option<String>,
     pub(crate) scroll: Option<String>,
@@ -41,8 +42,9 @@ impl<M> fmt::Debug for Commands<M> {
 }
 
 impl<M: 'static> Commands<M> {
-    pub(crate) fn new(sender: Sender<M>) -> Self {
+    pub(crate) fn new(sender: Sender<M>, translations: Catalog) -> Self {
         Self {
+            translations,
             pending: Vec::new(),
             focus: None,
             scroll: None,
@@ -74,23 +76,37 @@ impl<M: 'static> Commands<M> {
         });
     }
 
-    /// Tell the user something. The only button is OK.
+    /// Get the current translations, for instance for a dialog or notification.
+    #[must_use]
+    pub fn strings(&self) -> Strings {
+        self.translations.strings()
+    }
+
+    /// Switch the app's translations now. `None` follows the device again.
+    /// This leaves app state and system-owned UI alone.
+    pub fn set_language(&mut self, language: Option<&str>) {
+        self.translations.select(language);
+    }
+
+    /// Tell the user something. The only button uses the `OK` translation.
     pub fn alert(&mut self, title: impl Into<String>, message: impl Into<String>) {
         self.push(EffectKind::Dialog(Dialog {
             title: title.into(),
             message: message.into(),
             choices: Vec::new(),
-            cancel: "OK".into(),
+            cancel: self.strings().get("OK").into(),
         }));
     }
 
     /// Ask the user to choose.
     pub fn confirm(&mut self, confirm: Confirm<M>) {
         let Confirm {
-            dialog,
+            mut dialog,
             messages,
             cancelled,
+            cancel_title,
         } = confirm;
+        dialog.cancel = cancel_title.unwrap_or_else(|| self.strings().get("Cancel").into());
         self.ask(EffectKind::Dialog(dialog), move |reply| match reply {
             Reply::Index(index) => messages.into_iter().nth(index),
             _ => cancelled,
@@ -349,6 +365,7 @@ impl<M: Send + 'static> Commands<M> {
 #[derive(Debug)]
 pub struct Confirm<M> {
     dialog: Dialog,
+    cancel_title: Option<String>,
     messages: Vec<M>,
     cancelled: Option<M>,
 }
@@ -361,8 +378,9 @@ impl<M> Confirm<M> {
                 title: title.into(),
                 message: String::new(),
                 choices: Vec::new(),
-                cancel: "Cancel".into(),
+                cancel: String::new(),
             },
+            cancel_title: None,
             messages: Vec::new(),
             cancelled: None,
         }
@@ -389,7 +407,7 @@ impl<M> Confirm<M> {
     /// Rename the button that backs out.
     #[must_use]
     pub fn cancel(mut self, title: impl Into<String>) -> Self {
-        self.dialog.cancel = title.into();
+        self.cancel_title = Some(title.into());
         self
     }
 

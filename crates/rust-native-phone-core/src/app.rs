@@ -1,9 +1,10 @@
 use std::{collections::HashMap, fmt, sync::mpsc};
 
 use crate::{
-    Commands, Effect, EffectKind, Event, NodeId, PushEvent, Sender, Slot, StreamEvent, Token,
-    Value, View, Waker, Weight,
+    Commands, Effect, EffectKind, Event, NodeId, PushEvent, Sender, Slot, StreamEvent,
+    StringsError, Token, Value, View, Waker, Weight,
     commands::{Callback, Pending},
+    strings::Catalog,
     view::{Drafts, Handler, Handlers},
 };
 
@@ -34,6 +35,7 @@ pub struct App<S, M> {
     view: ViewFn<S, M>,
     update: UpdateFn<S, M>,
     config: Config,
+    translations: Catalog,
     lifecycle: Option<LifecycleFn<M>>,
     link: Option<LinkFn<M>>,
     push: Option<Box<dyn Fn(PushEvent) -> M>>,
@@ -66,6 +68,7 @@ impl<S: 'static, M: 'static> App<S, M> {
             view: Box::new(view),
             update: Box::new(update),
             config: Config::default(),
+            translations: Catalog::default(),
             lifecycle: None,
             link: None,
             push: None,
@@ -73,6 +76,20 @@ impl<S: 'static, M: 'static> App<S, M> {
             activity_token: None,
             start: None,
         }
+    }
+
+    /// Load `(language tag, UTF-8 .strings contents)` pairs once. The first language
+    /// is used if neither the phone's language nor a parent tag matches.
+    ///
+    /// # Errors
+    ///
+    /// Returns the language and line of the first malformed entry.
+    pub fn translations<'a>(
+        mut self,
+        files: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Result<Self, StringsError> {
+        self.translations = Catalog::parse(files)?;
+        Ok(self)
     }
 
     /// Send a message when the app comes to the front or leaves the screen.
@@ -141,7 +158,7 @@ pub trait Program {
     /// Settings for the whole app.
     fn config(&self) -> Config;
     /// Run the launch hook.
-    fn start(&mut self) -> Outcome;
+    fn start(&mut self, language: &str) -> Outcome;
     /// Describe the current screen.
     fn view(&mut self) -> Drafts;
     /// Connect the described elements' handlers to their ids.
@@ -240,6 +257,13 @@ impl<S: 'static, M: 'static> Running<S, M> {
                 .into_iter()
                 .collect(),
             Event::Wake => self.inbox.try_iter().collect(),
+            Event::DeviceLanguage(tag) => {
+                return self
+                    .app
+                    .translations
+                    .set_device_language(&tag)
+                    .then(Outcome::default);
+            }
         };
         (!messages.is_empty()).then(|| self.update(messages))
     }
@@ -253,8 +277,12 @@ impl<S: 'static, M: 'static> Running<S, M> {
     }
 
     fn update_one(&mut self, message: M, outcome: &mut Outcome) {
-        let mut commands = Commands::new(self.sender.clone());
+        let mut commands = Commands::new(
+            self.sender.clone(),
+            std::mem::take(&mut self.app.translations),
+        );
         (self.app.update)(&mut self.app.state, message, &mut commands);
+        self.app.translations = commands.translations;
         if commands.focus.is_some() {
             outcome.focus = commands.focus;
         }
@@ -314,7 +342,8 @@ impl<S: 'static, M: 'static> Program for Running<S, M> {
         self.app.config
     }
 
-    fn start(&mut self) -> Outcome {
+    fn start(&mut self, language: &str) -> Outcome {
+        self.app.translations.set_device_language(language);
         let message = self.app.start.take();
         let mut outcome = self.update(message);
         if self.app.push.is_some()
@@ -333,6 +362,7 @@ impl<S: 'static, M: 'static> Program for Running<S, M> {
 
     fn view(&mut self) -> Drafts {
         let mut view = View::new();
+        view.strings = self.app.translations.strings();
         (self.app.view)(&self.app.state, &mut view);
         let (drafts, handlers) = view.finish();
         self.handlers = handlers;
@@ -358,8 +388,8 @@ impl<P: Program> Program for std::rc::Rc<std::cell::RefCell<P>> {
         self.borrow().config()
     }
 
-    fn start(&mut self) -> Outcome {
-        self.borrow_mut().start()
+    fn start(&mut self, language: &str) -> Outcome {
+        self.borrow_mut().start(language)
     }
 
     fn view(&mut self) -> Drafts {
