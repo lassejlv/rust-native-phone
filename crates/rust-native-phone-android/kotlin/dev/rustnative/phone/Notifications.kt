@@ -114,22 +114,22 @@ class Notifications : BroadcastReceiver() {
                 Native.notificationPermission(one.token, permission(context))
                 return
             }
-            val allowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
-            if (allowed) schedule(context, one.about)
+            val allowed = NotificationManagerCompat.from(context).areNotificationsEnabled() &&
+                schedule(context, one.about)
             Native.reply(one.token, Native.FLAG, if (allowed) 1 else 0, null)
         }
 
-        private fun schedule(context: Context, about: JSONObject) {
+        private fun schedule(context: Context, about: JSONObject): Boolean {
             val id = about.optString("id")
             val time = about.optLong(TIME)
             if (time <= System.currentTimeMillis()) {
                 cancelAlarm(context, id)
-                post(context, about)
-                return
+                return post(context, about)
             }
             saved(context).edit().putString(id, about.toString()).apply()
             val alarms = checkNotNull(context.getSystemService(AlarmManager::class.java))
             alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, alarm(context, id))
+            return true
         }
 
         fun cancel(context: Context, id: String) {
@@ -163,11 +163,14 @@ class Notifications : BroadcastReceiver() {
             }
         }
 
-        fun post(context: Context, about: JSONObject, tap: PendingIntent = open(context, about)) {
+        fun post(context: Context, about: JSONObject, tap: PendingIntent = open(context, about)): Boolean {
             val manager = NotificationManagerCompat.from(context)
-            if (!manager.areNotificationsEnabled()) return
+            if (!manager.areNotificationsEnabled()) return false
 
             val notifications = checkNotNull(context.getSystemService(NotificationManager::class.java))
+            if (!about.isNull("ongoing_progress")) {
+                return Ongoing.post(context, notifications, about, tap)
+            }
             notifications.createNotificationChannel(
                 NotificationChannel(CHANNEL, "Notifications", NotificationManager.IMPORTANCE_HIGH),
             )
@@ -184,8 +187,10 @@ class Notifications : BroadcastReceiver() {
             }
             try {
                 manager.notify(about.optString("id"), 0, builder.build())
+                return true
             } catch (refused: SecurityException) {
                 Log.w("rust", "the user turned notifications off", refused)
+                return false
             }
         }
 

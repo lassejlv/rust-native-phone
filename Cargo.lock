@@ -294,6 +294,7 @@ dependencies = [
  "jni",
  "rust-native-phone",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -863,6 +864,7 @@ dependencies = [
  "objc2-ui-kit",
  "objc2-user-notifications",
  "rust-native-phone-core",
+ "serde_json",
 ]
 
 [[package]]

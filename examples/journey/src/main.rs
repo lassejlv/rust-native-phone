@@ -1,6 +1,7 @@
 //! A journey planner with a sample timetable that works offline.
 
 mod alerts;
+mod tracking;
 
 use rust_native_phone::{App, Color, Commands, Icon, TextStyle, View, Weight};
 
@@ -8,18 +9,21 @@ use rust_native_phone::{App, Color, Commands, Icon, TextStyle, View, Weight};
 struct State {
     page: Option<Page>,
     alerts: alerts::Settings,
+    tracking: tracking::State,
 }
 
 #[derive(Clone, Copy)]
 enum Page {
     Trip,
     Alerts,
+    Tracking,
 }
 
 enum Msg {
     Open(Page),
     Back,
     Alerts(alerts::Msg),
+    Tracking(tracking::Action),
 }
 
 fn view(s: &State, v: &mut View<Msg>) {
@@ -31,6 +35,9 @@ fn view(s: &State, v: &mut View<Msg>) {
             }
             Some(Page::Alerts) => {
                 nav.screen("Trip alerts", |v| alerts::view(&s.alerts, v));
+            }
+            Some(Page::Tracking) => {
+                nav.screen("Track trip", |v| tracking::view(&s.tracking, v));
             }
             None => {}
         }
@@ -52,6 +59,12 @@ fn home(v: &mut View<Msg>) {
             })
             .chevron()
             .on_tap(Msg::Open(Page::Trip));
+            rows.row("track", |v| {
+                v.icon(Icon::Bell);
+                v.label("Track trip");
+            })
+            .chevron()
+            .on_tap(Msg::Open(Page::Tracking));
         });
         list.section("Plan your trip", |rows| {
             rows.row("schedule", |v| {
@@ -91,13 +104,18 @@ fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
     match msg {
         Msg::Open(Page::Alerts) => alerts::open(s, commands),
         Msg::Alerts(message) => alerts::update(s, message, commands),
+        Msg::Open(Page::Tracking) => {
+            s.page = Some(Page::Tracking);
+            tracking::refresh(&mut s.tracking, commands);
+        }
         Msg::Open(page) => s.page = Some(page),
+        Msg::Tracking(action) => tracking::update(&mut s.tracking, action, commands),
         Msg::Back => s.page = None,
     }
 }
 
 fn app() -> App<State, Msg> {
-    App::new(State::default(), view, update).on_push(alerts::push)
+    tracking::listen(App::new(State::default(), view, update).on_push(alerts::push))
 }
 
 fn main() {

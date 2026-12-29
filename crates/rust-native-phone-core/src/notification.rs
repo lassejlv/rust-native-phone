@@ -26,6 +26,9 @@ pub struct Notification {
     /// When it shows.
     #[cfg_attr(feature = "serde", serde(skip))]
     pub time: SystemTime,
+    /// Progress in percent for an Android ongoing notification.
+    #[cfg(not(target_os = "ios"))]
+    pub ongoing_progress: Option<u8>,
 }
 
 impl Notification {
@@ -38,7 +41,18 @@ impl Notification {
             body: String::new(),
             link: None,
             time: SystemTime::now(),
+            #[cfg(not(target_os = "ios"))]
+            ongoing_progress: None,
         }
+    }
+
+    /// Keep an Android progress notification visible. Reuse the id to update it.
+    /// Android 16 and later use `Notification.ProgressStyle`. Values above 100 become 100.
+    #[cfg(not(target_os = "ios"))]
+    #[must_use]
+    pub fn ongoing(mut self, percent: u8) -> Self {
+        self.ongoing_progress = Some(percent.min(100));
+        self
     }
 
     /// Say more below the title.
@@ -68,4 +82,44 @@ impl Notification {
         self.time = time;
         self
     }
+}
+
+#[cfg(all(test, not(target_os = "ios")))]
+#[test]
+fn ongoing_notifications_update_and_cancel_by_id() {
+    use crate::{App, EffectKind, Reply, Tester};
+
+    enum Msg {
+        LookUp,
+        Found(Option<u8>),
+        Posted(bool),
+        Stop,
+    }
+    let app = App::new(
+        false,
+        |_, v| {
+            v.button("Stop", Msg::Stop);
+        },
+        |posted, msg, commands| match msg {
+            Msg::LookUp => commands.ongoing_progress("transfer", Msg::Found),
+            Msg::Found(progress) => commands.notify(
+                Notification::new("transfer", "Uploading").ongoing(progress.unwrap_or(0) + 25),
+                Msg::Posted,
+            ),
+            Msg::Posted(allowed) => *posted = allowed,
+            Msg::Stop => commands.cancel_notification("transfer"),
+        },
+    )
+    .on_start(Msg::LookUp);
+    let mut tester = Tester::new(app);
+    tester.reply(Reply::OngoingProgress(Some(90)));
+    assert!(
+        matches!(tester.take_effects().as_slice(), [EffectKind::Notify(item)]
+        if item.id == "transfer" && item.ongoing_progress == Some(100))
+    );
+    tester.tap("Stop");
+    assert_eq!(
+        tester.take_effects(),
+        [EffectKind::CancelNotification("transfer".into())]
+    );
 }

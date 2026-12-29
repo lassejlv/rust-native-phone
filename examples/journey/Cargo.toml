@@ -13,6 +13,12 @@ scheme = "journey"
 icon = "icon.png"
 notifications = true
 accent = { light = "#171717", dark = "#ededed" }
+[package.metadata.phone.ios.live-activity]
+attributes = "LineStatus"
+sources = ["widget/LineStatus.swift"]
+
+[package.metadata.phone.android]
+permissions = ["android.permission.POST_PROMOTED_NOTIFICATIONS"]
 
 [package.metadata.phone.ios]
 resources = ["resources/PrivacyInfo.xcprivacy", "resources/en.lproj", "resources/da.lproj"]

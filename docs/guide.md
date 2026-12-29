@@ -221,6 +221,57 @@ Only this setting adds Firebase Messaging, its Gradle plugin and service. It als
 
 In a test, answer permission commands with `app.reply(Reply::NotificationPermission(NotificationPermission::Authorized))`. Use `app.push_event(PushEvent::Opened(json))` to simulate a tap. See [Journey's trip alerts](../examples/journey/src/alerts.rs).
 
+## Live Activities and ongoing notifications
+
+See [Gallery](../examples/gallery/src/activities.rs) for a transfer with a progress bar, and [Journey](../examples/journey/src/tracking.rs) for a trip that can resume after launch.
+
+### iOS
+
+Keep your `ActivityAttributes` and SwiftUI `ActivityConfiguration` in the widget extension. Point `sources` at the shared Swift files that define the attributes and their dependencies, **not** the widget's `@main`. Paths start at the app's `Cargo.toml`. The same attributes file compiles into both targets, without a generated replacement.
+
+```toml
+[package.metadata.phone.ios.live-activity]
+attributes = "TransferAttributes"
+sources = ["widget/TransferAttributes.swift"]
+
+[[package.metadata.phone.ios.extensions]]
+name = "TransferWidget"
+id = "com.example.transfer.widget"
+folder = "widget"
+```
+
+`cargo phone` links the ActivityKit bridge and sets `NSSupportsLiveActivities`. Use iOS 16.2 or later. Pass JSON that decodes as your own Swift types with the default `JSONDecoder` (including its date format). For [this model](../examples/gallery/widget/TransferAttributes.swift):
+
+```rust,ignore
+ios! {
+    let content = ActivityContent::new(r#"{"percent":25}"#)
+        .stale_at(SystemTime::now() + Duration::from_secs(300));
+    commands.start_activity(r#"{"title":"Photo transfer"}"#, content, false, Msg::Started);
+}
+```
+
+Start in the foreground. `Msg::Started` receives `Result<String, String>`: save the id on success. Later, call `commands.update_activity(&id, content, Msg::Updated)` with the entire new state, or `commands.end_activity(&id, Msg::Ended)` to dismiss it immediately. Both return the id or an error. A stale date marks information out of date, not finished.
+
+`commands.list_activities(Msg::Listed)` returns `Result<Vec<LiveActivity>, String>` with ids, attributes, current content and stale status. Use it on launch or when returning to the app. To test, use `Tester::reply` with `Reply::Activities` for lists and `Reply::Activity` for changes.
+
+For APNs updates, sign with the push entitlement and a matching profile, pass `true` instead of `false` when starting, and register `app.on_activity_token(Msg::ActivityToken)`. It sends `ActivityToken { id, token }` for existing activities at launch and when a token changes. Replace that id's token on your server over HTTPS. Never log it. `Tester::activity_token` simulates this event. Journey only shows whether a token arrived; it sends nothing.
+
+### Android
+
+Set `notifications = true` under `[package.metadata.phone]`. Reuse the same id for each update:
+
+```rust,ignore
+android! {
+    let item = Notification::new("transfer", "Photo transfer")
+        .body("25 of 100 photos").ongoing(25);
+    commands.notify(item, Msg::Allowed);
+}
+```
+
+`commands.ongoing_progress("transfer", Msg::Progress)` reads the current percentage or `None` if dismissed. In tests, reply with `Reply::OngoingProgress(Some(25))`. Call `commands.cancel_notification("transfer")` to remove it.
+
+Android 16 uses `Notification.ProgressStyle`; older versions use a standard ongoing progress bar. For eligible user-initiated live updates, add `android.permission.POST_PROMOTED_NOTIFICATIONS` to `permissions` under `[package.metadata.phone.android]`. The system and user decide whether to promote it.
+
 ## Data from a server
 
 Keep a `Query` in the state for data that a screen shows. It decodes JSON into your own types:
@@ -387,8 +438,10 @@ Install the distribution certificate with its private key in Keychain. Install a
 
 ## Limits
 
+Live Activities support one Swift attributes type per app and ActivityKit's 4 KB data limit. The app supplies the widget and any server for APNs updates. Android ongoing notifications don't start a background service.
+
 There is no location or video support yet. Push doesn't run Rust work in the background or send notifications from a server for you. Rows can't be reordered by dragging. There is no help for translating an app, and the default OK and Cancel buttons are in English.
 
 ## How it works
 
-`rust-native-phone-core` turns the view function into a tree and finds what changed. `rust-native-phone-ios` applies the changes to UIKit through `objc2`, all in Rust. `rust-native-phone-android` sends them through JNI to a Kotlin layer that owns the activity, Material views and platform services. `cargo-phone` builds that layer into each app using the Android Gradle plugin's built-in Kotlin support. App code stays in Rust.
+`rust-native-phone-core` turns the view function into a tree and finds what changed. `rust-native-phone-ios` applies the changes to UIKit through `objc2` in Rust. Only Live Activities need the optional Swift bridge to ActivityKit. `rust-native-phone-android` sends changes through JNI to a Kotlin layer that owns the activity, Material views and platform services. `cargo-phone` builds that layer into each app using the Android Gradle plugin's built-in Kotlin support.
