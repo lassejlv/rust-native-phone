@@ -548,6 +548,10 @@ impl Backend for Uikit {
         self.animations.capture(tree);
     }
 
+    fn language(&self) -> String {
+        effects::language()
+    }
+
     fn create(&self, id: NodeId, node: &Node, tree: &Tree) {
         let mtm = self.mtm;
         let mounted = match &node.element {

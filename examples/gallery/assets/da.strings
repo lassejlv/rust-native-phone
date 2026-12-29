@@ -1,0 +1,13 @@
+"Language" = "Sprog";
+"Device" = "Enhed";
+"Name" = "Navn";
+"Player" = "Spiller";
+"Score for %@: %d" = "Point til %@: %d";
+"Add a point" = "Tilføj et point";
+"Show score" = "Vis point";
+"Score" = "Point";
+"Reset score" = "Nulstil point";
+"Reset score?" = "Nulstil point?";
+"Reset" = "Nulstil";
+"OK" = "Okay";
+"Cancel" = "Annuller";

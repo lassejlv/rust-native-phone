@@ -13,8 +13,8 @@ use crate::{
     Action, ActionSide, Align, Button, ButtonStyle, Color, Common, Date, DatePicker, Detent,
     Divider, Element, Fit, Icon, IconView, Image, ImageSource, Insets, Keyboard, Label, List,
     NativeView, Navigation, Picker, PickerStyle, Progress, Query, Role, Route, Router, Row, Screen,
-    Section, Sheet, Slider, Spacer, Stack, SwipeAction, Tab, Tabs, TextAlign, TextArea, TextField,
-    TextStyle, Toggle, Weight,
+    Section, Sheet, Slider, Spacer, Stack, Strings, SwipeAction, Tab, Tabs, TextAlign, TextArea,
+    TextField, TextStyle, Toggle, Weight,
     element::{Props, Root},
     tree::Draft,
 };
@@ -84,6 +84,7 @@ pub struct Drafts(pub(crate) Vec<Draft>);
 /// Each call adds an element after the previous one. It returns a [`Handle`] whose methods
 /// change how that element looks and behaves.
 pub struct View<M> {
+    pub(crate) strings: Strings,
     drafts: Vec<Draft>,
     parent: usize,
     handlers: Handlers<M>,
@@ -115,10 +116,17 @@ impl<M, E> fmt::Debug for Handle<'_, M, E> {
 impl<M: 'static> View<M> {
     pub(crate) fn new() -> Self {
         Self {
+            strings: Strings::default(),
             drafts: vec![draft(Element::Root(Root {}))],
             parent: 0,
             handlers: Vec::new(),
         }
+    }
+
+    /// Get the current translations for use throughout this view.
+    #[must_use]
+    pub fn strings(&self) -> Strings {
+        self.strings.clone()
     }
 
     pub(crate) fn finish(self) -> (Drafts, Handlers<M>) {

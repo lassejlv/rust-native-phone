@@ -38,7 +38,7 @@ pub(super) fn entry(rows: &mut Rows<Msg>) {
             .width(24.0)
             .height(24.0)
             .tint(Color::Accent);
-        v.label("Sample ticket");
+        v.label(v.strings().get("Sample ticket"));
     })
     .chevron()
     .on_tap(Msg::Open(Page::Ticket));

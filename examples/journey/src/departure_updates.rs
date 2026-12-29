@@ -20,7 +20,7 @@ pub(super) enum Msg {
 pub(super) fn entry(rows: &mut Rows<'_, AppMsg>) {
     rows.row("departure-updates", |v| {
         v.icon(Icon::Refresh);
-        v.label("Departure updates");
+        v.label(v.strings().get("Departure updates"));
     })
     .pressed(Pressed::Dim)
     .chevron()

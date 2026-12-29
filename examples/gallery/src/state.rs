@@ -28,6 +28,7 @@ pub enum Page {
     Motion,
     LongList,
     Dialogs,
+    Translations,
     Phone,
     Push,
     Activities,
@@ -44,7 +45,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 27] = [
         Self::Bundle,
         Self::Text,
         Self::Styling,
@@ -58,6 +59,7 @@ impl Page {
         Self::Motion,
         Self::LongList,
         Self::Dialogs,
+        Self::Translations,
         Self::Phone,
         Self::Push,
         Self::Activities,
@@ -88,6 +90,7 @@ impl Page {
             Self::Motion => "Motion",
             Self::LongList => "Long list",
             Self::Dialogs => "Dialogs and sheets",
+            Self::Translations => "Translations",
             Self::Phone => "Phone features",
             Self::Push => "Push notifications",
             Self::Activities => rust_native_phone::platform! {
@@ -152,6 +155,7 @@ pub struct State {
     pub layers: crate::layers::State,
     pub account: crate::account::Account,
     pub open: Option<Page>,
+    pub translations: crate::translations::State,
     pub log: String,
     pub presses: u32,
     pub name: String,
@@ -199,6 +203,7 @@ impl Default for State {
             layers: crate::layers::State::default(),
             open: None,
             account: crate::account::Account::default(),
+            translations: crate::translations::State::default(),
             log: "Nothing yet".into(),
             presses: 0,
             name: String::new(),
@@ -275,6 +280,7 @@ pub enum Msg {
     Alert,
     Ask,
     AskMany,
+    Translations(crate::translations::Msg),
     Answer(&'static str),
     Sheet(bool),
     SecondSheet(bool),
@@ -330,6 +336,7 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
             }
         }
         Msg::Push(message) => crate::push::update(&mut s.push, message, commands),
+        Msg::Translations(msg) => crate::translations::update(&mut s.translations, msg, commands),
         Msg::Layers(message) => s.layers.update(message),
         Msg::Motion(msg) => s.motion.update(msg),
         Msg::Controls(edit) => crate::controls::update(&mut s.controls, edit, commands),

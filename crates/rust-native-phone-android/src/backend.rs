@@ -59,6 +59,10 @@ impl Views {
 }
 
 impl Backend for Views {
+    fn language(&self) -> String {
+        device_part(2)
+    }
+
     fn create(&self, id: NodeId, node: &Node, tree: &Tree) {
         crate::animation::set(id, node.common.motion.as_deref(), true);
         let props = props(node);
@@ -626,28 +630,29 @@ pub fn secret_remove(key: &str) -> std::result::Result<(), SecretError> {
         .map_err(|error| secret_error(&error))
 }
 
+fn device_part(index: i32) -> String {
+    try_call(|env, host| {
+        read_text(
+            env,
+            host,
+            jni_str!("device"),
+            jni_sig!("(I)Ljava/lang/String;"),
+            &[JValue::Int(index)],
+        )
+    })
+    .ok()
+    .flatten()
+    .unwrap_or_default()
+}
+
 /// Describe the phone.
 #[must_use]
 pub fn device() -> Device {
-    let part = |index| {
-        try_call(|env, host| {
-            read_text(
-                env,
-                host,
-                jni_str!("device"),
-                jni_sig!("(I)Ljava/lang/String;"),
-                &[JValue::Int(index)],
-            )
-        })
-        .ok()
-        .flatten()
-        .unwrap_or_default()
-    };
     Device {
         system: "Android".to_owned(),
-        version: part(0),
-        model: part(1),
-        language: part(2),
-        has_haptics: part(3) == "true",
+        version: device_part(0),
+        model: device_part(1),
+        language: device_part(2),
+        has_haptics: device_part(3) == "true",
     }
 }

@@ -3,6 +3,7 @@
 mod account;
 mod alerts;
 mod departure_updates;
+mod language;
 mod live_updates;
 mod route_details;
 mod route_map;
@@ -25,6 +26,7 @@ struct State {
     trip_search: trip_search::Search,
     live_updates: live_updates::State,
     account: account::Account,
+    language: language::State,
 }
 
 #[derive(Clone, Copy)]
@@ -39,6 +41,7 @@ enum Page {
     DepartureUpdates,
     TripSearch,
     LiveUpdates,
+    Language,
 }
 
 enum Msg {
@@ -53,43 +56,48 @@ enum Msg {
     RouteMap(route_map::Msg),
     Ticket(ticket::Action),
     LiveUpdates(live_updates::Msg),
+    Language(language::Msg),
 }
 
 fn view(s: &State, v: &mut View<Msg>) {
+    let text = v.strings();
     v.navigation(Msg::Back, |nav| {
-        nav.screen("Journey", home).large_title();
+        nav.screen(text.get("Journey"), home).large_title();
         match s.page {
             Some(Page::TripSearch) => trip_search::screen(&s.trip_search, nav),
             Some(Page::Trip) => {
-                nav.screen("Trip details", trip);
+                nav.screen(text.get("Trip details"), trip);
+            }
+            Some(Page::Language) => {
+                nav.screen(text.get("Language"), |v| language::view(&s.language, v));
             }
             Some(Page::Alerts) => {
-                nav.screen("Trip alerts", |v| alerts::view(&s.alerts, v));
+                nav.screen(text.get("Trip alerts"), |v| alerts::view(&s.alerts, v));
             }
             Some(Page::Tracking) => {
-                nav.screen("Track trip", |v| tracking::view(&s.tracking, v));
+                nav.screen(text.get("Track trip"), |v| tracking::view(&s.tracking, v));
             }
             Some(Page::RouteDetails) => {
-                nav.screen("Route details", |v| {
+                nav.screen(text.get("Route details"), |v| {
                     route_details::view(&s.route_details, v)
                 });
             }
             Some(Page::RouteMap) => {
-                nav.screen("Route map", |v| route_map::view(&s.route_map, v));
+                nav.screen(text.get("Route map"), |v| route_map::view(&s.route_map, v));
             }
             Some(Page::Ticket) => {
-                nav.screen("Sample ticket", |v| ticket::view(&s.ticket, v));
+                nav.screen(text.get("Sample ticket"), |v| ticket::view(&s.ticket, v));
             }
             Some(Page::DepartureUpdates) => {
-                nav.screen("Departure updates", |v| {
+                nav.screen(text.get("Departure updates"), |v| {
                     departure_updates::view(&s.departures, v)
                 });
             }
             Some(Page::LiveUpdates) => {
-                nav.screen("Live updates", |v| s.live_updates.view(v));
+                nav.screen(text.get("Live updates"), |v| s.live_updates.view(v));
             }
             Some(Page::Account) => {
-                nav.screen("Account", |v| account::view(&s.account, v));
+                nav.screen(text.get("Account"), |v| account::view(&s.account, v));
             }
             None => {}
         }
@@ -97,11 +105,12 @@ fn view(s: &State, v: &mut View<Msg>) {
 }
 
 fn home(v: &mut View<Msg>) {
+    let text = v.strings();
     v.list(|list| {
-        list.section("Next departure", |rows| {
+        list.section(text.get("Next departure"), |rows| {
             rows.row("trip", |v| {
                 v.column(|v| {
-                    v.label("Central Station to Harbour")
+                    v.label(text.get("Central Station to Harbour"))
                         .weight(Weight::Semibold);
                     v.label("09:12 – 09:38 · 26 min")
                         .color(Color::Secondary)
@@ -113,55 +122,61 @@ fn home(v: &mut View<Msg>) {
             .on_tap(Msg::Open(Page::Trip));
             rows.row("track", |v| {
                 v.icon(Icon::Bell);
-                v.label("Track trip");
+                v.label(text.get("Track trip"));
             })
             .chevron()
             .on_tap(Msg::Open(Page::Tracking));
             rows.row("route-map", |v| {
                 v.icon(Icon::Location);
-                v.label("Route map");
+                v.label(text.get("Route map"));
             })
             .chevron()
             .on_tap(Msg::Open(Page::RouteMap));
             departure_updates::entry(rows);
             rows.row("live-updates", |v| {
                 v.icon(Icon::Refresh);
-                v.label("Live updates");
+                v.label(text.get("Live updates"));
             })
             .chevron()
             .on_tap(Msg::Open(Page::LiveUpdates));
         });
-        list.section("Plan your trip", |rows| {
+        list.section(text.get("Plan your trip"), |rows| {
             rows.row("route-details", |v| {
                 v.icon(Icon::Location);
-                v.label("Route details");
+                v.label(text.get("Route details"));
             })
             .chevron()
             .on_tap(Msg::Open(Page::RouteDetails));
             ticket::entry(rows);
             rows.row("trip-search", |v| {
                 v.icon(Icon::Search);
-                v.label("Find a departure");
+                v.label(text.get("Find a departure"));
             })
             .chevron()
             .on_tap(Msg::Open(Page::TripSearch));
             rows.row("schedule", |v| {
                 v.icon(Icon::Clock);
-                v.label("View timetable");
+                v.label(text.get("View timetable"));
             })
             .chevron()
             .on_tap(Msg::Open(Page::Trip));
             rows.row("alerts", |v| {
                 v.icon(Icon::Bell);
-                v.label("Trip alerts");
+                v.label(text.get("Trip alerts"));
             })
             .chevron()
             .on_tap(Msg::Open(Page::Alerts));
         });
-        list.section("Personal", |rows| {
+        list.section(text.get("Personal"), |rows| {
+            rows.row("language", |v| {
+                v.icon(Icon::Globe);
+                v.label(text.get("Language"));
+            })
+            .chevron()
+            .on_tap(Msg::Open(Page::Language));
             rows.row("account", |v| {
                 v.icon(Icon::Person);
-                v.label("Account");
+                v.label(text.get("Account"));
             })
             .chevron()
             .on_tap(Msg::Open(Page::Account));
@@ -170,21 +185,24 @@ fn home(v: &mut View<Msg>) {
 }
 
 fn trip(v: &mut View<Msg>) {
+    let text = v.strings();
     v.list(|list| {
-        list.section("Line 4 · Harbour", |rows| {
-            for (time, stop) in [
-                ("09:12", "Central Station"),
-                ("09:24", "Museum Square"),
-                ("09:38", "Harbour"),
-            ] {
+        list.section(text.get("Line 4 · Harbour"), |rows| {
+            for (time, stop) in STOPS {
                 rows.row(stop, |v| {
                     v.label(time).weight(Weight::Medium);
-                    v.label(stop);
+                    v.label(text.get(stop));
                 });
             }
         });
     });
 }
+
+const STOPS: [(&str, &str); 3] = [
+    ("09:12", "Central Station"),
+    ("09:24", "Museum Square"),
+    ("09:38", "Harbour"),
+];
 
 fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
     match msg {
@@ -212,11 +230,14 @@ fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
             }
         }
         Msg::LiveUpdates(msg) => s.live_updates.update(msg, commands),
+        Msg::Language(msg) => language::update(&mut s.language, msg, commands),
     }
 }
 
 fn app() -> App<State, Msg> {
     tracking::listen(App::new(State::default(), view, update).on_push(alerts::push))
+        .translations(language::FILES)
+        .expect("Journey ships valid translations")
 }
 
 fn main() {
