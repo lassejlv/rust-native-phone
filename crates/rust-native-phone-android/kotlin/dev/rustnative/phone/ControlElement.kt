@@ -161,7 +161,6 @@ internal abstract class ControlElement(host: Host, id: Int, growth: String) : El
                 button.icon = Palette.icon(host.context(), props.getString("icon"))
                 button.iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
             }
-            button.contentDescription = frame.contentDescription
             val menu = props.getJSONArray("menu")
             val primary = props.getBoolean("menu_on_press")
             Menus.button(button, id, primary, menu)
@@ -231,6 +230,7 @@ internal abstract class ControlElement(host: Host, id: Int, growth: String) : El
         }
 
         override fun view(): View = box ?: field
+        override fun accessibilityTarget() = field
 
         override fun focus() {
             field.requestFocus()
@@ -385,6 +385,8 @@ internal abstract class ControlElement(host: Host, id: Int, growth: String) : El
         private var options = JSONArray()
         private var applying = false
 
+        override fun accessibilityTarget(): View = if (menu.visibility == View.VISIBLE) menu else segments
+
         init {
             menu.setOnClickListener { open() }
             add(menu, "fixed")
@@ -458,6 +460,8 @@ internal abstract class ControlElement(host: Host, id: Int, growth: String) : El
         }
 
         override fun view() = frame
+
+        override fun accessibilityTarget(): View = if (bar.visibility == View.VISIBLE) bar else spinner
 
         override fun apply(props: JSONObject) {
             val unknown = props.isNull("value")

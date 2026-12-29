@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+background-jobs = ["rust-native-phone-core/background-jobs"]
+media = ["rust-native-phone-core/media"]
+
 [target.'cfg(target_os = "android")'.dependencies]
 base64 = "0.22"
 jni = "0.22"
@@ -17,7 +21,7 @@ serde_json = "1"
 
 [dev-dependencies]
 base64 = "0.22"
-rust-native-phone-core.workspace = true
+rust-native-phone-core = { workspace = true, features = ["serde"] }
 serde_json = "1"
 
 [package.metadata.docs.rs]

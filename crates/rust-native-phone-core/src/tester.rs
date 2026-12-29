@@ -17,6 +17,7 @@ use crate::{
 pub struct Tester<S, M> {
     app: Rc<RefCell<Running<S, M>>>,
     runtime: Runtime<Headless>,
+    wakes: std::sync::mpsc::Receiver<()>,
 }
 
 impl<S, M> fmt::Debug for Tester<S, M> {
@@ -32,6 +33,7 @@ struct Headless {
     language: RefCell<String>,
     effects: RefCell<Vec<Effect>>,
     focused: RefCell<Option<NodeId>>,
+    accessibility_focus: RefCell<Option<NodeId>>,
     scrolled: RefCell<Option<NodeId>>,
 }
 
@@ -52,6 +54,10 @@ impl Backend for Headless {
         *self.focused.borrow_mut() = Some(id);
     }
 
+    fn accessibility_focus(&self, id: NodeId) {
+        *self.accessibility_focus.borrow_mut() = Some(id);
+    }
+
     fn scroll_to(&self, _: NodeId, child: NodeId) {
         *self.scrolled.borrow_mut() = Some(child);
     }
@@ -65,6 +71,29 @@ impl Backend for Headless {
 }
 
 impl<S: 'static, M: 'static> Tester<S, M> {
+    /// Launch a named debug preview without starting the main app.
+    #[cfg(debug_assertions)]
+    pub fn preview(app: App<S, M>, name: &str) -> Option<Self> {
+        app.development.preview(name).map(Self::new)
+    }
+
+    /// Restart with the supplied app, transferring only the explicit debug checkpoint in memory.
+    #[cfg(debug_assertions)]
+    #[must_use]
+    pub fn reload(&self, mut app: App<S, M>) -> Self {
+        let previous = self.app.borrow();
+        let bytes = previous.app.development.snapshot(&previous.app.state);
+        app.development.recover(bytes.as_deref());
+        Self::with_device_language(app, &self.runtime.backend().language())
+    }
+
+    /// The same redacted view tree that `cargo phone run --inspect` prints.
+    #[cfg(debug_assertions)]
+    #[must_use]
+    pub fn inspect(&self) -> String {
+        crate::devtools::inspect(&self.runtime.renderer().tree())
+    }
+
     /// Launch the app.
     pub fn new(app: App<S, M>) -> Self {
         Self::with_device_language(app, "en")
@@ -72,20 +101,41 @@ impl<S: 'static, M: 'static> Tester<S, M> {
 
     /// Launch with the given device language, including for the start hook.
     pub fn with_device_language(app: App<S, M>, language: &str) -> Self {
-        let app = Rc::new(RefCell::new(Running::new(app, Arc::new(|| {}))));
+        let (wake, wakes) = std::sync::mpsc::sync_channel(1);
+        let app = Rc::new(RefCell::new(Running::new(
+            app,
+            Arc::new(move || {
+                let _ = wake.try_send(());
+            }),
+        )));
         let backend = Headless {
             language: RefCell::new(language.to_owned()),
             ..Headless::default()
         };
         let runtime = Runtime::new(backend, Box::new(Rc::clone(&app)));
         runtime.start();
-        Self { app, runtime }
+        Self {
+            app,
+            runtime,
+            wakes,
+        }
     }
 
     /// Simulate a device language change without restarting the app.
     pub fn set_device_language(&mut self, language: &str) {
         self.runtime.backend().language.replace(language.to_owned());
         self.runtime.remount();
+    }
+
+    /// Deliver the first layout or resize the window without restarting the app.
+    pub fn resize(&mut self, metrics: crate::WindowMetrics) {
+        self.runtime.send(Event::Window(metrics));
+    }
+
+    /// Whether the current view describes a side-by-side split.
+    pub fn is_split(&self) -> bool {
+        self.find(|node, _, _| matches!(node.element, Element::Split))
+            .is_some()
     }
 
     /// Look at the app's state.
@@ -106,6 +156,25 @@ impl<S: 'static, M: 'static> Tester<S, M> {
             Element::Map(map) => Some((**map).clone()),
             _ => None,
         }
+    }
+
+    /// Inspect an audio or video player without opening the source.
+    #[cfg(feature = "media")]
+    pub fn media(&self, key: &str) -> Option<crate::Media> {
+        let tree = self.runtime.renderer().tree();
+        match &tree.get(tree.find_key(key)?)?.element {
+            Element::Media(media) => Some(media.clone()),
+            _ => None,
+        }
+    }
+
+    /// Deliver a native playback snapshot to the keyed player.
+    ///
+    /// # Panics
+    /// If no such player is present.
+    #[cfg(feature = "media")]
+    pub fn media_event(&mut self, key: &str, event: crate::MediaEvent) {
+        self.input(key, Slot::Media, Value::Media(event));
     }
 
     /// Whether a screen is currently listening for positions.
@@ -142,6 +211,54 @@ impl<S: 'static, M: 'static> Tester<S, M> {
     #[track_caller]
     pub fn tap(&mut self, name: &str) {
         self.input(name, Slot::Press, Value::None);
+    }
+
+    /// Recognize a double tap without first sending a single tap.
+    #[track_caller]
+    pub fn double_tap(&mut self, name: &str) {
+        self.input(name, Slot::DoubleTap, Value::None);
+    }
+
+    /// Send one pinch sample, including cancellation.
+    #[track_caller]
+    pub fn pinch(&mut self, name: &str, sample: crate::Gesture) {
+        self.input(name, Slot::Pinch, Value::Gesture(sample));
+    }
+
+    /// Send one rotation sample, in radians.
+    #[track_caller]
+    pub fn rotate(&mut self, name: &str, sample: crate::Gesture) {
+        self.input(name, Slot::Rotation, Value::Gesture(sample));
+    }
+
+    /// Swipe a surface rather than choosing an action behind a row.
+    #[track_caller]
+    pub fn swipe_direction(&mut self, name: &str, direction: crate::SwipeDirection) {
+        self.input(name, Slot::DirectionalSwipe, Value::Direction(direction));
+    }
+
+    /// Drag between named surfaces or list rows. Returns false for a rejected drop.
+    pub fn drag_and_drop(&mut self, source: &str, target: &str) -> bool {
+        let lookup = |name| {
+            self.find(|node, tree, id| {
+                (matches!(node.element, Element::ListRow(_)) || node.element.gestures().is_some())
+                    && (node.key == name || names(tree, id).contains(&name))
+            })
+        };
+        let (Some(source), Some(target)) = (lookup(source), lookup(target)) else {
+            return false;
+        };
+        let event = {
+            let tree = self.runtime.renderer().tree();
+            let item = tree.get(source).and_then(|node| node.element.drag_item());
+            tree.drop_event(source, target, item)
+        };
+        if let Some(event) = event {
+            self.runtime.send(event);
+            true
+        } else {
+            false
+        }
     }
 
     /// Inspect a rendered element's properties by its key.
@@ -192,6 +309,43 @@ impl<S: 'static, M: 'static> Tester<S, M> {
     #[track_caller]
     pub fn choose_menu(&mut self, name: &str, command: &str) {
         self.input(name, Slot::Menu, Value::Text(command.to_owned()));
+    }
+
+    /// Inspect additional accessibility properties by key or name. Use keys for hidden views.
+    pub fn semantics(&self, name: &str) -> Option<crate::Accessibility> {
+        let id = self.find(|node, tree, id| {
+            node.common
+                .semantics
+                .as_ref()
+                .is_some_and(|s| node.key == name || (!s.hidden && names(tree, id).contains(&name)))
+        })?;
+        self.runtime
+            .renderer()
+            .tree()
+            .get(id)?
+            .common
+            .semantics
+            .as_deref()
+            .cloned()
+    }
+
+    /// Invoke a named custom action by element key or accessible name.
+    ///
+    /// # Panics
+    /// If the element or action isn't available to the screen reader.
+    #[track_caller]
+    pub fn accessibility_action(&mut self, name: &str, title: &str) {
+        let id = self
+            .find(|node, tree, id| {
+                tree.accepts_action(id, title)
+                    && (node.key == name || names(tree, id).contains(&name))
+            })
+            .unwrap_or_else(|| panic!("no accessibility action {title:?} on {name:?}"));
+        self.runtime.send(Event::input(
+            id,
+            Slot::AccessibilityAction,
+            Value::Text(title.to_owned()),
+        ));
     }
 
     /// Replace the text in a field.
@@ -309,9 +463,24 @@ impl<S: 'static, M: 'static> Tester<S, M> {
         self.runtime.send(Event::Push(event));
     }
 
+    /// Send a synthetic position, geofence transition or background service event.
+    pub fn background_location_event(&mut self, event: crate::BackgroundLocationEvent) {
+        self.runtime.send(Event::BackgroundLocation(event));
+    }
+
     /// Open the app through a link.
     pub fn open_link(&mut self, link: &str) {
         self.runtime.send(Event::Link(link.to_owned()));
+    }
+
+    /// Simulate an HTTPS handoff. Returns whether a rule accepted the link.
+    /// This tests dispatch, not OS verification of the website.
+    pub fn open_https_link(&mut self, link: &str, rules: &[crate::HttpsLink<'_>]) -> bool {
+        let Some(event) = Event::matched_link(link.to_owned(), rules.iter().copied()) else {
+            return false;
+        };
+        self.runtime.send(event);
+        true
     }
 
     /// Inspect how a keyed child is placed in its layers.
@@ -380,6 +549,15 @@ impl<S: 'static, M: 'static> Tester<S, M> {
         Some(self.runtime.renderer().tree().get(id)?.key.clone())
     }
 
+    /// Last requested screen reader focus, if the element is still accessible.
+    pub fn accessibility_focused(&self) -> Option<String> {
+        let id = (*self.runtime.backend().accessibility_focus.borrow())?;
+        let tree = self.runtime.renderer().tree();
+        tree.get(id)
+            .filter(|_| tree.accessibility_target(id))
+            .map(|node| node.key.clone())
+    }
+
     /// Deliver an iOS Live Activity token, including a rotation or a token from before launch.
     #[cfg(not(target_os = "android"))]
     pub fn activity_token(&mut self, token: crate::ActivityToken) {
@@ -437,6 +615,7 @@ impl<S: 'static, M: 'static> Tester<S, M> {
 
     /// Answer the oldest outstanding effect. A stream accepts a [`Reply::Response`] with
     /// empty body, any number of [`Reply::Chunk`]s, then [`Reply::Done`] or an error response.
+    /// Socket and job replies are matched independently of other outstanding effects.
     ///
     /// # Panics
     ///
@@ -472,7 +651,64 @@ impl<S: 'static, M: 'static> Tester<S, M> {
             .collect()
     }
 
-    /// Answer one of the [requests](Self::take_requests).
+    /// Take availability checks and authentication prompts to inspect and answer individually.
+    pub fn take_authentications(&mut self) -> Vec<Effect> {
+        self.runtime
+            .backend()
+            .effects
+            .borrow_mut()
+            .extract_if(.., |effect| {
+                matches!(
+                    effect.kind,
+                    EffectKind::AuthenticationAvailability(_) | EffectKind::Authenticate { .. }
+                )
+            })
+            .collect()
+    }
+
+    /// Take document requests to inspect and [`answer`](Self::answer) individually.
+    pub fn take_document_requests(&mut self) -> Vec<Effect> {
+        self.runtime
+            .backend()
+            .effects
+            .borrow_mut()
+            .extract_if(.., |effect| {
+                matches!(
+                    effect.kind,
+                    EffectKind::PickDocuments(_) | EffectKind::ExportDocument(_)
+                )
+            })
+            .collect()
+    }
+
+    /// Take radio effects. Use `answer` repeatedly on a connect effect until a terminal error.
+    pub fn take_radio_requests(&mut self) -> Vec<Effect> {
+        self.runtime
+            .backend()
+            .effects
+            .borrow_mut()
+            .extract_if(.., |effect| matches!(effect.kind, EffectKind::Radio(_)))
+            .collect()
+    }
+
+    /// Deliver a store update independently of any pending checkout.
+    pub fn purchase_update(&mut self, result: Result<Vec<crate::Purchase>, crate::StoreError>) {
+        self.runtime.send(Event::PurchaseUpdate(result));
+    }
+
+    /// Take store commands to answer individually. Leaves the launch observer alone.
+    pub fn take_store_requests(&mut self) -> Vec<Effect> {
+        self.runtime
+            .backend()
+            .effects
+            .borrow_mut()
+            .extract_if(.., |effect| {
+                matches!(effect.kind, EffectKind::Store(_)) && effect.kind.has_reply()
+            })
+            .collect()
+    }
+
+    /// Answer a specific effect taken from the tester, ignoring cancelled or completed ones.
     pub fn answer(&mut self, request: &Effect, reply: Reply) {
         let token = request.token;
         self.runtime.send(Event::Reply { token, reply });
@@ -480,16 +716,73 @@ impl<S: 'static, M: 'static> Tester<S, M> {
 
     /// Handle messages that other threads have sent so far.
     pub fn receive(&mut self) {
+        let _ = self.wakes.try_recv();
         self.runtime.send(Event::Wake);
+    }
+
+    /// Wait for a worker to wake the app, then deliver queued messages.
+    /// Returns false on timeout. A wake can race with cancellation.
+    pub fn wait_for_wake(&mut self, timeout: std::time::Duration) -> bool {
+        if self.wakes.recv_timeout(timeout).is_err() {
+            return false;
+        }
+        self.receive();
+        true
+    }
+
+    /// Take WebSocket connections for interleaved [`answer`](Self::answer) calls.
+    pub fn take_sockets(&mut self) -> Vec<Effect> {
+        self.runtime
+            .backend()
+            .effects
+            .borrow_mut()
+            .extract_if(.., |effect| {
+                matches!(
+                    effect.kind,
+                    EffectKind::WebSocket(crate::SocketOperation::Open(_))
+                )
+            })
+            .collect()
+    }
+
+    /// Deliver an OS job's final result, separately from scheduling it.
+    #[cfg(feature = "background-jobs")]
+    pub fn background_job(&mut self, result: Result<(), crate::JobError>) {
+        self.runtime.send(Event::BackgroundJob(result));
     }
 
     fn next_token(&self, reply: &Reply) -> Option<Token> {
         let mut effects = self.runtime.backend().effects.borrow_mut();
         let next = effects.iter().position(|effect| {
+            if matches!(effect.kind, EffectKind::WebSocket(_))
+                != matches!(reply, Reply::WebSocket(_))
+            {
+                return false;
+            }
+            #[cfg(feature = "background-jobs")]
+            if matches!(
+                effect.kind,
+                EffectKind::ScheduleJob(_) | EffectKind::CancelJob
+            ) != matches!(reply, Reply::Job(_))
+            {
+                return false;
+            }
+            if let EffectKind::Radio(request) = &effect.kind {
+                if !request.accepts(reply) {
+                    return false;
+                }
+            } else if matches!(reply, Reply::Radio(_)) {
+                return false;
+            }
             effect.kind.has_reply() && self.app.borrow().awaiting(effect.token)
         })?;
+        if matches!(reply, Reply::Radio(Ok(crate::RadioReply::Bluetooth(_)))) {
+            return Some(effects[next].token);
+        }
         if matches!(effects[next].kind, EffectKind::StreamLines(_))
             && matches!(reply, Reply::Response(Ok(_)) | Reply::Chunk(_))
+            || matches!(effects[next].kind, EffectKind::WebSocket(_))
+                && matches!(reply, Reply::WebSocket(event) if !event.terminal())
         {
             return Some(effects[next].token);
         }
@@ -562,10 +855,16 @@ fn screens(node: &Node, tree: &Tree) -> usize {
 
 fn accepts(element: &Element, slot: Slot, value: &Value) -> bool {
     match (element, slot) {
+        (_, Slot::DoubleTap) => element.gestures().is_some_and(|g| g.double_tap),
+        (_, Slot::Pinch) => element.gestures().is_some_and(|g| g.pinch),
+        (_, Slot::Rotation) => element.gestures().is_some_and(|g| g.rotation),
+        (_, Slot::DirectionalSwipe) => element.gestures().is_some_and(|g| g.swipe),
         (Element::Button(button), Slot::Press) => button.enabled && !button.menu_on_press,
         #[cfg(not(target_os = "android"))]
         (Element::AppleSignInButton(_), Slot::Press) => true,
         (Element::Native(view), Slot::NativeEvent) => view.listens,
+        #[cfg(feature = "media")]
+        (Element::Media(_), Slot::Media) => true,
         (Element::Action(action), Slot::Press) => action.enabled,
         (Element::ListRow(row), Slot::Press) => row.tappable,
         (Element::ListRow(row), Slot::LongPress) => row.holdable && row.menu.is_empty(),
@@ -680,6 +979,30 @@ fn first_label<'tree>(tree: &'tree Tree, node: &Node) -> Option<&'tree str> {
 mod location_tests {
     use super::*;
     use crate::{Coordinate, Lifecycle};
+
+    #[test]
+    fn background_sessions_are_independent_of_foreground_watch_lifetime() {
+        use crate::BackgroundLocationEvent as Update;
+        let mut app = Tester::new(
+            App::new(
+                Vec::new(),
+                |_, v| v.watch_location(|_| Update::Stopped),
+                |events, event, _| events.push(event),
+            )
+            .on_background_location(|event| event),
+        );
+        let point = Coordinate::new(50.0, 1.0);
+        app.runtime.send(Event::Lifecycle(Lifecycle::Background));
+        app.location(Ok(point));
+        app.background_location_event(Update::Position(point));
+        app.background_location_event(Update::Entered("Garden".into()));
+        app.runtime.send(Event::Lifecycle(Lifecycle::Foreground));
+        assert!(app.is_watching_location());
+        assert_eq!(
+            *app.state(),
+            [Update::Position(point), Update::Entered("Garden".into())]
+        );
+    }
 
     #[test]
     fn a_watch_pauses_without_an_app_lifecycle_handler() {

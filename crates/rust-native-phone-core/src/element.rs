@@ -29,6 +29,8 @@ pub enum Element {
     HorizontalScroll(Stack),
     /// Equal-width cells arranged in rows.
     Grid(crate::Grid),
+    /// Side-by-side primary and detail navigation stacks.
+    Split,
     /// Empty space that pushes siblings apart.
     Spacer(Spacer),
     /// A thin line.
@@ -43,6 +45,9 @@ pub enum Element {
     Icon(IconView),
     /// A picture from the app's assets.
     Image(Image),
+    /// An audio player or an inline video.
+    #[cfg(feature = "media")]
+    Media(crate::Media),
     /// A native map whose children are marker views.
     Map(Box<crate::Map>),
     /// A push button.
@@ -138,6 +143,9 @@ element! {
 #[cfg(not(target_os = "android"))]
 element!(AppleSignInButton(AppleSignInButton));
 
+#[cfg(feature = "media")]
+element!(Media(crate::Media));
+
 /// The system draws and localizes this button.
 #[cfg(not(target_os = "android"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -177,6 +185,9 @@ pub struct Common {
     pub motion: Option<Box<crate::Motion>>,
     /// What a screen reader says instead of the visible text.
     pub accessibility: Option<String>,
+    /// Additional screen reader properties, only allocated when requested.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    pub semantics: Option<Box<crate::Accessibility>>,
     /// A fixed width in points.
     pub width: Option<f32>,
     /// A fixed height in points.
@@ -223,6 +234,8 @@ pub struct Insets {
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Stack {
+    /// Extra input to recognize on this surface.
+    pub gestures: Option<Box<crate::Gestures>>,
     /// Actions available on a long press.
     pub menu: Vec<String>,
     /// Hide the keyboard as soon as a scroll drag starts.
@@ -248,6 +261,7 @@ pub struct Stack {
 impl Stack {
     pub(crate) fn new(align: Align) -> Self {
         Self {
+            gestures: None,
             dismiss_keyboard_on_drag: false,
             menu: Vec::new(),
             spacing: 8.0,
@@ -613,6 +627,8 @@ pub struct SwipeAction {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Row {
+    /// This section accepts drops of its own rows.
+    pub reorderable: bool,
     /// Actions available on a long press.
     pub menu: Vec<String>,
     /// Whether it can be tapped.

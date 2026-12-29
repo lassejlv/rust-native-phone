@@ -37,6 +37,8 @@
 
 #[cfg(target_os = "android")]
 pub mod android;
+#[cfg(all(debug_assertions, any(target_os = "ios", target_os = "android")))]
+mod devtools;
 pub mod files;
 #[cfg(target_os = "ios")]
 pub mod ios;
@@ -47,7 +49,9 @@ pub mod storage;
 pub use platform::{device, run};
 #[cfg(not(target_os = "ios"))]
 pub use rust_native_phone_core::GoogleCredential;
+pub use rust_native_phone_core::HttpsLink;
 pub use rust_native_phone_core::routes;
+pub use rust_native_phone_core::{Accessibility, AccessibilityGroup};
 pub use rust_native_phone_core::{
     Action, Align, Answer, App, ButtonStyle, Color, Commands, Confirm, Date, Detent, Device,
     EffectKind, FetchError, Fit, Haptic, Icon, ImageSource, Insets, Keyboard, Lifecycle,
@@ -65,14 +69,41 @@ pub use rust_native_phone_core::{
 };
 #[cfg(not(target_os = "android"))]
 pub use rust_native_phone_core::{AppleCredential, AppleCredentialState};
+pub use rust_native_phone_core::{AuthenticationError, AuthenticationId, AuthenticationPolicy};
+pub use rust_native_phone_core::{
+    BackgroundLocationError, BackgroundLocationEvent, BackgroundLocationOperation,
+    BackgroundLocationPermission, BackgroundLocationResult, BackgroundLocationStatus, Geofence,
+};
 pub use rust_native_phone_core::{Bar, Layer};
+pub use rust_native_phone_core::{
+    BleAttribute, BleCharacteristic, BleDevice, BleEvent, BleService, BleValue, NdefRecord,
+    RadioError, RadioReply, RadioRequest, ble_uuid,
+};
 pub use rust_native_phone_core::{
     BrowserLink, OAuth, OAuthCallback, Preference, SignInError, SignInRequest, sign_in_nonce,
 };
 pub use rust_native_phone_core::{Coordinate, Map, MapBuilder, MapCamera, MapLine, MapStyle};
 pub use rust_native_phone_core::{DateTime, Time};
+pub use rust_native_phone_core::{Document, DocumentError, DocumentExport, DocumentPicker};
+pub use rust_native_phone_core::{DragItem, Gesture, Reorder, SwipeDirection};
+#[cfg(feature = "background-jobs")]
+pub use rust_native_phone_core::{JobContext, JobError, background_job};
 pub use rust_native_phone_core::{LocationError, LocationPermission};
+#[cfg(feature = "media")]
+pub use rust_native_phone_core::{
+    Media, MediaCommand, MediaError, MediaEvent, MediaSource, MediaState,
+};
+pub use rust_native_phone_core::{
+    ProductKind, Purchase, PurchaseId, PurchaseOutcome, PurchaseProof, PurchaseState, StoreError,
+    StoreProduct, StoreReply, StoreRequest, SubscriptionState,
+};
+pub use rust_native_phone_core::{Size, SizeClass, SplitPane, WindowMetrics};
+pub use rust_native_phone_core::{
+    SocketError, SocketEvent, SocketId, SocketMessage, SocketOperation,
+};
 pub use rust_native_phone_core::{Strings, StringsError};
+#[cfg(feature = "async")]
+pub use rust_native_phone_core::{TaskId, sleep};
 
 /// Keep code only in iOS builds.
 ///

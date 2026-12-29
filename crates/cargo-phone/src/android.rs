@@ -1,3 +1,5 @@
+mod radios;
+
 use std::{
     collections::BTreeMap,
     env,
@@ -13,7 +15,7 @@ use anyhow::{Context, Result};
 
 use crate::{
     BuildArgs,
-    config::Signing,
+    config::{Android, Signing},
     icon::AppIcon,
     project::{Project, add_target},
     shell,
@@ -210,6 +212,7 @@ fn compile(project: &Project, args: &BuildArgs, tools: &Toolchain, abi: Abi) -> 
     let variable = abi.rust.replace('-', "_");
     let archiver = clang.with_file_name("llvm-ar");
     let mut cargo = project.cargo("rustc", abi.rust);
+    args.devtools.configure(&mut cargo);
     if args.release {
         cargo.arg("--release");
     }
@@ -252,10 +255,10 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
         .android_backend
         .as_deref()
         .context("the app doesn't depend on rust-native-phone")?;
-    let icon = config
+    let mut icon = config
         .icon
         .as_ref()
-        .map(|icon| AppIcon::open(&project.dir.join(icon)))
+        .map(|icon| project.icons.open(&project.dir.join(icon)))
         .transpose()?;
 
     write(
@@ -306,6 +309,18 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
                 lines
             });
     let mut kotlin = kotlin_sources(backend, &config.android.dependencies);
+    if config.websockets {
+        kotlin.push(backend.join("websockets"));
+        dependencies.push_str("    implementation 'com.squareup.okhttp3:okhttp:4.12.0'\n");
+    } else {
+        kotlin.push(backend.join("without-websockets"));
+    }
+    if config.purchases {
+        kotlin.push(backend.join("purchases"));
+        dependencies.push_str("    implementation 'com.android.billingclient:billing:9.2.1'\n");
+    } else {
+        kotlin.push(backend.join("without-purchases"));
+    }
     let google_services = gradle.join("app/google-services.json");
     let fcm = config.android.google_services.is_some();
     if let Some(path) = &config.android.google_services {
@@ -351,11 +366,15 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
     )?;
 
     let needed = (config.notifications || fcm).then_some(NOTIFICATION_PERMISSIONS);
+    let (location_permissions, location_components) = background_location(&config.android);
+    let mut seen = std::collections::HashSet::new();
     let permissions = needed
         .iter()
         .flatten()
         .copied()
+        .chain(location_permissions)
         .chain(config.android.permissions.iter().map(String::as_str))
+        .filter(|permission| seen.insert(*permission))
         .fold(String::new(), |mut lines, permission| {
             let _ = writeln!(
                 lines,
@@ -370,9 +389,24 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
             include_str!("../templates/android/AndroidManifest.xml"),
             &[
                 ("permissions", permissions),
+                (
+                    "biometrics_permissions",
+                    biometric_permissions(&config.android),
+                ),
+                ("radio_permissions", radios::manifest(&config.android)),
+                ("background_location_components", location_components),
                 ("application", when_fcm(FCM_APPLICATION)),
                 ("push", when_fcm(FCM_SERVICE)),
+                (
+                    "async_job_service",
+                    if config.background_jobs {
+                        JOB_SERVICE.to_owned()
+                    } else {
+                        String::new()
+                    },
+                ),
                 ("links", link_filter(config.scheme.as_deref())),
+                ("https_link_filters", config.app_link_filters()),
                 (
                     "notifications",
                     if config.notifications || fcm {
@@ -392,10 +426,38 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
             ],
         ),
     )?;
-    write_resources(project, &main.join("res"), icon.as_ref())
+    write_resources(project, &main.join("res"), icon.as_deref_mut())
+}
+
+/// Credential Manager already brings both permissions into the merged manifest via AndroidX.
+fn biometric_permissions(android: &Android) -> String {
+    let declared = |name: &str| android.permissions.iter().any(|p| p == name);
+    let enabled = declared("android.permission.USE_BIOMETRIC");
+    let mut rules = String::new();
+    if !enabled {
+        rules.push_str("    <uses-permission android:name=\"android.permission.USE_BIOMETRIC\" tools:node=\"remove\" />\n");
+    }
+    if !declared("android.permission.USE_FINGERPRINT") {
+        let attributes = if enabled && android.min_sdk <= 28 {
+            "android:maxSdkVersion=\"28\" tools:node=\"replace\""
+        } else {
+            "tools:node=\"remove\""
+        };
+        let _ = writeln!(
+            rules,
+            "    <uses-permission android:name=\"android.permission.USE_FINGERPRINT\" {attributes} />"
+        );
+    }
+    rules
 }
 
 const GOOGLE_SERVICES_PLUGIN: &str = "    id 'com.google.gms.google-services' version '4.6.0'\n";
+const JOB_SERVICE: &str = r#"        <service
+            android:name="dev.rustnative.phone.RefreshService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="true" />
+"#;
+
 const FCM_APPLICATION: &str = "        android:name=\"dev.rustnative.phone.FcmApplication\"\n";
 const FCM_SERVICE: &str = r#"        <meta-data
             android:name="firebase_messaging_auto_init_enabled"
@@ -411,6 +473,42 @@ const FCM_SERVICE: &str = r#"        <meta-data
             </intent-filter>
         </service>
 "#;
+
+fn background_location(config: &crate::config::Android) -> (Vec<&'static str>, String) {
+    let mut permissions = Vec::new();
+    let mut components = String::new();
+    if config.background_location || config.geofencing {
+        permissions.extend([
+            "android.permission.ACCESS_COARSE_LOCATION",
+            "android.permission.ACCESS_FINE_LOCATION",
+        ]);
+    }
+    if config.background_location {
+        permissions.extend([
+            "android.permission.FOREGROUND_SERVICE",
+            "android.permission.FOREGROUND_SERVICE_LOCATION",
+            "android.permission.POST_NOTIFICATIONS",
+        ]);
+        components.push_str(
+            r#"        <service
+            android:name="dev.rustnative.phone.LocationUpdates"
+            android:foregroundServiceType="location"
+            android:stopWithTask="true"
+            android:exported="false" />
+"#,
+        );
+    }
+    if config.geofencing {
+        permissions.push("android.permission.ACCESS_BACKGROUND_LOCATION");
+        components.push_str(
+            r#"        <receiver
+            android:name="dev.rustnative.phone.GeofenceReceiver"
+            android:exported="false" />
+"#,
+        );
+    }
+    (permissions, components)
+}
 
 const NOTIFICATION_PERMISSIONS: [&str; 2] = [
     "android.permission.POST_NOTIFICATIONS",
@@ -458,7 +556,7 @@ fn signing_block(project: &Project, signing: &Signing) -> String {
     )
 }
 
-fn write_resources(project: &Project, res: &Path, icon: Option<&AppIcon>) -> Result<()> {
+fn write_resources(project: &Project, res: &Path, icon: Option<&mut AppIcon>) -> Result<()> {
     write(
         &res.join("values/app.xml"),
         format!(
@@ -732,6 +830,152 @@ mod tests {
     use super::*;
 
     #[test]
+    fn location_permissions_follow_the_individual_opt_ins() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path();
+        let tools = Toolchain {
+            sdk: root.join("sdk"),
+            ndk: root.join("ndk"),
+            java: "java".into(),
+        };
+        let mut project = Project {
+            icons: Default::default(),
+            package: "example".into(),
+            version: "1.0".into(),
+            config: crate::config::Config::parse(
+                &serde_json::json!({"phone": {
+                    "id": "com.example.app",
+                    "android": { "permissions": ["android.permission.ACCESS_FINE_LOCATION"] }
+                }}),
+                "example",
+            )?,
+            dir: root.into(),
+            binary: "example".into(),
+            target: root.join("target"),
+            android_backend: Some(root.join("backend")),
+            sources: Vec::new(),
+        };
+        let gradle = root.join("gradle");
+        for (updates, regions) in [(false, false), (true, false), (false, true), (true, true)] {
+            project.config.android.background_location = updates;
+            project.config.android.geofencing = regions;
+            write_project(&project, &tools, &gradle)?;
+            let xml = fs::read_to_string(gradle.join("app/src/main/AndroidManifest.xml"))?;
+            assert!(!xml.contains("{{"));
+            assert_eq!(xml.matches("ACCESS_FINE_LOCATION").count(), 1);
+            assert_eq!(xml.contains("ACCESS_BACKGROUND_LOCATION"), regions);
+            assert_eq!(xml.contains("phone.GeofenceReceiver"), regions);
+            assert_eq!(xml.contains("phone.LocationUpdates"), updates);
+            assert_eq!(xml.contains("FOREGROUND_SERVICE_LOCATION"), updates);
+            assert_eq!(xml.contains("foregroundServiceType=\"location\""), updates);
+            assert_eq!(xml.contains("POST_NOTIFICATIONS"), updates);
+            assert!(!xml.contains("RECEIVE_BOOT_COMPLETED"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn app_links_keep_each_host_and_path_in_its_own_filter() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path();
+        let tools = Toolchain {
+            sdk: root.join("sdk"),
+            ndk: root.join("ndk"),
+            java: "java".into(),
+        };
+        let mut project = Project {
+            icons: Default::default(),
+            package: "example".into(),
+            version: "1.0".into(),
+            config: crate::config::Config::parse(
+                &serde_json::json!({"phone": {
+                    "id": "com.example.app",
+                    "scheme": "notes",
+                    "https-links": ["https://links.example.org/tasks/*", "https://help.example.org/about"]
+                }}),
+                "example",
+            )?,
+            dir: root.into(),
+            binary: "example".into(),
+            target: root.join("target"),
+            android_backend: Some(root.join("backend")),
+            sources: Vec::new(),
+        };
+        let gradle = root.join("gradle");
+        let manifest = gradle.join("app/src/main/AndroidManifest.xml");
+        write_project(&project, &tools, &gradle)?;
+        let xml = fs::read_to_string(&manifest)?;
+        let verified: Vec<_> = xml
+            .split("<intent-filter android:autoVerify=\"true\">")
+            .skip(1)
+            .map(|part| part.split_once("</intent-filter>").unwrap().0)
+            .collect();
+        assert_eq!(verified.len(), 2);
+        for filter in &verified {
+            assert_eq!(filter.matches("<data ").count(), 1);
+            assert!(filter.contains("android:scheme=\"https\""));
+            assert!(filter.contains("android.intent.action.VIEW"));
+            assert!(filter.contains("android.intent.category.BROWSABLE"));
+            assert!(filter.contains("android.intent.category.DEFAULT"));
+        }
+        assert!(verified[0].contains("android:host=\"links.example.org\""));
+        assert!(verified[0].contains("android:pathPrefix=\"/tasks/\""));
+        assert!(verified[1].contains("android:host=\"help.example.org\""));
+        assert!(verified[1].contains("android:path=\"/about\""));
+        assert!(xml.contains("android:scheme=\"notes\""));
+        assert!(!xml.contains("{{"));
+        project.config.https_links.clear();
+        write_project(&project, &tools, &gradle)?;
+        let xml = fs::read_to_string(manifest)?;
+        assert!(!xml.contains("autoVerify"));
+        assert!(xml.contains("android:scheme=\"notes\""));
+        Ok(())
+    }
+
+    #[test]
+    fn jobs_and_sockets_can_be_enabled_independently() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path();
+        let tools = Toolchain {
+            sdk: root.join("sdk"),
+            ndk: root.join("ndk"),
+            java: "java".into(),
+        };
+        let gradle = root.join("gradle");
+        for (jobs, sockets) in [(true, false), (false, true), (false, false)] {
+            let project = Project {
+                icons: Default::default(),
+                package: "example".into(),
+                version: "1.0".into(),
+                binary: "example".into(),
+                dir: root.into(),
+                target: root.join("target"),
+                sources: Vec::new(),
+                android_backend: Some(root.join("backend")),
+                config: crate::config::Config::parse(
+                    &serde_json::json!({"phone": {
+                        "id": "com.example.app", "background-jobs": jobs, "websockets": sockets
+                    }}),
+                    "example",
+                )?,
+            };
+            write_project(&project, &tools, &gradle)?;
+            let manifest = fs::read_to_string(gradle.join("app/src/main/AndroidManifest.xml"))?;
+            assert_eq!(manifest.contains("phone.RefreshService"), jobs);
+            assert_eq!(
+                manifest.contains("android.permission.BIND_JOB_SERVICE"),
+                jobs
+            );
+            assert!(!manifest.contains("RECEIVE_BOOT_COMPLETED"));
+            assert!(!manifest.contains("{{"));
+            let build = fs::read_to_string(gradle.join("app/build.gradle"))?;
+            assert_eq!(build.contains("com.squareup.okhttp3:okhttp:"), sockets);
+            assert_eq!(build.contains("without-websockets"), !sockets);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn firebase_is_only_in_opted_in_builds() -> Result<()> {
         let folder = tempfile::tempdir()?;
         let root = folder.path();
@@ -741,6 +985,7 @@ mod tests {
             java: "java".into(),
         };
         let mut project = Project {
+            icons: Default::default(),
             package: "example".into(),
             version: "1.0".into(),
             config: crate::config::Config::parse(
@@ -785,6 +1030,90 @@ mod tests {
         let xml = fs::read_to_string(manifest)?;
         assert!(!xml.contains("Fcm"));
         assert!(xml.contains("phone.Notifications"));
+        Ok(())
+    }
+
+    #[test]
+    fn billing_and_its_permission_are_opt_in() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path();
+        let tools = Toolchain {
+            sdk: root.join("sdk"),
+            ndk: root.join("ndk"),
+            java: "java".into(),
+        };
+        let mut project = Project {
+            icons: Default::default(),
+            package: "sample".into(),
+            version: "1.0".into(),
+            config: crate::config::Config::parse(
+                &serde_json::json!({"phone": {"id": "com.example.app"}}),
+                "sample",
+            )?,
+            dir: root.into(),
+            binary: "sample".into(),
+            target: root.join("target"),
+            android_backend: Some(root.join("backend")),
+            sources: Vec::new(),
+        };
+        let gradle = root.join("gradle");
+        assert!(!project.config.purchases);
+        for enabled in [false, true, false] {
+            project.config.purchases = enabled;
+            write_project(&project, &tools, &gradle)?;
+            let build = fs::read_to_string(gradle.join("app/build.gradle"))?;
+            assert_eq!(
+                build.contains("com.android.billingclient:billing:"),
+                enabled
+            );
+            assert_eq!(build.contains("without-purchases"), !enabled);
+            let xml = fs::read_to_string(gradle.join("app/src/main/AndroidManifest.xml"))?;
+            assert!(!xml.contains("com.android.vending.BILLING"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn biometric_permissions_are_opt_in_even_with_transitive_dependencies() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path();
+        let tools = Toolchain {
+            sdk: root.join("sdk"),
+            ndk: root.join("ndk"),
+            java: "java".into(),
+        };
+        let mut project = Project {
+            icons: Default::default(),
+            package: "example".into(),
+            version: "1.0".into(),
+            config: crate::config::Config::parse(
+                &serde_json::json!({"phone": { "id": "com.example.app" }}),
+                "example",
+            )?,
+            dir: root.into(),
+            binary: "example".into(),
+            target: root.join("target"),
+            android_backend: Some(root.join("backend")),
+            sources: Vec::new(),
+        };
+        let gradle = root.join("gradle");
+        let manifest = gradle.join("app/src/main/AndroidManifest.xml");
+        write_project(&project, &tools, &gradle)?;
+        let disabled = fs::read_to_string(&manifest)?;
+        assert!(disabled.contains("USE_BIOMETRIC\" tools:node=\"remove\""));
+        assert!(disabled.contains("USE_FINGERPRINT\" tools:node=\"remove\""));
+
+        project
+            .config
+            .android
+            .permissions
+            .push("android.permission.USE_BIOMETRIC".into());
+        write_project(&project, &tools, &gradle)?;
+        let enabled = fs::read_to_string(&manifest)?;
+        assert!(enabled.contains("android.permission.USE_BIOMETRIC\" />"));
+        assert_eq!(enabled.matches("USE_BIOMETRIC").count(), 1);
+        assert!(enabled.contains("USE_FINGERPRINT\" android:maxSdkVersion=\"28\""));
+        assert!(!enabled.contains("{{biometrics"));
         Ok(())
     }
 

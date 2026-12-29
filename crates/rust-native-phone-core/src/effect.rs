@@ -32,6 +32,11 @@ pub enum EffectKind {
     Dialog(Dialog),
     /// Tap the user's finger.
     Haptic(Haptic),
+    /// Ask the screen reader to speak a short message.
+    Announce(String),
+    /// Control the player with this view key.
+    #[cfg(feature = "media")]
+    Media(String, crate::MediaCommand),
     /// Change the app's light or dark appearance.
     Appearance(crate::Appearance),
     /// Put text on the clipboard.
@@ -44,6 +49,19 @@ pub enum EffectKind {
     OpenWebPage(String),
     /// Request a browser or native credential, or check one.
     SignIn(crate::SignInRequest),
+    /// Check a local authentication policy without prompting.
+    AuthenticationAvailability(crate::AuthenticationPolicy),
+    /// Ask the system to verify the device owner.
+    Authenticate {
+        /// Which methods the system may accept.
+        policy: crate::AuthenticationPolicy,
+        /// Localized explanation of why the app is asking.
+        reason: String,
+    },
+    /// Dismiss this local authentication prompt.
+    CancelAuthentication(Token),
+    /// Query or interact with the app store.
+    Store(crate::StoreRequest),
     /// Read a typed value from the app's preferences.
     ReadPreference(String),
     /// Hand text to another app.
@@ -54,8 +72,16 @@ pub enum EffectKind {
     StreamLines(Request),
     /// Stop the network task for this token.
     CancelRequest(Token),
+    /// Open, write or close a secure WebSocket.
+    WebSocket(crate::SocketOperation),
     /// Wait. Replies with [`Reply::Done`].
     After(Duration),
+    /// Ask the OS to run the registered job no sooner than this delay.
+    #[cfg(feature = "background-jobs")]
+    ScheduleJob(Duration),
+    /// Cancel a queued or running background job.
+    #[cfg(feature = "background-jobs")]
+    CancelJob,
     /// Close the keyboard.
     HideKeyboard,
     /// Show a notification at its time. Replies with [`Reply::Flag`].
@@ -81,10 +107,18 @@ pub enum EffectKind {
     PickPhoto,
     /// Let the user take a photo. Replies with [`Reply::Photo`].
     TakePhoto,
+    /// Import selected files. Replies with [`Reply::Documents`].
+    PickDocuments(crate::DocumentPicker),
+    /// Save a copy. Replies with [`Reply::DocumentExported`].
+    ExportDocument(crate::DocumentExport),
     /// Check foreground location permission without prompting.
     LocationPermission,
     /// Request a single position with a timeout.
     Location(Duration),
+    /// A foreground Bluetooth or NFC operation.
+    Radio(crate::RadioRequest),
+    /// Inspect or change an app-wide location session or geofence.
+    BackgroundLocation(crate::BackgroundLocationOperation),
     /// Show a short message at the bottom of the screen. Doesn't exist in iOS builds.
     #[cfg(not(target_os = "ios"))]
     Toast(String),
@@ -95,6 +129,16 @@ impl EffectKind {
     pub(crate) fn has_reply(&self) -> bool {
         match self {
             Self::Dialog(dialog) => !dialog.choices.is_empty(),
+            Self::WebSocket(operation) => matches!(operation, crate::SocketOperation::Open(_)),
+            #[cfg(feature = "background-jobs")]
+            Self::ScheduleJob(_) | Self::CancelJob => true,
+            #[cfg(feature = "media")]
+            Self::Media(..) => false,
+            Self::Radio(request) => !matches!(
+                request,
+                crate::RadioRequest::CloseBle | crate::RadioRequest::CancelNdef
+            ),
+            Self::Store(request) => !matches!(request, crate::StoreRequest::Observe),
             #[cfg(not(target_os = "android"))]
             Self::Activity(_) => true,
             #[cfg(not(target_os = "ios"))]
@@ -103,6 +147,8 @@ impl EffectKind {
             | Self::OpenUrl(_)
             | Self::OpenWebPage(_)
             | Self::SignIn(_)
+            | Self::AuthenticationAvailability(_)
+            | Self::Authenticate { .. }
             | Self::ReadPreference(_)
             | Self::Fetch(_)
             | Self::StreamLines(_)
@@ -112,11 +158,16 @@ impl EffectKind {
             | Self::RequestNotificationPermission
             | Self::LocationPermission
             | Self::Location(_)
+            | Self::BackgroundLocation(_)
             | Self::PickPhoto
+            | Self::PickDocuments(_)
+            | Self::ExportDocument(_)
             | Self::TakePhoto => true,
             Self::Haptic(_)
+            | Self::Announce(_)
             | Self::Appearance(_)
             | Self::CancelRequest(_)
+            | Self::CancelAuthentication(_)
             | Self::Copy(_)
             | Self::Share(_)
             | Self::HideKeyboard
@@ -131,8 +182,13 @@ impl EffectKind {
 /// What came back from an effect.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Reply {
+    /// Answer from StoreKit or Google Play.
+    Store(crate::StoreReply),
     /// It happened.
     Done,
+    /// Whether the scheduler accepted a request, not the work's eventual result.
+    #[cfg(feature = "background-jobs")]
+    Job(Result<(), crate::JobError>),
     /// The user backed out.
     Cancelled,
     /// The user picked the choice at this position.
@@ -141,14 +197,24 @@ pub enum Reply {
     Text(Option<String>),
     /// Whether it worked.
     Flag(bool),
+    /// Whether the policy can be attempted. This never authenticates the user.
+    AuthenticationAvailability(Result<(), crate::AuthenticationError>),
+    /// Terminal result of a local authentication prompt.
+    Authentication(Result<(), crate::AuthenticationError>),
     /// The current authorization for showing notifications.
     NotificationPermission(NotificationPermission),
     /// The answer to an HTTP request.
     Response(Result<Response, FetchError>),
     /// More bytes from a line stream. A chunk needn't end on a UTF-8 or line boundary.
     Chunk(Vec<u8>),
+    /// A WebSocket connection, message or terminal event.
+    WebSocket(crate::SocketEvent),
     /// The photo the user picked or took.
     Photo(Result<Photo, PhotoError>),
+    /// Private copies of the selected files, in picker order.
+    Documents(Result<Vec<crate::Document>, crate::DocumentError>),
+    /// Whether the system saved a copy.
+    DocumentExported(Result<(), crate::DocumentError>),
     /// The id of the activity started, updated or ended.
     #[cfg(not(target_os = "android"))]
     Activity(Result<String, String>),
@@ -162,6 +228,10 @@ pub enum Reply {
     LocationPermission(crate::LocationPermission),
     /// A single position or why it couldn't be obtained.
     Location(Result<crate::Coordinate, crate::LocationError>),
+    /// A Bluetooth or NFC answer. Connection events share the original token.
+    Radio(Result<crate::RadioReply, crate::RadioError>),
+    /// Current session and regions, or why the operation failed.
+    BackgroundLocation(crate::BackgroundLocationResult),
     /// Raw browser callback, checked by the sign-in command before delivery.
     BrowserSignIn(Result<crate::BrowserLink, crate::SignInError>),
     /// Credential from Apple's authorization controller.

@@ -12,6 +12,7 @@ use crate::{Platform, config::Config, shell};
 /// The app package and where its results go.
 #[derive(Debug)]
 pub(crate) struct Project {
+    pub icons: crate::icon::IconCache,
     pub package: String,
     pub version: String,
     pub config: Config,
@@ -23,7 +24,7 @@ pub(crate) struct Project {
     pub target: PathBuf,
     /// Folder of the `rust-native-phone-android` crate, which has the Android sources.
     pub android_backend: Option<PathBuf>,
-    /// Folders of the app and the packages on this computer that it uses.
+    /// The workspace manifest and folders of the app and its local dependencies.
     pub sources: Vec<PathBuf>,
 }
 
@@ -57,8 +58,13 @@ impl Project {
             .map(|package| parent(package.manifest_path.as_std_path()));
         let sources = local_packages(&metadata, &app.id)
             .map(|package| parent(package.manifest_path.as_std_path()))
+            .chain([metadata
+                .workspace_root
+                .join("Cargo.toml")
+                .into_std_path_buf()])
             .collect();
         Ok(Self {
+            icons: Default::default(),
             package: app.name.to_string(),
             version: app.version.to_string(),
             config,
@@ -85,6 +91,11 @@ impl Project {
         let mut command = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
         command
             .current_dir(&self.dir)
+            .env("RNP_HTTPS_LINKS", self.config.https_links.join("\n"))
+            .env(
+                "RNP_LINK_SCHEME",
+                self.config.scheme.as_deref().unwrap_or_default(),
+            )
             .args([subcommand, "--package", &self.package])
             .args(["--bin", &self.binary, "--target", triple]);
         command

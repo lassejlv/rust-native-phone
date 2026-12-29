@@ -1,6 +1,9 @@
 use std::{fmt, marker::PhantomData, ops::RangeInclusive};
 
+pub(crate) mod accessibility;
+pub(crate) mod adaptive;
 mod calendar;
+pub(crate) mod gestures;
 pub(crate) mod layers;
 pub(crate) mod map;
 mod menus;
@@ -47,6 +50,23 @@ pub enum Slot {
     Location,
     /// A link in a rich label; the value is its index among the links.
     TextLink,
+    /// Two taps recognized as one gesture.
+    DoubleTap,
+    /// A two-finger change in scale.
+    Pinch,
+    /// A two-finger rotation.
+    Rotation,
+    /// A directional swipe, not a list action.
+    DirectionalSwipe,
+    /// A matching local drag landed here.
+    Drop,
+    /// A row moved within this section.
+    Reorder,
+    /// A custom screen reader action; the value is its title.
+    AccessibilityAction,
+    /// A playback update.
+    #[cfg(feature = "media")]
+    Media,
 }
 
 /// The new value that came with an event.
@@ -70,6 +90,17 @@ pub enum Value {
     Time(Time),
     /// A picked calendar day and time.
     DateTime(DateTime),
+    /// Scale or angle, relative to the start of this gesture.
+    Gesture(crate::Gesture),
+    /// Physical direction of a swipe.
+    Direction(crate::SwipeDirection),
+    /// Local item accepted by this destination.
+    Drop(crate::DragItem),
+    /// A proposed change to the order of a section.
+    Reorder(crate::Reorder),
+    /// A playback snapshot.
+    #[cfg(feature = "media")]
+    Media(crate::MediaEvent),
 }
 
 pub(crate) type Handler<M> = Box<dyn FnOnce(Value) -> Option<M>>;
@@ -85,6 +116,8 @@ pub struct Drafts(pub(crate) Vec<Draft>);
 /// change how that element looks and behaves.
 pub struct View<M> {
     pub(crate) strings: Strings,
+    pub(crate) window: Option<crate::WindowMetrics>,
+    pub(crate) window_read: std::cell::Cell<bool>,
     drafts: Vec<Draft>,
     parent: usize,
     handlers: Handlers<M>,
@@ -117,6 +150,8 @@ impl<M: 'static> View<M> {
     pub(crate) fn new() -> Self {
         Self {
             strings: Strings::default(),
+            window: None,
+            window_read: std::cell::Cell::new(false),
             drafts: vec![draft(Element::Root(Root {}))],
             parent: 0,
             handlers: Vec::new(),

@@ -4,31 +4,49 @@
 //! crate that are useful in app code.
 #![cfg(target_os = "ios")]
 
+mod accessibility;
 mod account;
 mod activity;
+mod adaptive;
 mod animation;
 mod application;
 mod backend;
+#[cfg(feature = "background-jobs")]
+mod background;
+mod background_location;
+mod biometrics;
 mod calendar;
 mod controls;
+mod documents;
 mod drag_sheet;
 mod drawing;
 mod effects;
+mod gestures;
 mod images;
 mod layers;
+mod links;
 mod list;
 mod location;
 mod map;
+#[cfg(feature = "media")]
+mod media;
 mod menus;
 mod native;
 mod network;
 mod notifications;
 mod page;
 mod photos;
+mod purchases;
 mod push;
+#[cfg_attr(
+    any(target_abi = "sim", target_arch = "x86_64"),
+    path = "radios/simulator.rs"
+)]
+mod radios;
 mod scrolling;
 mod search;
 mod secrets;
+mod socket;
 mod style;
 mod typography;
 

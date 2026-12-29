@@ -23,29 +23,43 @@ pub enum Page {
     Choices,
     Calendar,
     Scrolling,
+    Adaptive,
     Menus,
     Progress,
     Motion,
+    Gestures,
+    Reorder,
+    Accessibility,
     LongList,
     Dialogs,
     Translations,
     Phone,
+    Links,
     Push,
     Activities,
     Account,
+    Biometrics,
+    Purchases,
     Haptics,
     Network,
     Streaming,
+    Work,
+    WebSocket,
     Search,
     Photos,
     Camera,
+    Media,
+    Documents,
     Layers,
     Native,
     Maps,
+    Bluetooth,
+    Nfc,
+    BackgroundLocation,
 }
 
 impl Page {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 41] = [
         Self::Bundle,
         Self::Text,
         Self::Styling,
@@ -54,25 +68,39 @@ impl Page {
         Self::Choices,
         Self::Calendar,
         Self::Scrolling,
+        Self::Adaptive,
         Self::Menus,
         Self::Progress,
         Self::Motion,
+        Self::Gestures,
+        Self::Reorder,
+        Self::Accessibility,
         Self::LongList,
         Self::Dialogs,
         Self::Translations,
         Self::Phone,
+        Self::Links,
         Self::Push,
         Self::Activities,
         Self::Account,
+        Self::Biometrics,
+        Self::Purchases,
         Self::Haptics,
         Self::Network,
         Self::Streaming,
+        Self::Work,
+        Self::WebSocket,
         Self::Search,
         Self::Photos,
         Self::Camera,
+        Self::Media,
+        Self::Documents,
         Self::Layers,
         Self::Native,
         Self::Maps,
+        Self::Bluetooth,
+        Self::Nfc,
+        Self::BackgroundLocation,
     ];
 
     pub fn title(self) -> &'static str {
@@ -85,28 +113,42 @@ impl Page {
             Self::Choices => "Switches and pickers",
             Self::Calendar => "Dates and times",
             Self::Scrolling => "Scrolling and grids",
+            Self::Adaptive => "Adaptive layout",
             Self::Menus => "Search and menus",
             Self::Progress => "Progress and timers",
             Self::Motion => "Motion",
+            Self::Gestures => "Gestures",
+            Self::Reorder => "Reorder a list",
+            Self::Accessibility => "Accessibility",
             Self::LongList => "Long list",
             Self::Dialogs => "Dialogs and sheets",
             Self::Translations => "Translations",
             Self::Phone => "Phone features",
+            Self::Links => "App links",
             Self::Push => "Push notifications",
             Self::Activities => rust_native_phone::platform! {
                 ios => "Live Activities",
                 android => "Ongoing notifications",
             },
             Self::Account => "Sign-in and preferences",
+            Self::Biometrics => "Biometrics",
+            Self::Purchases => "Purchases and subscriptions",
             Self::Haptics => "Haptics",
             Self::Network => "Network and threads",
             Self::Streaming => "Streaming and cancellation",
+            Self::Work => "Async and background jobs",
+            Self::WebSocket => "WebSockets",
             Self::Search => "Data from a server",
             Self::Photos => "Pictures from the web",
             Self::Camera => "Photo library and camera",
+            Self::Media => "Audio and video",
+            Self::Documents => "Documents",
             Self::Layers => "Layers and draggable sheets",
             Self::Native => "Your own native views",
             Self::Maps => "Maps and location",
+            Self::Bluetooth => "Bluetooth accessories",
+            Self::Nfc => "NFC tags",
+            Self::BackgroundLocation => "Background location",
         }
     }
 }
@@ -153,7 +195,10 @@ fn search(word: &str) -> Request {
 #[derive(Debug)]
 pub struct State {
     pub layers: crate::layers::State,
+    pub links: crate::links::State,
     pub account: crate::account::Account,
+    pub biometrics: crate::biometrics::State,
+    pub purchases: crate::purchases::Store,
     pub open: Option<Page>,
     pub translations: crate::translations::State,
     pub log: String,
@@ -172,8 +217,11 @@ pub struct State {
     pub blur_panel: bool,
     pub date: Date,
     pub controls: crate::controls::Demo,
+    pub metric: Option<crate::adaptive::Metric>,
     pub progress: f32,
     pub motion: crate::motion::Demo,
+    pub gestures: crate::gestures::Demo,
+    pub accessibility: crate::accessibility::Demo,
     pub rows: u32,
     pub refreshing: bool,
     pub sheet: bool,
@@ -183,11 +231,17 @@ pub struct State {
     pub word: String,
     pub found: Query<Crates>,
     pub streaming: crate::streaming::State,
+    pub work: crate::work::State,
+    pub web_socket: crate::web_socket::State,
+    pub media: crate::media::State,
     pub photos: Query<Vec<WebPhoto>>,
     pub photo: Option<Photo>,
+    pub documents: crate::documents::State,
     pub push: crate::push::State,
     pub activities: crate::activities::State,
     pub maps: crate::maps::State,
+    pub radios: crate::radios::State,
+    pub background_location: crate::background_location::Demo,
 }
 
 /// A speed test that is under way.
@@ -201,8 +255,11 @@ impl Default for State {
     fn default() -> Self {
         Self {
             layers: crate::layers::State::default(),
+            links: crate::links::State::default(),
             open: None,
             account: crate::account::Account::default(),
+            biometrics: crate::biometrics::State::default(),
+            purchases: crate::purchases::Store::default(),
             translations: crate::translations::State::default(),
             log: "Nothing yet".into(),
             presses: 0,
@@ -225,7 +282,10 @@ impl Default for State {
             },
             progress: 0.3,
             motion: crate::motion::Demo::default(),
+            gestures: crate::gestures::Demo::default(),
+            accessibility: crate::accessibility::Demo::default(),
             controls: crate::controls::Demo::default(),
+            metric: None,
             rows: 5000,
             refreshing: false,
             sheet: false,
@@ -235,11 +295,17 @@ impl Default for State {
             word: "serde".into(),
             found: Query::new(),
             streaming: crate::streaming::State::default(),
+            work: crate::work::State::default(),
+            web_socket: crate::web_socket::State::default(),
+            media: crate::media::State::default(),
             photos: Query::new(),
             photo: None,
+            documents: crate::documents::State::default(),
             push: crate::push::State::default(),
             activities: crate::activities::State::default(),
             maps: crate::maps::State::default(),
+            radios: crate::radios::State::default(),
+            background_location: crate::background_location::Demo::default(),
         }
     }
 }
@@ -247,11 +313,19 @@ impl Default for State {
 #[derive(Debug)]
 pub enum Msg {
     Layers(crate::layers::Message),
+    Link(String),
+    PreviewLink(String),
     Maps(crate::maps::Msg),
+    Radio(crate::radios::Msg),
+    BackgroundLocation(crate::background_location::Step),
     Account(crate::account::Action),
+    Biometrics(crate::biometrics::Msg),
+    Purchases(crate::purchases::Action),
     Open(Page),
     Back,
     Press,
+    #[cfg(debug_assertions)]
+    RestorePresses(u32),
     Name(String),
     Email(String),
     Password(String),
@@ -266,8 +340,11 @@ pub enum Msg {
     PanelBlur(bool),
     Date(Date),
     Controls(crate::controls::Edit),
+    Metric(Option<crate::adaptive::Metric>),
     StartProgress,
     Motion(crate::motion::Msg),
+    Gestures(crate::gestures::Msg),
+    Accessibility(crate::accessibility::Msg),
     Tick,
     Refresh,
     Refreshed,
@@ -299,6 +376,9 @@ pub enum Msg {
     Fetch(&'static str),
     Fetched(Result<Response, FetchError>),
     Streaming(crate::streaming::Msg),
+    Work(crate::work::Msg),
+    WebSocket(crate::web_socket::Msg),
+    Media(crate::media::Msg),
     Word(String),
     Search,
     Found(Answer<Crates>),
@@ -307,6 +387,7 @@ pub enum Msg {
     PickPhoto,
     TakePhoto,
     GotPhoto(Result<Photo, PhotoError>),
+    Documents(crate::documents::Msg),
     Compute,
     Computed(u64),
     Lifecycle(Lifecycle),
@@ -315,7 +396,20 @@ pub enum Msg {
 pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
     match msg {
         Msg::Maps(msg) => crate::maps::update(&mut s.maps, msg, commands),
+        Msg::Documents(msg) => crate::documents::update(&mut s.documents, msg, commands),
+        Msg::Radio(msg) => s.radios.update(s.open, msg, commands),
+        Msg::PreviewLink(url) => s.links.preview = url,
+        Msg::Link(url) => {
+            if let Some(id) = crate::links::item(&url) {
+                update(s, Msg::Back, commands);
+                s.open = Some(Page::Links);
+                s.links.received = Some(id);
+            }
+        }
+        Msg::BackgroundLocation(step) => s.background_location.advance(step),
         Msg::Account(action) => crate::account::update(&mut s.account, action, commands),
+        Msg::Biometrics(msg) => s.biometrics.update(msg, commands),
+        Msg::Purchases(action) => s.purchases.update(action, commands),
         Msg::Open(page) => {
             s.open = Some(page);
             if page == Page::Maps {
@@ -339,14 +433,31 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Translations(msg) => crate::translations::update(&mut s.translations, msg, commands),
         Msg::Layers(message) => s.layers.update(message),
         Msg::Motion(msg) => s.motion.update(msg),
+        Msg::Gestures(msg) => s.gestures.update(msg),
+        Msg::Accessibility(msg) => s.accessibility.update(msg, commands),
         Msg::Controls(edit) => crate::controls::update(&mut s.controls, edit, commands),
+        Msg::Metric(metric) => s.metric = metric,
         Msg::Back => match s.open.take() {
+            Some(Page::Adaptive) => s.metric = None,
+            Some(Page::Biometrics) => s.biometrics.close(commands),
             Some(Page::Streaming) => s.streaming.cancel(commands),
+            Some(Page::Work) => s.work.cancel(commands),
+            Some(Page::WebSocket) => s.web_socket.cancel(commands),
+            Some(Page::Media) => s.media = crate::media::State::default(),
             Some(Page::Search) => s.found.cancel(commands),
+            Some(Page::Bluetooth | Page::Nfc) => s.radios.close(commands),
             _ => {}
         },
         Msg::Streaming(msg) => s.streaming.update(msg, commands),
+        Msg::Work(msg) => s.work.update(msg, commands),
+        Msg::WebSocket(msg) => s.web_socket.update(msg, commands),
+        Msg::Media(msg) => s.media.update(msg, commands),
         Msg::Press => s.presses += 1,
+        #[cfg(debug_assertions)]
+        Msg::RestorePresses(count) => {
+            s.open = Some(Page::Buttons);
+            s.presses = count;
+        }
         Msg::Name(text) => s.name = text,
         Msg::Email(text) => s.email = text,
         Msg::Password(text) => s.password = text,
@@ -512,7 +623,7 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         }
         Msg::Computed(sum) => s.log = format!("The sum is {sum}"),
         Msg::Lifecycle(Lifecycle::Foreground) => s.times_opened += 1,
-        Msg::Lifecycle(Lifecycle::Background) => {}
+        Msg::Lifecycle(Lifecycle::Background) => s.radios.close(commands),
     }
 }
 

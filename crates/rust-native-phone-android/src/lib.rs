@@ -8,12 +8,22 @@
 #![cfg(target_os = "android")]
 
 mod account;
+mod adaptive;
 mod animation;
 mod backend;
+#[cfg(feature = "background-jobs")]
+mod background;
+mod background_location;
+mod biometrics;
+mod documents;
 mod exports;
+mod gestures;
 mod host;
+#[cfg(feature = "media")]
+mod media;
 mod native;
 mod output;
+mod socket;
 
 pub use backend::{
     device, folder, secret_get, secret_remove, secret_set, storage_get, storage_remove, storage_set,

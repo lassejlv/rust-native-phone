@@ -7,7 +7,7 @@ use std::{
 
 use crate::{
     Choice, Dialog, Effect, EffectKind, FetchError, Haptic, Notification, NotificationPermission,
-    Photo, PhotoError, Reply, Request, RequestId, Response, Role, StreamEvent, Strings,
+    Photo, PhotoError, Reply, Request, RequestId, Response, Role, StreamEvent, Strings, Token,
     effect::next_token, network::Stream, strings::Catalog,
 };
 
@@ -17,6 +17,8 @@ pub type Waker = Arc<dyn Fn() + Send + Sync>;
 pub(crate) enum Callback<M> {
     Once(Box<dyn FnOnce(Reply) -> Option<M>>),
     Stream(Stream<M>),
+    Socket(Box<dyn FnMut(crate::SocketEvent) -> M>),
+    Bluetooth(Box<dyn Fn(Result<crate::BleEvent, crate::RadioError>) -> M>),
 }
 
 pub(crate) struct Pending<M> {
@@ -29,7 +31,10 @@ pub struct Commands<M> {
     pub(crate) translations: Catalog,
     pub(crate) pending: Vec<Pending<M>>,
     pub(crate) focus: Option<String>,
+    pub(crate) accessibility_focus: Option<String>,
     pub(crate) scroll: Option<String>,
+    #[cfg(feature = "async")]
+    pub(crate) tasks: crate::tasks::Tasks,
     sender: Sender<M>,
 }
 
@@ -47,12 +52,15 @@ impl<M: 'static> Commands<M> {
             translations,
             pending: Vec::new(),
             focus: None,
+            accessibility_focus: None,
             scroll: None,
+            #[cfg(feature = "async")]
+            tasks: Default::default(),
             sender,
         }
     }
 
-    fn push(&mut self, kind: EffectKind) {
+    pub(crate) fn push(&mut self, kind: EffectKind) {
         self.pending.push(Pending {
             effect: Effect {
                 token: next_token(),
@@ -66,14 +74,13 @@ impl<M: 'static> Commands<M> {
         &mut self,
         kind: EffectKind,
         reply: impl FnOnce(Reply) -> Option<M> + 'static,
-    ) {
+    ) -> Token {
+        let token = next_token();
         self.pending.push(Pending {
-            effect: Effect {
-                token: next_token(),
-                kind,
-            },
+            effect: Effect { token, kind },
             reply: Some(Callback::Once(Box::new(reply))),
         });
+        token
     }
 
     /// Get the current translations, for instance for a dialog or notification.
@@ -116,6 +123,20 @@ impl<M: 'static> Commands<M> {
     /// Put the insertion point in the text field with this key and open the keyboard.
     pub fn focus(&mut self, key: impl Into<String>) {
         self.focus = Some(key.into());
+    }
+
+    /// Ask the screen reader to focus a visible keyed element after rendering.
+    /// This doesn't open the keyboard or scroll unmounted list rows into view.
+    pub fn accessibility_focus(&mut self, key: impl Into<String>) {
+        self.accessibility_focus = Some(key.into());
+    }
+
+    /// Request a short screen reader announcement without moving focus.
+    pub fn announce(&mut self, text: impl Into<String>) {
+        let text = text.into();
+        if !text.trim().is_empty() {
+            self.push(EffectKind::Announce(text));
+        }
     }
 
     /// Reveal the keyed child in its nearest scroll view or list after rendering.
@@ -419,19 +440,29 @@ impl<M> Confirm<M> {
     }
 }
 
+pub(crate) enum Delivery<M> {
+    Message(M),
+    #[cfg(feature = "async")]
+    Task(crate::TaskId, Option<M>),
+}
+
 /// Sends messages to the app from any thread.
 pub struct Sender<M> {
-    messages: mpsc::Sender<M>,
+    messages: mpsc::Sender<Delivery<M>>,
     wake: Waker,
 }
 
 impl<M> Sender<M> {
-    pub(crate) fn new(messages: mpsc::Sender<M>, wake: Waker) -> Self {
+    pub(crate) fn new(messages: mpsc::Sender<Delivery<M>>, wake: Waker) -> Self {
         Self { messages, wake }
     }
 
     /// Send a message. It is dropped if the app has closed.
     pub fn send(&self, message: M) {
+        self.deliver(Delivery::Message(message));
+    }
+
+    pub(crate) fn deliver(&self, message: Delivery<M>) {
         if self.messages.send(message).is_ok() {
             (self.wake)();
         }

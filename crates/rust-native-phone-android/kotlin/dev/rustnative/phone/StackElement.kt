@@ -15,6 +15,7 @@ internal class StackElement(host: Host, id: Int, horizontal: Boolean) : Element(
     override fun apply(props: JSONObject) {
         applyStack(stack, props)
         applySurface(id, stack, props)
+        stack.applyGestures(id, stack, props)
     }
 
     override fun setChildren(children: List<Element>) {

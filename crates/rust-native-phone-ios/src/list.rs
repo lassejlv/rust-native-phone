@@ -204,7 +204,7 @@ fn index_paths(positions: &[(usize, usize)]) -> Retained<NSArray<NSIndexPath>> {
 pub(crate) struct RowHost {
     cell: Retained<UITableViewCell>,
     stack: Retained<UIStackView>,
-    gestures: Gestures,
+    pub(crate) gestures: Gestures,
 }
 
 impl RowHost {
@@ -256,10 +256,7 @@ impl RowHost {
         &self.stack
     }
 
-    /// The table itself reports taps, so only long presses need a recognizer.
-    pub(crate) fn apply(&self, id: NodeId, row: &Row) {
-        self.gestures
-            .set(id, &self.cell, false, row.holdable, &row.menu);
+    pub(crate) fn apply(&self, row: &Row) {
         self.cell.setSelectionStyle(if row.tappable {
             UITableViewCellSelectionStyle::Default
         } else {

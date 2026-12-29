@@ -32,10 +32,19 @@ pub enum Event {
     Lifecycle(Lifecycle),
     /// The phone's preferred language may have changed.
     DeviceLanguage(String),
+    /// Native layout measured a new window, safe area or size class.
+    Window(crate::WindowMetrics),
     /// A link opened the app.
     Link(String),
     /// A push registration, delivery or tap.
     Push(PushEvent),
+    /// A scheduled job finished or was stopped.
+    #[cfg(feature = "background-jobs")]
+    BackgroundJob(Result<(), crate::JobError>),
+    /// A batch of purchase changes, or a store error.
+    PurchaseUpdate(Result<Vec<crate::Purchase>, crate::StoreError>),
+    /// An app-wide position or geofence event.
+    BackgroundLocation(crate::BackgroundLocationEvent),
     /// A new or rotated push token for a Live Activity.
     #[cfg(not(target_os = "android"))]
     ActivityToken(crate::ActivityToken),
@@ -128,6 +137,15 @@ impl<B: Backend> Runtime<B> {
 
     fn drain(&self) {
         while let Some(mut event) = self.next_event() {
+            if let Event::Input {
+                node,
+                slot: Slot::AccessibilityAction,
+                value,
+            } = &event
+                && !matches!(value, Value::Text(title) if self.renderer.tree().accepts_action(*node, title))
+            {
+                continue;
+            }
             if let Event::Lifecycle(change) = event {
                 let before = self.is_watching_location();
                 self.foreground.set(change == Lifecycle::Foreground);
@@ -144,8 +162,19 @@ impl<B: Backend> Runtime<B> {
                 *date = picker.clamp(*date);
             }
             let touched = match &event {
+                #[cfg(feature = "media")]
                 Event::Input {
-                    slot: Slot::Location,
+                    slot: Slot::Media, ..
+                } => None,
+                Event::Input {
+                    slot:
+                        Slot::Location
+                        | Slot::Pinch
+                        | Slot::Rotation
+                        | Slot::DoubleTap
+                        | Slot::DirectionalSwipe
+                        | Slot::Drop
+                        | Slot::Reorder,
                     ..
                 } => None,
                 Event::Input { node, .. } => Some(*node),
@@ -198,6 +227,12 @@ impl<B: Backend> Runtime<B> {
             .and_then(|key| self.renderer.tree().find_key(&key))
         {
             self.backend().focus(id);
+        }
+        if let Some(key) = outcome.accessibility_focus.filter(|key| !key.is_empty())
+            && let Some(id) = self.renderer.tree().find_key(&key)
+            && self.renderer.tree().accessibility_target(id)
+        {
+            self.backend().accessibility_focus(id);
         }
         for effect in outcome.effects {
             self.backend().perform(effect);

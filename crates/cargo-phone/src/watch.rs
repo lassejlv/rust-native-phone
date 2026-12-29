@@ -6,14 +6,14 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
     thread,
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 
 use anyhow::Result;
 
 use crate::project::Project;
 
-const PAUSE: Duration = Duration::from_millis(400);
+const PAUSE: Duration = Duration::from_millis(120);
 
 /// Run until the user stops it. `open` builds and opens the app, and returns the command that
 /// shows what it prints. Its last argument says whether the app was opened before.
@@ -23,12 +23,14 @@ pub(crate) fn run(
     open: impl Fn(&Project, bool) -> Result<Command>,
 ) -> Result<()> {
     let mut again = false;
+    let mut files = Files::find(&project);
+    let mut start = Instant::now();
     loop {
-        let files = Files::find(&project);
         let app = open(&project, again).and_then(|mut logs| Ok(logs.spawn()?));
         let mut app = match app {
             Ok(app) => {
                 again = true;
+                println!("Built and installed in {:.2?}", start.elapsed());
                 println!("Save a file to build again, or press Ctrl+C to stop");
                 Some(app)
             }
@@ -37,16 +39,23 @@ pub(crate) fn run(
                 None
             }
         };
-        loop {
-            wait_for_change(&project, &files);
-            match Project::load(package) {
-                Ok(changed) => {
-                    project = changed;
-                    break;
-                }
-                Err(error) => {
-                    eprintln!("error: {error:#}");
-                    wait_for_change(&project, &Files::find(&project));
+        let mut next = wait_for_change(&project, &files);
+        start = Instant::now();
+        if files.rust_edits_only(&next) {
+            files = next;
+        } else {
+            loop {
+                match Project::load(package) {
+                    Ok(changed) => {
+                        project = changed;
+                        files = Files::find(&project);
+                        break;
+                    }
+                    Err(error) => {
+                        eprintln!("error: {error:#}");
+                        next = wait_for_change(&project, &next);
+                        start = Instant::now();
+                    }
                 }
             }
         }
@@ -60,7 +69,7 @@ pub(crate) fn run(
 
 /// Wait until something is different, and then until it stays the same for a moment. Editors and
 /// Git often write several files.
-fn wait_for_change(project: &Project, before: &Files) {
+fn wait_for_change(project: &Project, before: &Files) -> Files {
     let mut last = Files::find(project);
     while last == *before {
         thread::sleep(PAUSE);
@@ -70,7 +79,7 @@ fn wait_for_change(project: &Project, before: &Files) {
         thread::sleep(PAUSE);
         let now = Files::find(project);
         if now == last {
-            return;
+            return now;
         }
         last = now;
     }
@@ -81,10 +90,27 @@ fn wait_for_change(project: &Project, before: &Files) {
 struct Files(HashMap<PathBuf, (SystemTime, u64)>);
 
 impl Files {
+    fn rust_edits_only(&self, next: &Self) -> bool {
+        self.0.len() == next.0.len()
+            && self.0.iter().all(|(path, before)| {
+                next.0.get(path).is_some_and(|after| {
+                    before == after || path.extension().is_some_and(|ext| ext == "rs")
+                })
+            })
+    }
+
     fn find(project: &Project) -> Self {
         let mut files = Self::default();
-        for folder in &project.sources {
-            files.add(folder, &project.target);
+        for source in &project.sources {
+            if source.is_file() {
+                if let Ok(info) = fs::metadata(source)
+                    && let Ok(time) = info.modified()
+                {
+                    files.0.insert(source.clone(), (time, info.len()));
+                }
+            } else {
+                files.add(source, &project.target);
+            }
         }
         files
     }
@@ -119,6 +145,23 @@ mod tests {
         let mut files = Files::default();
         files.add(folder, &folder.join("target"));
         files
+    }
+
+    #[test]
+    fn only_edits_to_existing_rust_files_reuse_package_metadata() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path();
+        fs::write(root.join("main.rs"), "fn main() {}")?;
+        fs::write(root.join("Cargo.toml"), "")?;
+        let before = files(root);
+        fs::write(root.join("main.rs"), "fn main() { run() }")?;
+        assert!(before.rust_edits_only(&files(root)));
+        fs::rename(root.join("main.rs"), root.join("other.rs"))?;
+        assert!(!before.rust_edits_only(&files(root)));
+        fs::rename(root.join("other.rs"), root.join("main.rs"))?;
+        fs::write(root.join("Cargo.toml"), "[package]")?;
+        assert!(!before.rust_edits_only(&files(root)));
+        Ok(())
     }
 
     #[test]

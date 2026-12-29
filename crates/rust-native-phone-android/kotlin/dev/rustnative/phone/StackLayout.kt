@@ -2,6 +2,7 @@ package dev.rustnative.phone
 
 import android.content.Context
 import android.graphics.Canvas
+import android.view.MotionEvent
 import android.view.View
 import android.view.View.MeasureSpec.AT_MOST
 import android.view.View.MeasureSpec.EXACTLY
@@ -11,6 +12,7 @@ import android.view.View.MeasureSpec.getSize
 import android.view.View.MeasureSpec.makeMeasureSpec
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import org.json.JSONObject
 
 /**
  * A column or row that shares spare space the way the iOS backend does: greedy children such as
@@ -30,6 +32,30 @@ internal class StackLayout(context: Context, private val horizontal: Boolean) : 
 
     var spacing = 0
     var align = if (horizontal) "center" else "fill"
+    private var gestures: Gestures? = null
+    private var drag: LocalDrag? = null
+
+    fun applyGestures(id: Int, surface: ViewGroup, props: JSONObject) {
+        val options = props.optJSONObject("gestures")
+        if (options != null && drag == null) drag = LocalDrag(surface, id)
+        drag?.apply(props)
+        val next = options?.takeIf {
+            it.getBoolean("double_tap") || it.getBoolean("swipe") ||
+                it.getBoolean("pinch") || it.getBoolean("rotation")
+        }
+        if (next?.toString() != gestures?.settings) {
+            gestures?.reset()
+            gestures = next?.let { Gestures(surface, id, it) }
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean =
+        gestures?.touch(event) ?: super.onTouchEvent(event)
+
+    override fun onDetachedFromWindow() {
+        gestures?.reset()
+        super.onDetachedFromWindow()
+    }
 
     override fun shouldDelayChildPressedState() = false
 

@@ -14,6 +14,7 @@
 | `v.drawing(40.0, \|d\| …)` | Paths and shapes in a view 40 points tall |
 | `v.icon(Icon::Star)` | A symbol |
 | `v.image("photo.png")`, `v.image(&user.picture_url)` | A picture from the assets folder, the web or a file |
+| `v.video(key, source, Msg::Playback)`, `v.audio(…)` | Inline video or audio without a surface, with the `media` feature |
 | `v.map(style, \|map\| …)` | A native map with lines and tappable marker views |
 | `v.button("Save", Msg::Save)` | A button |
 | `v.menu_button("More", [("Copy", Msg::Copy)])` | A button that opens a menu |
@@ -42,6 +43,67 @@ Events are messages too: `.on_tap(Msg::Open)` and `.on_long_press(Msg::Copy)` on
 A page without a list or scroll view gets padding and spacing by itself. With one, the list reaches the edges and the other elements need their own `.padding(16.0)`.
 
 In a row, spacers take the spare width, then fields and sliders, then the first text.
+
+### Window size and split views
+
+`v.window()` returns `None` until the first layout, then a `WindowMetrics`. The view updates when the window resizes, rotates, changes size class or gets new safe area insets. Use `app.on_window(Msg::Resized)` if `update` also needs those measurements.
+
+- `screen` is the display size. `window` is the space the app actually occupies, which can be smaller during multitasking.
+- `available()` subtracts `safe_area` from the window. All measurements use points on iOS and dp on Android. `start` and `end` follow the reading direction.
+- `width_class` and `height_class` use UIKit traits on iOS and Android window size breakpoints on Android. Both have `SizeClass::Compact`. `Regular` is iOS-only. `Medium`, `Expanded`, `Large` and `ExtraLarge` are Android-only.
+
+Use `v.adaptive_stack(480.0, |v| …)` for a column that becomes a row at 480 points of safe window width. For a list and its selection, use a split view at the root or inside a tab:
+
+```rust,ignore
+v.split_view(
+    s.pane,
+    Msg::Back,
+    |nav| {
+        nav.screen("Notes", |v| {
+            for note in &s.notes {
+                v.button(&note.title, Msg::Select(note.id));
+            }
+        });
+    },
+    |nav| {
+        nav.screen("Note", |v| {
+            v.label(s.selected_text().unwrap_or("Select a note"));
+        });
+    },
+);
+```
+
+On selection, save the ID and set `s.pane = SplitPane::Detail`. On `Msg::Back(SplitPane::Detail)`, set it to `SplitPane::Primary` when leaving the first detail screen. A compact window pushes the detail onto the primary stack. With at least 600 safe points across and neither axis compact or unspecified, both stacks appear side by side in `UISplitViewController` or AndroidX `SlidingPaneLayout`. Resizing doesn't change the selection.
+
+Try **Adaptive layout** in Gallery. Select **Safe area**, narrow the window, then widen it again. In tests, call `app.resize(metrics)` and check `app.is_split()`. `WindowMetrics::android(screen, window, insets)` calculates Android classes on Android and in host tests.
+
+### VoiceOver and TalkBack
+
+Controls already have native roles and names. Use `.accessibility("Save")` for an icon-only button, `.accessibility_value(...)` for a changing value and `.accessibility_hint(...)` to explain what activation does. Keep the name stable.
+
+```rust
+v.label("Reading list").accessibility_header(true);
+v.row(|v| {
+    v.icon(Icon::Bookmark).accessibility_hidden(true);
+    v.label("A walk by the sea");
+    v.label("Unread");
+})
+.key("article")
+.accessibility_group("A walk by the sea")
+.accessibility_value("Unread")
+.accessibility_selected(saved)
+.accessibility_hint("Toggles the bookmark")
+.accessibility_actions([("Mark as read", Msg::Read)])
+.on_tap(Msg::ToggleBookmark);
+```
+
+`accessibility_group` reads a row, column or list row with static contents as one item. The label replaces the children's text, so include any important details in the name or value. With controls, links, headings, nested groups or interactive descendants it keeps a container instead. Put focus and custom actions on the individual controls in that case. Scroll views always stay containers. `accessibility_hidden(true)` hides a whole subtree from screen readers, so use it only for decoration.
+
+Give actions distinct titles and a visible alternative. The screen reader's actions menu sends the same messages as buttons. A row keeps its swipe actions; a swipe title takes precedence over a custom action of the same name. `accessibility_disabled(true)` reports unavailability and removes custom actions. It doesn't change touch handling: use `.enabled(false)` on a control or omit the tap handler too.
+
+In `update`, use `commands.accessibility_focus("article")` to move the reading cursor after the view changes, or `commands.announce("Article saved")` for a short status update. Neither opens the keyboard. Try both in [Gallery → Accessibility](../examples/gallery/src/accessibility.rs).
+
+`Tester` exposes the overrides through `app.semantics("article")`. Call `app.accessibility_action("article", "Mark as read")`, inspect `app.accessibility_focused()` and check `app.take_effects()` for `EffectKind::Announce`.
 
 ### Layers and pinned bars
 
@@ -188,6 +250,63 @@ v.list(|list| {
 
 Give each row a key from the data, not its position, so it animates correctly. A row's native views are made when it first scrolls into sight. The `view` function still describes every row on every update. That took 1.4 ms for 5,000 rows on an iPhone simulator and about 8 ms on an Android emulator. For far longer lists, keep a window of the data in the state.
 
+### Gestures, local drops and reordering
+
+Attach gestures to a row or column. A single tap waits for the double-tap interval only if you request both. A recognized double tap sends just `Reset`. A swipe reports a physical `SwipeDirection` (`Left`, `Right`, `Up` or `Down`); a list row's `.swipe(...)` still reveals actions instead.
+
+```rust,ignore
+v.column(|v| { v.label(&s.caption); })
+    .padding(32.0)
+    .key("print")
+    .on_tap(Msg::Next)
+    .on_double_tap(Msg::Reset)
+    .on_swipe(Msg::Swipe)
+    .on_pinch(Msg::Zoom)
+    .on_rotation(Msg::Turn)
+    .on_drop("ink", Msg::Paint);
+
+v.row(|v| { v.label("Moss"); })
+    .draggable(DragItem::new("ink", "moss"))
+    .on_tap(Msg::UseMoss);
+```
+
+Pinch and rotation can run together. Each sends `Gesture::Began(value)`, `Changed(value)`, then `Ended(value)` or `Cancelled`. Pinch reports a scale factor starting at 1, rotation an angle in radians starting at 0, positive clockwise. Preview against the original value rather than accumulating every sample:
+
+```rust,ignore
+match gesture {
+    Gesture::Began(f) | Gesture::Changed(f) => s.preview = Some(s.scale * f),
+    Gesture::Ended(f) => {
+        s.scale *= f;
+        s.preview = None;
+    }
+    Gesture::Cancelled => s.preview = None,
+}
+```
+
+Hold and drag **Moss** onto the print to receive `Msg::Paint(DragItem { kind, id })`. Only matching types land. Use nonempty strings and look up the item in your own data. Dropping elsewhere, cancelling or removing the source doesn't send a message. Keep a visible alternative for actions people can't discover or perform by touch.
+
+To let people reorder a list, attach `on_reorder` to a section with unique, nonempty row keys:
+
+```rust,ignore
+v.list(|list| {
+    list.section("Steps", |rows| {
+        for step in &s.steps {
+            rows.row(step.id, |v| { v.label(&step.title); });
+        }
+    }).on_reorder(Msg::Move);
+});
+
+// In update:
+if let Msg::Move(change) = msg {
+    let step = s.steps.remove(change.from);
+    s.steps.insert(change.to, step);
+}
+```
+
+`Reorder` names the dragged `key`, the `target` key under the finger, and their zero-based positions at drop time. `to` is the final index, even when moving down. The framework sends one request on drop, never when rendering. Ignore it to keep the current order. For a filtered section, use the keys to update the underlying collection instead of indexing it directly.
+
+Try **Gestures** and **Reorder a list** in Gallery. In `Tester`, use `double_tap("print")`, `swipe_direction("print", SwipeDirection::Left)`, `pinch("print", Gesture::Cancelled)` and `rotate("print", Gesture::Ended(1.0))`. `drag_and_drop("Moss", "print")` or `drag_and_drop("Sketch", "Review")` returns whether a drop was accepted.
+
 ### Going between screens
 
 List the places in your app and keep a `Router` in the state:
@@ -240,7 +359,65 @@ App::new(state, view, update).on_link(Msg::Link)
 Msg::Link(link) => { s.router.open(&link); }
 ```
 
-`open` puts home behind the new place, and returns `false` for links that don't match a route. Any app or website can send a link, so only open screens from one. Don't delete, send or buy anything until the user confirms. Web links that start with `https://` aren't supported yet.
+`open` puts home behind the new place, and returns `false` for links that don't match a route. Any app or website can send a link, so only open screens from one. Don't delete, send or buy anything until the user confirms.
+
+#### Universal Links and Android App Links
+
+To open the same screen from a website, reinstall `cargo-phone` when upgrading and add `https-links` to the app's `Cargo.toml`. The custom scheme is optional.
+
+```toml
+[package.metadata.phone]
+id = "com.example.notes"
+scheme = "notes"
+https-links = [
+    "https://links.example.org/tasks/*",
+    "https://links.example.org/about",
+]
+```
+
+`/about` is exact. `/tasks/*` matches `/tasks/` and everything under it, not `/tasks` or `/tasks-old`. Add `/tasks` separately to include it. Use `/*` for all paths on a host. Use lowercase DNS names and case-sensitive paths made of ASCII letters, digits, `/`, `-`, `.`, `_` and `~`. List each subdomain separately.
+
+`cargo phone` adds `applinks:` entries to the app's Associated Domains entitlement and generates a separate Android `autoVerify` filter per rule. The same rules check incoming URLs before `App::on_link`. The callback gets the full URL, including any query and fragment, after startup or when the app is already running. `Router::open` matches the path only. It doesn't verify the host if you call it directly.
+
+Both platforms need proof that the site belongs to the app. Replace the example host and placeholders below with your own values. Serve both files as JSON over HTTPS without redirects on each host.
+
+**iOS:** Enable Associated Domains for the app ID and use a matching provisioning profile. In `/.well-known/apple-app-site-association` (no filename extension), use the signed application identifier, including its App ID prefix. Match the paths in `Cargo.toml`:
+
+```json
+{
+  "applinks": {
+    "details": [{
+      "appIDs": ["APP_ID_PREFIX.com.example.notes"],
+      "components": [{ "/": "/tasks/*" }, { "/": "/about" }]
+    }]
+  }
+}
+```
+
+**Android:** In `/.well-known/assetlinks.json`, use the package name and colon-separated SHA-256 fingerprint of the certificate that signed the installed app. For Play App Signing use the app signing certificate, not the upload certificate.
+
+```json
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "com.example.notes",
+    "sha256_cert_fingerprints": ["APP_SIGNING_CERTIFICATE_SHA256"]
+  }
+}]
+```
+
+After verification, tap a matching link from another app with the receiving app closed, then again with it in the background. A plain resume shouldn't repeat the last link. On Android 12 and later, `adb shell pm get-app-links com.example.notes` shows domain verification status.
+
+For a headless test, pass the same rules explicitly. `open_https_link` returns whether a rule matched. `open_link` injects an already accepted link, including a local notification path.
+
+```rust,ignore
+let rules = [HttpsLink::parse("https://links.example.org/tasks/*").unwrap()];
+assert!(app.open_https_link("https://links.example.org/tasks/5?from=mail", &rules));
+assert!(!app.open_https_link("https://other.example.org/tasks/5", &rules));
+```
+
+[Gallery → App links](../examples/gallery/src/links.rs) previews matching locally. Its `.example` host is reserved and can't verify. Use `gallery://items/7` to try a real custom-scheme handoff without a website.
 
 ## Maps
 
@@ -313,6 +490,130 @@ if s.following {
 The last watch on an open screen or selected tab receives updates. Omit the call to stop. Navigating away or backgrounding the app pauses the watch. On error, turn it off before trying again.
 
 In `Tester`, use `app.reply(Reply::LocationPermission(…))` and `app.reply(Reply::Location(…))` for commands, `app.location(Ok(point))` for a live update, `app.is_watching_location()` to check cleanup, `app.tap("end")` for a marker and `app.map("route")` for the current map.
+
+## Bluetooth accessories and NFC tags
+
+Both are foreground commands. Start them from a button, not `on_start` or `view`. Opening the [Gallery pages](../examples/gallery/src/radios.rs) doesn't prompt or scan. **Bluetooth accessories** uses the standard Battery Service. **NFC tags** reads text and asks before replacing a sample tag's contents.
+
+### Opt in
+
+Enable only what you use. Add `features = ["bluetooth", "nfc"]` to the existing `rust-native-phone` dependency to include the iOS frameworks. Add the matching metadata under the app package, merging with existing sections:
+
+```toml
+[package.metadata.phone.android]
+bluetooth = true
+nfc = true
+
+[package.metadata.phone.ios.info-plist]
+NSBluetoothAlwaysUsageDescription = "Find your accessory and show its battery level."
+NFCReaderUsageDescription = "Read or replace a message on your sample tag."
+
+[package.metadata.phone.ios.device-entitlements]
+"com.apple.developer.nfc.readersession.formats" = ["TAG"]
+
+[package.metadata.phone.ios.store-entitlements]
+"com.apple.developer.nfc.readersession.formats" = ["TAG"]
+```
+
+For Bluetooth alone, omit the NFC feature, flag, description and both `TAG` entries. For NFC alone omit the Bluetooth feature, flag and description. NFC device builds need the Near Field Communication Tag Reading capability on the App ID and a profile allowing `TAG`. Don't put this entitlement in simulator settings. No Swift bridge, background mode or NFC launch filter is needed.
+
+`cargo-phone` marks hardware optional. Android 12+ asks for Nearby devices (`BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT`) on the first scan. The scan declares `neverForLocation`: don't use it to derive location; Android may filter some beacons. Older Android versions need Bluetooth, Bluetooth admin, fine location and location services enabled. The generated legacy permissions stop at API 30 unless you separately declare them. Leave radio permissions out of the manual `permissions` list. Android NFC uses the normal `NFC` permission, with no runtime prompt or system scanning sheet. Keep a visible cancel action on screen.
+
+### Bluetooth Low Energy
+
+```rust,ignore
+Msg::Find => commands.ble_scan("180f", Msg::Found),
+Msg::Found(Ok(devices)) => s.devices = devices,
+Msg::Select(index) => commands.ble_connect(&s.devices[index], Msg::Link),
+Msg::Link(Ok(BleEvent::Connected(services))) => s.services = services,
+Msg::Read(attribute) => commands.ble_read(attribute, Msg::Value),
+Msg::Write(attribute, bytes) => commands.ble_write(attribute, bytes, Msg::Written),
+Msg::Watch(attribute) => commands.ble_subscribe(attribute, Msg::Watching),
+Msg::Link(Ok(BleEvent::Notification(attribute, value))) => s.changed(attribute, value.0),
+Msg::StopWatching(attribute) => commands.ble_unsubscribe(attribute, Msg::Stopped),
+Msg::Leave => commands.ble_close(),
+```
+
+Pass a 16-, 32- or canonical 128-bit service UUID. Scans last five seconds and return up to 64 distinct `BleDevice`s, not persistent addresses. Ask the user to choose a device; its name isn't proof of identity. A new scan, connection, close or background transition invalidates the previous results.
+
+`ble_connect` delivers `Result<BleEvent, RadioError>` repeatedly. `Connected` includes `BleService`s and their `BleCharacteristic`s. Compare canonical UUIDs with `ble_uuid("2a19")` and use the characteristic's `attribute` handle, not its UUID, for operations. Check `readable`, `writable` and `notifiable`. Reads return `Vec<u8>`; writes and subscription changes return `()`, all wrapped in `Result`. Wait for the previous operation to finish. Unsubscribe before reading a subscribed characteristic. The connection's first error is terminal; discard its handles. `ble_close` cancels pending work, ends subscriptions and disconnects.
+
+### NFC Data Exchange Format
+
+```rust,ignore
+Msg::Read => commands.read_ndef(Msg::Records),
+Msg::Records(Ok(records)) => {
+    s.text = records.iter().find_map(NdefRecord::as_text).map(str::to_owned);
+}
+Msg::ConfirmedReplace => commands.write_ndef(vec![NdefRecord::text("Hello")], Msg::Written),
+Msg::Cancel => commands.cancel_ndef(),
+```
+
+Use one already formatted NDEF tag you own. Read returns the records of one message; `as_text` recognizes UTF-8 Text RTD. For other records use `tnf`, `kind`, `id` and `payload`. Treat all inputs as untrusted; don't log payloads or open links automatically. Writing **replaces the entire message**. Confirm first. `Ok(())` means the platform acknowledged the write. Cancellation or a lost connection cannot undo a write already sent.
+
+Handle `RadioError` in each reply: for example, `Unavailable` for missing hardware, iOS simulator or absent configuration, `Disabled` for a radio that's off, `Denied` for access restrictions, `Busy`, `Timeout` or `Cancelled`. Stop both services on leaving the relevant page. Backgrounding cancels active work; Android also ends reader mode on pause. Nothing restarts automatically.
+
+In `Tester`, use `app.take_radio_requests()` to inspect `EffectKind::Radio` and `app.answer(&effect, Reply::Radio(…))` for synthetic results. Reuse the connect effect for `RadioReply::Bluetooth` notifications and a final `Err(RadioError::Disconnected)`. See the [headless tests](../crates/rust-native-phone-core/tests/radios.rs).
+
+## Background location and geofences
+
+A session continues a walk the user started while the app was open. A geofence reports entry and exit without a continuous session. Neither changes `v.watch_location`. The [Gallery example](../examples/gallery/src/background_location.rs) uses `Tester` and a sample garden, so you can try both without sharing a location.
+
+Enable only what the app uses. Omit `UIBackgroundModes` and `background-location` for geofences alone. Omit the Always description and `geofencing` for sessions alone. On Android both options include coarse and fine permissions; only geofencing adds `ACCESS_BACKGROUND_LOCATION`.
+
+```toml
+[package.metadata.phone.ios.info-plist]
+NSLocationWhenInUseUsageDescription = "Show where you are on your walk."
+UIBackgroundModes = ["location"]
+NSLocationAlwaysAndWhenInUseUsageDescription = "Tell you when you enter or leave a garden you chose, even when the app is closed."
+
+[package.metadata.phone.android]
+background-location = true
+geofencing = true
+```
+
+Install one app-wide handler. It doesn't ask for permission or start anything.
+
+```rust,ignore
+App::new(state, view, update).on_background_location(Msg::LocationEvent)
+
+// In update, in response to separate user actions:
+Msg::Check => commands.background_location_status(Msg::Status),
+Msg::StartWalk => commands.start_background_location(Msg::Status),
+Msg::EndWalk => commands.stop_background_location(Msg::Status),
+Msg::AskAlways => commands.request_background_location_permission(Msg::Status),
+Msg::WatchGarden => {
+    let circle = Geofence::new("garden", Coordinate::new(51.5, -0.1), 200.0);
+    match circle {
+        Ok(fence) => commands.monitor_geofence(fence, Msg::Status),
+        Err(error) => s.problem = Some(error.to_string()),
+    }
+}
+Msg::RemoveGarden => commands.stop_geofence("garden", Msg::Status),
+Msg::Status(Ok(status)) => {
+    s.permission = status.permission;
+    s.walking = status.updating;
+    s.regions = status.geofences;
+}
+Msg::Status(Err(error)) => s.problem = Some(error.to_string()),
+Msg::LocationEvent(event) => match event {
+    BackgroundLocationEvent::Position(point) => s.position = Some(point),
+    BackgroundLocationEvent::Entered(id) => s.inside = Some(id),
+    BackgroundLocationEvent::Exited(_) => s.inside = None,
+    BackgroundLocationEvent::Stopped => s.walking = false,
+    BackgroundLocationEvent::Failed(error) => {
+        s.problem = Some(error.to_string());
+        commands.background_location_status(Msg::Status);
+    }
+}
+```
+
+1. Explain the feature, then obtain foreground access first with `location` or `watch_location`. Check `BackgroundLocationPermission`: `NotDetermined`, `Denied`, `WhenInUse` or `Always`. Checking never prompts.
+2. For a walk, offer Start and Stop. Start only in the foreground. `WhenInUse` is enough. iOS shows its location indicator. Android uses a location foreground service with an ongoing notification and a Stop action. Request notification permission separately with `request_notification_permission` before starting on Android 13+. A blocked notification or channel gives `NotificationsDisabled` on Android.
+3. For a geofence, explain why access is needed outside a walk. Ask for the upgrade separately. Android 10 asks directly; Android 11+ opens app settings, where the user can select **Permissions → Location → Allow all the time**. Android 9 already covers background access. iOS may defer or suppress a repeated upgrade prompt. Check the returned snapshot and recheck on return to the app. A completed request doesn't mean the user agreed.
+4. Monitor only after explicit consent, with `Always` and precise location. Use `background_location_status` to list registered names even when no session is running. Stop each region separately; stopping the walk leaves geofences in place. Use opaque names, not addresses. `Busy` means a registration is pending or a name is taken. `Limit`, `InvalidRegion`, `Denied` and `Unavailable` distinguish capacity, bad input, authorization and service or configuration failures.
+
+In `Tester`, answer with `app.reply(Reply::BackgroundLocation(Ok(status)))` or an error. Send `app.background_location_event(BackgroundLocationEvent::Entered("garden".into()))` even before the first tap to test cold delivery.
 
 ## Styling and drawing
 
@@ -438,6 +739,85 @@ Try this with your own public client settings on Gallery's Sign-in and preferenc
 
 On a computer, `Tester` supports both platforms' controls and replies. `take_sign_ins()` returns the pending requests. For a browser request, copy `state` from its URL into a test callback and `answer` with `Reply::BrowserSignIn(Ok(BrowserLink(link)))`.
 
+## Biometrics
+
+Use local authentication to ask the phone to verify its owner before an action. Opt in on each platform. Add the Android permission to any you already declare. Reinstall `cargo-phone` when upgrading: it removes biometric permissions contributed by AndroidX from apps that haven't requested them.
+
+```toml
+[package.metadata.phone.ios.info-plist]
+NSFaceIDUsageDescription = "Verify the device owner before showing a private note."
+
+[package.metadata.phone.android]
+permissions = ["android.permission.USE_BIOMETRIC"]
+```
+
+`AuthenticationPolicy::BiometricsOnly` requires Face ID or Touch ID on iOS, or a strong (Class 3) biometric on Android. `BiometricsOrDeviceCredential` also accepts the device passcode, PIN, pattern or password. It can succeed **without** a biometric enrolled. Check the same policy you intend to use.
+
+```rust,ignore
+// In update, with s.prompt: Option<AuthenticationId>
+let policy = AuthenticationPolicy::BiometricsOnly;
+match msg {
+    Msg::Check => commands.authentication_availability(policy, Msg::Availability),
+    Msg::Availability(result) => s.available = result.is_ok(),
+    Msg::ShowNote => {
+        s.prompt = Some(commands.authenticate(policy, "Show the private note", Msg::Verified));
+    }
+    Msg::Verified(result) => {
+        s.prompt = None;
+        s.show_note = result.is_ok();
+    }
+    Msg::Leave => {
+        s.show_note = false;
+        if let Some(id) = s.prompt.take() {
+            commands.cancel_authentication(id);
+        }
+    }
+}
+```
+
+Both messages carry `Result<(), AuthenticationError>`. The availability check never prompts or verifies anyone. Call `authenticate` after a user action with a nonblank, localized reason. LocalAuthentication on iOS and AndroidX BiometricPrompt on Android own the prompt and retries. `NotConfigured` means the app didn't opt in. `NotEnrolled`, `LockedOut`, `Denied` and `Unavailable` describe different failures. iOS may report disabled Face ID access as `Unavailable`. Don't silently retry with a weaker policy.
+
+User dismissal returns `Cancelled`; a system interruption can return `Interrupted`. An overlapping prompt returns `Busy`. Cancelling by id suppresses the message, including a late success. See [Gallery → Biometrics](../examples/gallery/src/biometrics.rs) for both policies. In `Tester`, use `reply(Reply::AuthenticationAvailability(Ok(())))` for a check and `reply(Reply::Authentication(Err(AuthenticationError::LockedOut)))` for a failed prompt. `take_authentications()` lets you inspect and `answer` them individually.
+
+## Purchases and subscriptions
+
+Update `cargo-phone` alongside the framework, configure your products in the stores, then opt in:
+
+```toml
+[package.metadata.phone]
+purchases = true
+```
+
+This links the Swift-only StoreKit 2 API on iOS and includes Google Play Billing 9.2.1 on Android. The Play library supplies its billing permission. Without the setting the commands report `StoreError::Unsupported`. Gallery’s **Purchases and subscriptions** page only reads the catalog or owned items after a tap. Its sample identifiers need not exist in a store; it can't start checkout.
+
+Register `app.on_purchase_update(Msg::Updates)` at launch, even if checkout is on a different screen. Use the same verification path for purchases returned directly, in updates and after a restore. In `update`:
+
+```rust,ignore
+Msg::Prices => commands.store_products(ProductKind::Subscription, ["sample.studio"], Msg::Products),
+Msg::Buy(option) => commands.purchase(&option, Msg::Checkout),
+Msg::Refresh => commands.owned_purchases(Msg::Owned),
+Msg::Restore => commands.restore_purchases(Msg::Owned),
+```
+
+`Products(Result<Vec<StoreProduct>, StoreError>)` contains the available options. Use `ProductKind::OneTime` for consumables and permanent unlocks. Query up to 20 IDs of one kind at a time. Show the store's localized `name` and `price`, and explain the subscription `period` (for example `P1M` means one month). Play can return multiple base plans for one product; keep the selected option. Checkout looks it up again. Refresh stale prices on `ProductUnavailable`.
+
+`Checkout(Result<PurchaseOutcome, StoreError>)` distinguishes `Cancelled`, `Pending`, `Purchased(purchase)` and, on iOS, `Unverified(purchase)`. Pending payments and Ask to Buy can complete outside the app. Don't retry checkout automatically.
+
+`Updates` and `Owned` take `Result<Vec<Purchase>, StoreError>`. Updates can repeat and aren't a replacement for a full refresh. StoreKit listens for transactions and replays unfinished work. Play listens for changes and queries purchases on resume. `owned_purchases` reads current StoreKit entitlements or Play purchases (including pending and suspended items). Reserve `restore_purchases` for a Restore button: it also calls `AppStore.sync()` on iOS, which can prompt for authentication. Consumed items aren't restored.
+
+### Verification and delivery
+
+**No client result grants access.** Check `PurchaseState`, then send `purchase.proof` over an authenticated connection to your server. Never log proofs or put store credentials in an app. Match `PurchaseProof` variants inside `ios!` or `android!` as appropriate:
+
+- `StoreKit { signed_transaction, verified, .. }`: reject a failed local check. Verify the signed JWS with Apple's App Store Server Library and check the app, environment, product, transaction, quantity, expiry and revocation. `ios! { commands.subscription_status("sample.studio", Msg::Owned); }` returns the group's latest transactions, including inactive plans. `subscription` distinguishes subscribed, grace period, billing retry, expiration and revocation when available.
+- `Play { token, acknowledged }`: verify the purchase token with the Google Play Developer API for your package and products. Check payment and subscription state, quantities and linked replacements. Play's renewal flag and `Suspended` are hints. `NotRenewing` doesn't mean expired. Use the server for grace, pause, hold and expiry dates.
+
+Bind purchases to the authenticated account and record delivery idempotently. Multiple Play items can share one token; check and deliver them together. Reconcile renewals, refunds and revocations with the store servers. Never grant or finish pending, rejected or revoked purchases.
+
+Only **after verification and durable delivery**, call `commands.finish_purchase(&purchase, Msg::Finished)` to finish an unfinished StoreKit transaction or acknowledge an unacknowledged Play purchase. For a Play consumable use `commands.consume_purchase` instead, inside `android!`. Prefer server-side Play acknowledgement or consumption when available; don't do both. Acknowledge within Play's deadline (normally three days after payment completes). Both commands return `Err(StoreError::NotFinishable)` immediately for ineligible local states; if queued, `Finished(Result<(), StoreError>)` reports the native result. Reconcile failures before retrying and don't deliver twice.
+
+Test without accounts using `Tester::take_store_requests` and `answer` with `Reply::Store(StoreReply::…)`. Inject delayed transactions with `purchase_update`. See the [synthetic flows](../crates/rust-native-phone-core/tests/purchases.rs).
+
 ## Pictures from the web
 
 Give `v.image` an address that starts with `https://`:
@@ -454,6 +834,46 @@ v.image(&user.picture_url)
 A quiet background shows until the picture arrives, and stays if it doesn't. Set the size, so the page doesn't move. Without a height, a picture keeps its own proportions once it is there.
 
 Pictures load in the background, shrink to the size they are shown at, and stay in memory while there is room. Rows that scroll away stop loading theirs. Like other answers, pictures aren't saved on the phone, so they load again after a restart.
+
+## Audio and video
+
+Add `features = ["media"]` to the `rust-native-phone` dependency. For bundled files set `assets = "assets"` under `[package.metadata.phone]`. The player uses AVPlayer on iOS and MediaPlayer on Android. Nothing plays or contacts a server until you call `play`.
+
+```rust
+use rust_native_phone::{Commands, MediaEvent, MediaSource, View};
+use std::time::Duration;
+
+enum Msg { Play, Pause, Jump, Playback(MediaEvent) }
+
+fn view(last: &Option<MediaEvent>, v: &mut View<Msg>) {
+    v.video("clip", MediaSource::asset("sunrise.mp4"), Msg::Playback)
+        .height(200.0)
+        .accessibility("Sunrise over rolling hills");
+    v.button("Play", Msg::Play);
+    v.button("Pause", Msg::Pause);
+    v.button("Go to 3 seconds", Msg::Jump);
+    if let Some(event) = last {
+        v.label(format!("{} seconds", event.position.as_secs()));
+    }
+}
+
+fn update(last: &mut Option<MediaEvent>, msg: Msg, commands: &mut Commands<Msg>) {
+    match msg {
+        Msg::Play => commands.play("clip"),
+        Msg::Pause => commands.pause("clip"),
+        Msg::Jump => commands.seek("clip", Duration::from_secs(3)),
+        Msg::Playback(event) => *last = Some(event),
+    }
+}
+```
+
+For audio, replace the video with `v.audio("clip", MediaSource::asset("sample.m4a"), Msg::Playback);`. Use `MediaSource::file(path)` for an absolute path the app can read, or `MediaSource::https(url)` for a trusted HTTPS URL without embedded credentials. The server sees the request, including any query string. Check links from other people. Neither player needs microphone or photo permissions.
+
+Give each player a unique, nonempty key. Commands target the mounted player after rendering. Seeking before play sets the start position. `MediaEvent` reports `position`, `duration` (`None` if unknown) and `state`: `Loading`, `Playing`, `Paused`, `Completed` or `Failed(MediaError)`. Expect progress about four times a second during playback. Play again to replay or retry. Label the video and provide accessible buttons, a transcript or captions as appropriate.
+
+The system can pause playback when the app leaves the foreground, another app needs audio or headphones disconnect. Resume explicitly. Removing the player or changing its source releases it. Pause it yourself when keeping it mounted behind a different screen.
+
+Try **Audio and video** in Gallery. The clips are an original silent sunrise and a low-volume noise signal. **Error** opens a deliberately missing file. `Tester::media(key)` inspects a player, `take_effects()` records commands, and `media_event(key, event)` delivers a snapshot without opening the file.
 
 ## Photos
 
@@ -483,6 +903,37 @@ fs::copy(photo.path(), files::folder().join("avatar.jpg"))?;
 ```
 
 To upload it, send `fs::read(photo.path())?` as the `body` of a request.
+
+## Documents
+
+Let the user choose files or save a new copy. No storage permission or manifest setting is needed. Try **Documents** in [Gallery](../examples/gallery/src/documents.rs): save two text samples locally, then open them together.
+
+```rust,ignore
+// In update
+Msg::Open => {
+    let picker = DocumentPicker::new(["text/plain", "application/pdf"])
+        .expect("valid MIME types")
+        .multiple();
+    commands.pick_documents(picker, Msg::Opened);
+}
+Msg::Save => {
+    let file = DocumentExport::new("notes.txt", "text/plain", "Notes\n")
+        .expect("small text file");
+    commands.export_document(file, Msg::Saved);
+}
+Msg::Opened(Ok(files)) => s.files = files,
+Msg::Saved(Ok(())) => s.status = "Saved".into(),
+Msg::Opened(Err(DocumentError::Cancelled)) | Msg::Saved(Err(DocumentError::Cancelled)) => {}
+Msg::Opened(Err(error)) | Msg::Saved(Err(error)) => s.status = error.to_string(),
+```
+
+`DocumentPicker::default()` accepts any one file. `new` takes concrete MIME types without parameters. Skip `.multiple()` for one selection. Filters help the user browse; check the bytes yourself before using them. For dynamic names, types and data, handle the constructors’ `Result` rather than calling `expect`.
+
+`Opened` receives `Result<Vec<Document>, DocumentError>`. Each `document.path()` points to a private temporary copy, not the original. Keep the `Document` alive while reading it. Dropping the last clone removes the copy. To keep one, use `commands.run` to copy it to `files::folder()` under a name you choose. Treat `document.name()` as an untrusted display label, never a path.
+
+Android uses the system’s Open and Create Document actions and streams `content:` URIs through `ContentResolver`. iOS coordinates reads while the selected URL’s security scope is open. It exports a staged copy using the suggested name’s extension, so match the extension to the MIME type. `Saved` receives `Result<(), DocumentError>`; neither platform returns a permanent grant or destination path.
+
+Use `Tester::reply` with `Reply::Documents(Ok(vec![Document::new("notes.txt", path)]))` or `Reply::DocumentExported(Err(DocumentError::Cancelled))`. Test files passed to `Document::new` aren’t deleted. `take_document_requests()` lets you inspect the requests and `answer` each by token.
 
 ## Notifications
 
@@ -705,6 +1156,72 @@ Msg::Feed(StreamEvent::Finished | StreamEvent::Failed(_)) => {
 
 In `Tester`, answer the same stream with `Reply::Response(Ok(Response { status: 200, headers: vec![], body: vec![] }))`, then `Reply::Chunk(b"data: hello\n\n".to_vec())` and `Reply::Done`. Use `take_requests` and `answer` to interleave requests or simulate a late reply after cancellation. [Journey](../examples/journey/src/live_updates.rs) shows how to stop a feed when leaving its screen.
 
+## Async tasks
+
+Add `"async"` to the `features` of your `rust-native-phone` dependency. `spawn` polls a future on shared Tokio workers, then wakes the UI thread and sends the returned message to `update`. It needs no app-owned runtime.
+
+```rust
+Msg::Start => {
+    s.task = Some(commands.spawn(async move {
+        rust_native_phone::sleep(Duration::from_secs(3)).await;
+        Msg::Loaded(load().await)
+    }));
+}
+Msg::Stop => {
+    if let Some(id) = s.task.take() {
+        commands.cancel_task(id);
+    }
+}
+Msg::Loaded(result) => {
+    s.task = None;
+    s.result = Some(result);
+}
+```
+
+Keep the `TaskId` if you want to cancel. A future and its message must be `Send + 'static`. Move owned inputs into the future, not a reference to app state. Carry failures in the message, for example `Loaded(Result<Data, LoadError>)`. For slow blocking code, use `commands.run` instead.
+
+Cancellation suppresses even an answer waiting in the inbox. The future is dropped when it next yields. Tasks belong to the running app, not to a page. Cancel on Back or in `on_lifecycle` if the work should stop there. In a test, `app.wait_for_wake(timeout)` waits for a worker and processes the inbox. `app.receive()` drains it without waiting.
+
+## Background jobs
+
+Use this for a short refresh the OS can start even if your app isn't open. Enable the `"background-jobs"` Cargo feature (includes `"async"`) and set `background-jobs = true` under `[package.metadata.phone]`. Update `cargo-phone` along with the library. Register one worker at module scope:
+
+```rust
+use rust_native_phone::{JobContext, JobError, background_job};
+
+background_job!(refresh);
+
+async fn refresh(job: JobContext) -> Result<(), JobError> {
+    let data = load().await.map_err(|_| JobError::Failed)?;
+    std::fs::write(job.folder.join("summary"), data).map_err(|_| JobError::Failed)
+}
+```
+
+In `update`, call `commands.schedule_job(Duration::from_secs(900), Msg::Scheduled)` or `commands.cancel_job(Msg::Cancelled)`. Both answers are `Result<(), JobError>`. Scheduling replaces the pending request. `Ok(())` means the OS accepted it, not that the refresh happened. The delay is the earliest start, not an alarm. `Unavailable`, `Denied` and `Rejected` distinguish missing configuration, restrictions and a refused request.
+
+`App::on_background_job(Msg::Finished)` reports the worker's result in the same process. Save results in `job.folder`, the app's private files directory. A cold Android start runs the worker **without** `main`, an Activity or the UI. Don't use `files::folder()`, platform storage or UI APIs from the worker. Check `job.deadline` and yield regularly. The framework gives it 20 seconds at most; the OS can stop it earlier (`Expired`). Cancelling active work reports `Cancelled`.
+
+On iOS, `cargo-phone` adds the `fetch` background mode and a bundle-scoped `BGTaskScheduler` identifier. Android uses `JobScheduler` with a service protected by `BIND_JOB_SERVICE`, not a foreground service. Neither asks for notification permission. In `Tester`, answer the request with `app.reply(Reply::Job(Ok(())))` and separately deliver the outcome with `app.background_job(Err(JobError::Expired))`.
+
+## WebSockets
+
+Set `websockets = true` under `[package.metadata.phone]` to include OkHttp on Android. Without it Android reports `SocketError::Unavailable`. iOS uses `URLSession` without another dependency. Use `wss://` with normal certificate checks. Redirects, embedded credentials and fragments aren't supported.
+
+```rust
+Msg::Connect => {
+    s.socket = Some(commands.web_socket(&s.address, Msg::Socket));
+}
+Msg::Socket(SocketEvent::Opened) => {
+    if let Some(id) = s.socket {
+        commands.send_socket(id, SocketMessage::Text("Hello".into()));
+    }
+}
+Msg::Socket(SocketEvent::Message(message)) => s.last = Some(message),
+Msg::Socket(SocketEvent::Closed { .. } | SocketEvent::Failed(_)) => s.socket = None,
+```
+
+Wait for `Opened` before sending text or `SocketMessage::Binary(bytes)`. `commands.close_socket(id)` requests a normal close and keeps listening for a final `Closed { code, reason }` or `Failed(error)`. `commands.cancel_socket(id)` aborts without another message. For several connections, take `app.take_sockets()` in a test and use `app.answer(&socket, Reply::WebSocket(event))` for each event.
+
 ## Commands
 
 `update` asks for effects through `commands`. Answers come back as messages.
@@ -716,19 +1233,28 @@ In `Tester`, answer the same stream with `Reply::Response(Ok(Response { status: 
 | `stream_lines(request, Msg::Feed)` | Get the status and headers, then one message per line |
 | `cancel_request(id)` | Stop a fetch or stream without another message |
 | `run(move \|\| Msg::Done(work()))` | Do slow work on another thread |
+| `spawn`, `cancel_task` | Run or cancel an async task in this process |
+| `schedule_job`, `cancel_job` | Ask the OS to run a short refresh, or cancel it |
+| `web_socket`, `send_socket`, `close_socket`, `cancel_socket` | Exchange messages on a secure WebSocket |
 | `sender()` | Get a handle for sending messages from any thread, for sockets and sync loops |
 | `after(delay, Msg::Tick)` | Wait |
 | `haptic(Haptic::Success)` | Tap the user's finger |
+| `play(key)`, `pause(key)`, `seek(key, position)` | Control an audio or video player (`media` feature) |
 | `appearance(Appearance::System)` | Follow the system again after forcing light or dark mode |
 | `notify(notification, Msg::Allowed)`, `cancel_notification("id")` | Show a notification now or later, or take it back |
 | `notification_permission`, `request_notification_permission`, `register_push` | Check permission, ask for it, or register for remote notifications |
 | `pick_photo(Msg::Photo)`, `take_photo(Msg::Photo)` | Get a photo from the user's library or camera |
+| `pick_documents(picker, Msg::Opened)`, `export_document(file, Msg::Saved)` | Import selected files or save a copy |
 | `location_permission(Msg::Permission)`, `location(timeout, Msg::Position)` | Check permission or get one position |
+| `ble_scan`, `ble_connect`, `ble_read`, `ble_write`, `ble_subscribe`, `ble_unsubscribe`, `ble_close` | Discover and use a foreground Bluetooth LE accessory |
+| `read_ndef`, `write_ndef`, `cancel_ndef` | Read or replace one NFC tag's NDEF message |
 | `copy`, `paste`, `share`, `open_url` | Work with other apps |
 | `open_web_page`, `sign_in_with_browser` | Show a page or start an OAuth authorization code flow |
 | `sign_in_with_apple`, `apple_credential_state`, `sign_in_with_google` | Use Apple on iOS or Google Credential Manager on Android |
+| `authentication_availability`, `authenticate`, `cancel_authentication` | Check, request or cancel [local authentication](#biometrics) |
 | `read_preference(key, Msg::Loaded)` | Read a typed value saved by this app |
 | `focus("name")`, `hide_keyboard()` | Move the keyboard to the field with that key, or close it |
+| `accessibility_focus("article")`, `announce("Saved")` | Request screen reader focus or an announcement |
 | `scroll_to("day-14")` | Bring a keyed child or list row into view |
 | `toast("Saved")` | Show a short message, only in Android builds |
 
@@ -813,6 +1339,60 @@ let database = Connection::open(files::folder().join("app.db"))?;
 Open it in `main`, keep the connection in the state and use it in `update`. Move slow queries to `commands.run`, with a connection of their own. The database isn't encrypted, so keep passwords in `secrets`.
 
 The app gets about 1.7 MB larger for each processor type. `cargo phone check ios` then needs a Mac, because SQLite is written in C.
+
+## Rebuilds, previews and inspection
+
+`cargo phone run --watch` rebuilds, installs and restarts the app when a file changes. It reports the time through installation, not time to first frame. Editing existing `.rs` files reuses Cargo package metadata and already scaled icons. Cargo still checks dependencies and rebuilds changed code. Adding or removing files, changing a manifest or editing resources refreshes the project.
+
+Try [Gallery](../examples/gallery/src/devtools.rs) from this workspace with a matching version of `cargo-phone`:
+
+```sh
+cargo phone run ios -p gallery --preview buttons --watch --reload --inspect
+cargo phone run android -p gallery --preview choices --inspect
+```
+
+`buttons` opens just the native Buttons controls with three presses. Tap **Filled**, edit a label in `pages.rs` and save. After the new app starts, the count should still be four. Without `--preview`, Gallery restores the same counter only if you left the Buttons page open. `choices` opens Switches and pickers with sample values and no reload hook.
+
+`--inspect` prints the Rust view tree to the local run console when its structure or reported layout changes. Match input lines such as `#4 Press` to the numbered views. Indentation shows parents; `keyed` means a key exists. Text, key strings, accessibility labels, input values and message contents stay out of this report.
+
+Register a separate `App` factory for each preview. Names take 1–64 ASCII letters, digits, hyphens or underscores. Use the main app's state and message types, but give it its own sample state, view and update function. Only the selected app runs its launch hooks. Code in `main` before `run` still executes, and commands issued by the preview are **real**. Use local sample data and keep service calls out of preview setup and updates. Unknown names show the available previews instead of starting the main app.
+
+```rust
+use rust_native_phone::{App, Commands, View};
+
+enum Msg { Add, Restore(u8) }
+
+fn view(n: &u8, v: &mut View<Msg>) {
+    v.label(format!("Count: {n}"));
+    v.button("Add", Msg::Add);
+}
+
+fn update(n: &mut u8, msg: Msg, _: &mut Commands<Msg>) {
+    *n = match msg {
+        Msg::Add => n.saturating_add(1),
+        Msg::Restore(value) => value,
+    };
+}
+
+fn main() {
+    let app = App::new(0, view, update);
+    #[cfg(debug_assertions)]
+    let app = app.preview("counter", || {
+        App::new(3, view, update).on_reload(
+            |n| Some(vec![1, *n]),
+            |bytes| match bytes {
+                [1, n] => Some(Msg::Restore(*n)),
+                _ => None,
+            },
+        )
+    });
+    rust_native_phone::run(app);
+}
+```
+
+`--reload` requires `--watch` and `on_reload` on the **selected** app. After each render, the first function chooses up to 4096 bytes of non-sensitive state. Use a format version (here `1`) and save only what you need, never tokens, passwords, user input or a dump of the whole model. Return `None` to clear the checkpoint. Changed bytes are written to the app's private cache, not sent to the computer. After a restart the second function can reject the bytes with `None`, or return a message sent after `on_start` and before the first render.
+
+In debug tests, `Tester::preview(app, "counter")` returns `None` for unknown names. `tester.inspect()` returns the redacted tree. `tester.reload(new_app)` constructs a new tester, passing the selected bytes in memory without touching disk.
 
 ## Running on an iOS simulator
 
@@ -911,22 +1491,52 @@ Install the distribution certificate with its private key in Keychain. Install a
 
 ## Limits
 
+Async tasks and sockets don't keep an app alive. Cancellation can't undo side effects or interrupt blocking code. WebSockets carry complete messages up to 1 MiB. Android checks incoming size after OkHttp assembles the message and closes connections when the Activity is destroyed. Reconnect in the app if needed.
+
+Background refresh supports one pending, one-shot job per app. The OS may defer it indefinitely, particularly on simulators, after force-quitting or when background refresh is disabled. Android jobs don't survive reboot. A process kill can prevent a completion message. There is no automatic retry.
+
+Developer tools require debug assertions and a debug `run`; `--release` rejects `--preview`, `--inspect` and `--reload`. Options are compiled into the installed debug app, not received over a socket. Reopening that build keeps them active. Run again without the flags to replace it. A new watch session ignores the old checkpoint. The cache can be evicted and is not secure storage. Reload restarts the process, not in-process code swapping: native focus, scrolling, pending work and unsaved state are lost. Inspection shows up to 200 declared views, including unmounted rows, not native frames or pixels. On desktop use `Tester`; native previews require the normal phone build tools.
+
+Local authentication doesn't identify an app account, sign in to a server or protect a key or saved secret. Success only means the phone accepted the requested policy. Android requires API 28 or newer, and API 30 for device credential fallback. On older supported versions AndroidX can return `Indeterminate` for a check; the prompt can still be attempted. Lockout may only be reported when prompting.
+
+One document picker at a time. Imports are all or nothing, up to 32 files and 64 MiB total. Exports take up to 8 MiB in memory. No folders, editing in place or resuming after process death. iOS needs a known file type. Providers can refuse access or leave a partial file after a failed save.
+
+Bluetooth is foreground LE central only: one filtered scan or connection and one outstanding GATT operation. Writes require a response and are limited to 512 bytes or the platform's lower limit. No classic Bluetooth, advertising, background restoration or automatic reconnect. NFC supports one foreground NDEF session, not tag formatting, locking, card emulation or raw card protocols. The tag must be writable and have enough space. Physical hardware and system permissions are required. `Tester` exercises messages, not radio behavior.
+
+Purchases need iOS 15+ or a compatible Google Play Store and a configured app catalog. The framework exposes regular one-time options and standard subscription plans, not promotional offer selection, installments, rentals, preorders, Apple non-renewing subscriptions or plan switching. Store updates aren't background jobs or complete purchase histories. Your server verifies transactions and maintains entitlements.
+
+HTTPS links require a verified website association for normal browser handoff. Verification can be cached, and the user's settings may keep links in the browser. Neither `Tester` nor a matching URL proves verification or authenticates the sender. Host wildcards, ports, credentials in URLs, dot segments, encoded path separators and arbitrary path globs aren't supported.
+
 Browser sign-in supports custom-scheme redirects with a query, not HTTPS redirects or a fragment. Restart sign-in if the system kills the app. Android needs a browser with Custom Tabs and a Google credential provider for Google sign-in. The framework doesn't exchange authorization codes or validate tokens for your server.
 
 The phone may combine repeated response headers. Streaming is for UTF-8 text with lines up to 1 MiB. The app handles SSE fields, event boundaries and reconnection. A stream can time out when the server goes quiet or stop when the phone suspends the app.
 
 Grids create all their cells up front. Use lists for thousands of items. Calendar bounds are whole days, not times of day. Menus are flat lists of commands.
 
+Window measurements describe the app window, not a sheet, pane or individual view. Safe area excludes the keyboard and app bars. Android reports the maximum window bounds as the screen size; the OS can restrict that area. Split views rebuild their native stacks when switching layouts. Keep selection and edits in Rust, not in native scroll position or focus.
+
 Motion applies to individual stack children, not entire navigation, sheet or list transitions. Resizing scales the view’s contents while it moves. Animated numbers are signed 32-bit integers; use a separate label for units.
+
+Screen readers decide whether to move focus or speak a hint, value or announcement. Focus a visible keyed element, not a container or an offscreen list row. Native controls with multiple internal accessibility elements may expose them separately. `Tester` checks requests and properties, not spoken output or the native traversal order.
 
 Pinned bars and draggable sheets are direct children of `v.layers`. Use one bar per edge. Drag the sheet by its handle, not by its scrolling content. `Tester` checks placement and events, not pixel positions or gesture physics.
 
 Live Activities support one Swift attributes type per app and ActivityKit's 4 KB data limit. The app supplies the widget and any server for APNs updates. Android ongoing notifications don't start a background service.
 
-Location is foreground only. Maps don't provide routing or offline tile downloads. There is no video support yet. Push doesn't run Rust work in the background or send notifications from a server for you. Rows can't be reordered by dragging. Translations don't handle plural rules or change the language of system UI.
+Drags carry one in-app reference, not files, clipboard data or items from other apps. Reordering is by dropping on a visible row in the same section, not between sections or into an empty list. There is no guaranteed edge autoscroll. A context menu or long press takes precedence over lifting that surface. A scroll view can claim a swipe along its scrolling axis. Use a separate surface for gestures that compete with controls or scrolling.
+
+Playback is foreground only. No background service, lock screen controls, DRM or picture in picture. Codec support, buffering and seek precision depend on the phone and source. Use uncompressed Android assets such as `.mp4` and `.m4a`; `content://` and `file://` URLs aren't file paths. Recreating the Android activity resets the native player. iOS leaves the audio category alone, so the default respects silent mode.
+
+Background location isn't a general background worker. A session doesn't restart after process death. Removing the Android task stops the session. The OS can delay or drop fixes and crossings, especially with power saving, disabled location services, force quit or restricted background access. Allow for store review of background uses.
+
+The framework supports 20 circles, 1–100,000 m subject to the device limit. iOS counts other monitored regions too, needs Background App Refresh for monitoring and accepts one registration at a time. Android uses `LocationManager` proximity alerts, not Play services. Its list reflects saved registrations with live pending intents, not a system query. Recheck after reboot or permission changes and let the user restore missing regions.
+
+When the OS delivers a crossing before a window or activity exists, the framework saves up to 32 recent transitions locally for the next UI launch. It doesn't start a Rust worker or save a trail of positions. Delivery isn't guaranteed or exactly once.
+
+Maps don't provide routing or offline tile downloads. Push doesn't run Rust work in the background or send notifications from a server for you. Translations don't handle plural rules or change the language of system UI.
 
 Fonts take one face per asset, not a font collection. Stack corners shape the background, not a crop for child views. Gradients have two colors. Blur isn't a way to hide sensitive data. Android backdrop blur doesn't capture separate windows or `SurfaceView` content. Drawings have one accessibility label and no hit testing per shape. The headless tester checks properties and messages, not pixels.
 
 ## How it works
 
-`rust-native-phone-core` turns the view function into a tree and finds what changed. `rust-native-phone-ios` applies the changes to UIKit through `objc2` in Rust. Only Live Activities need the optional Swift bridge to ActivityKit. `rust-native-phone-android` sends changes through JNI to a Kotlin layer that owns the activity, Material views and platform services. `cargo-phone` builds that layer into each app using the Android Gradle plugin's built-in Kotlin support.
+`rust-native-phone-core` turns the view function into a tree and finds what changed. `rust-native-phone-ios` applies the changes to UIKit through `objc2` in Rust. Live Activities and purchases use optional Swift bridges to ActivityKit and StoreKit 2. `rust-native-phone-android` sends changes through JNI to a Kotlin layer that owns the activity, Material views and platform services. `cargo-phone` builds that layer into each app using the Android Gradle plugin's built-in Kotlin support.

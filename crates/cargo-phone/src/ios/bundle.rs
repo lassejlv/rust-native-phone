@@ -10,7 +10,6 @@ use serde_json::json;
 use super::{Mode, Xcode, simulated_entitlements};
 use crate::{
     config::{Extension, Plist},
-    icon::AppIcon,
     project::Project,
     shell,
 };
@@ -32,6 +31,7 @@ pub(super) fn entitlements(
             Mode::Store => &ios.store_entitlements,
         };
         merge(&mut grants, overrides)?;
+        project.config.associate_domains(&mut grants)?;
     }
     for reserved in [
         "application-identifier",
@@ -267,7 +267,10 @@ pub(super) fn catalog(
     let catalog = bundle.with_extension("xcassets");
     let set = catalog.join("AppIcon.appiconset");
     fs::create_dir_all(&set)?;
-    AppIcon::open(&project.dir.join(icon))?.save_catalog_icon(&set.join("icon.png"))?;
+    project
+        .icons
+        .open(&project.dir.join(icon))?
+        .save_catalog_icon(&set.join("icon.png"))?;
     let version = json!({"version":1,"author":"xcode"});
     fs::write(
         catalog.join("Contents.json"),

@@ -6,9 +6,11 @@
 mod android;
 mod config;
 mod create;
+mod devtools;
 mod doctor;
 mod icon;
 mod ios;
+mod links;
 mod project;
 mod shell;
 mod watch;
@@ -53,6 +55,15 @@ enum Command {
         /// Build and open it again whenever a file changes
         #[arg(short, long)]
         watch: bool,
+        /// Restart with the app's explicit debug checkpoint after each rebuild
+        #[arg(long, requires = "watch", conflicts_with = "release")]
+        reload: bool,
+        /// Run a named native component preview instead of the main app
+        #[arg(long, conflicts_with = "release", value_parser = devtools::preview_name)]
+        preview: Option<String>,
+        /// Print the debug view tree when its structure or layout changes
+        #[arg(long, conflicts_with = "release")]
+        inspect: bool,
     },
     /// Build the app for the platforms this computer can build for
     Build {
@@ -113,6 +124,8 @@ enum Submit {
 
 #[derive(Debug, Clone, Args)]
 struct BuildArgs {
+    #[arg(skip)]
+    devtools: devtools::Options,
     /// Build optimized code
     #[arg(short, long)]
     release: bool,
@@ -152,10 +165,14 @@ fn execute(command: Command) -> Result<()> {
         Command::New { path, id } => create::app(&path, id.as_deref()),
         Command::Run {
             platform,
-            build,
+            mut build,
             on,
             watch,
+            reload,
+            preview,
+            inspect,
         } => {
+            build.devtools = devtools::Options::new(reload, preview, inspect)?;
             let package = build.package.as_deref();
             let on = on.as_deref();
             let platform = platform.map_or_else(running_platform, Ok)?;

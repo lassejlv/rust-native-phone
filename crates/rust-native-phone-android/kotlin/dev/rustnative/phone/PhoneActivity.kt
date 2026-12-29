@@ -19,6 +19,8 @@ class PhoneActivity : AppCompatActivity() {
         super.onCreate(null)
         host = Host(this)
         Native.start(host)
+        WorkDelivery.attach(host)
+        BackgroundLocation.attach(this)
         if (savedInstanceState == null) open(intent)
     }
 
@@ -41,9 +43,13 @@ class PhoneActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         Account.resumed()
+        host.radios.resume()
+        Purchases.resumed(this)
+        BackgroundLocation.resumed(this)
     }
 
     override fun onPause() {
+        host.radios.pause()
         Account.paused()
         super.onPause()
     }
@@ -52,6 +58,7 @@ class PhoneActivity : AppCompatActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         Photos.result(this, requestCode, resultCode, data)
+        Documents.result(this, requestCode, resultCode, data)
     }
 
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
@@ -63,6 +70,8 @@ class PhoneActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         Notifications.decided(this, requestCode, grantResults.isNotEmpty())
         host.locationDecided(requestCode)
+        host.radios.permission(requestCode, grantResults)
+        BackgroundLocation.decided(this, requestCode)
     }
 
     override fun onStart() {
@@ -73,12 +82,14 @@ class PhoneActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        host.radios.stop()
         (application as? PushProvider)?.foreground = false
         if (!isChangingConfigurations) Native.lifecycle(false)
         super.onStop()
     }
 
     override fun onDestroy() {
+        BackgroundLocation.detach(this)
         host.close()
         super.onDestroy()
     }

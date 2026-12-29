@@ -8,24 +8,31 @@ use crate::{
     state::{Crate, Msg, Page, State},
 };
 
-pub fn app(s: &State, v: &mut View<Msg>) {
-    v.navigation(Msg::Back, |nav| {
-        nav.screen("Gallery", |v| {
-            v.list(|list| {
-                list.section("", |rows| {
-                    for page in Page::ALL {
-                        rows.row(page.title(), |v| {
-                            v.label(page.title());
-                        })
-                        .chevron()
-                        .on_tap(Msg::Open(page));
-                    }
-                })
-                .footer(format!("Opened {} times", s.times_opened));
-            });
-        })
-        .large_title();
+fn home(s: &State, nav: &mut rust_native_phone::NavigationBuilder<Msg>) {
+    nav.screen("Gallery", |v| {
+        v.list(|list| {
+            list.section("", |rows| {
+                for page in Page::ALL {
+                    rows.row(page.title(), |v| {
+                        v.label(page.title());
+                    })
+                    .chevron()
+                    .on_tap(Msg::Open(page));
+                }
+            })
+            .footer(format!("Opened {} times", s.times_opened));
+        });
+    })
+    .large_title();
+}
 
+pub fn app(s: &State, v: &mut View<Msg>) {
+    if s.open == Some(Page::Adaptive) {
+        crate::adaptive::view(s.metric, v, |nav| home(s, nav));
+        return;
+    }
+    v.navigation(Msg::Back, |nav| {
+        home(s, nav);
         let Some(page) = s.open else { return };
         if matches!(page, Page::Calendar | Page::Scrolling | Page::Menus) {
             crate::controls::screen(page, &s.controls, nav);
@@ -33,6 +40,7 @@ pub fn app(s: &State, v: &mut View<Msg>) {
         }
         let screen = nav.screen(page.title(), |v| match page {
             Page::LongList => long_list(s, v),
+            Page::Reorder => s.gestures.list(v),
             Page::Layers => crate::layers::view(&s.layers, v),
             Page::Search => search(s, v),
             Page::Photos => photos(s, v),
@@ -77,19 +85,33 @@ fn content(page: Page, s: &State, v: &mut View<Msg>) {
         Page::Choices => choices(s, v),
         Page::Progress => progress(s, v),
         Page::Motion => s.motion.view(v),
+        Page::Gestures => s.gestures.view(v),
+        Page::Accessibility => s.accessibility.view(v),
         Page::Dialogs => dialogs(s, v),
         Page::Translations => crate::translations::view(&s.translations, v),
         Page::Phone => phone(s, v),
+        Page::Links => crate::links::view(&s.links, v),
         Page::Push => crate::push::view(&s.push, v),
         Page::Activities => crate::activities::view(&s.activities, v),
         Page::Account => crate::account::view(&s.account, v),
+        Page::Biometrics => s.biometrics.view(v),
+        Page::Purchases => s.purchases.view(v),
         Page::Haptics => haptics(s, v),
         Page::Network => network(s, v),
         Page::Streaming => s.streaming.view(v),
+        Page::Work => s.work.view(v),
+        Page::WebSocket => s.web_socket.view(v),
         Page::Camera => camera(s, v),
+        Page::Media => s.media.view(v),
+        Page::Documents => crate::documents::view(&s.documents, v),
         Page::Native => native_views(v),
         Page::Maps => crate::maps::view(&s.maps, v),
+        Page::Bluetooth => s.radios.bluetooth(v),
+        Page::Nfc => s.radios.nfc(v),
+        Page::BackgroundLocation => s.background_location.view(v),
         Page::LongList
+        | Page::Adaptive
+        | Page::Reorder
         | Page::Layers
         | Page::Search
         | Page::Photos
@@ -159,7 +181,7 @@ fn text(v: &mut View<Msg>) {
         .accessibility("Mountains at dusk");
 }
 
-fn buttons(s: &State, v: &mut View<Msg>) {
+pub(crate) fn buttons(s: &State, v: &mut View<Msg>) {
     v.label(format!("Pressed {} times", s.presses));
     v.button("Filled", Msg::Press);
     v.button("Tonal", Msg::Press).style(ButtonStyle::Tonal);
@@ -200,7 +222,7 @@ fn inputs(s: &State, v: &mut View<Msg>) {
     ));
 }
 
-fn choices(s: &State, v: &mut View<Msg>) {
+pub(crate) fn choices(s: &State, v: &mut View<Msg>) {
     v.toggle("Airplane mode", s.airplane, Msg::Airplane);
     v.divider();
     v.label(format!("Volume {:.0}", s.volume));

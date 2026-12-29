@@ -151,6 +151,10 @@ impl Tree {
         }
         let nodes = drafts
             .into_iter()
+            .map(|mut draft| {
+                draft.resolve_actions();
+                draft
+            })
             .zip(parents)
             .map(|(draft, parent)| Node {
                 element: draft.element,
@@ -201,6 +205,8 @@ impl<'tree> OldChildren<'tree> {
         let tree = self.tree;
         let is_same_kind = |node: &Node| match (&node.element, &draft.element) {
             (Element::Sheet(old), Element::Sheet(new)) => old.full_screen == new.full_screen,
+            #[cfg(feature = "media")]
+            (Element::Media(old), Element::Media(new)) => old == new,
             (old, new) => mem::discriminant(old) == mem::discriminant(new),
         };
         if self.sorted.is_none()

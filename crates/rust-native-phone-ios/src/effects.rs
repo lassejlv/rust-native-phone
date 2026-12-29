@@ -33,6 +33,9 @@ pub(crate) fn perform(backend: &Uikit, effect: Effect, mtm: MainThreadMarker) {
     match effect.kind {
         EffectKind::Dialog(dialog) => show_dialog(backend, token, &dialog, mtm),
         EffectKind::Haptic(haptic) => play(haptic, mtm),
+        EffectKind::Announce(text) => crate::accessibility::announce(&text),
+        #[cfg(feature = "media")]
+        EffectKind::Media(key, command) => crate::media::control(&key, command),
         EffectKind::Appearance(mode) => {
             use objc2_ui_kit::UIUserInterfaceStyle;
             use rust_native_phone_core::Appearance;
@@ -58,6 +61,11 @@ pub(crate) fn perform(backend: &Uikit, effect: Effect, mtm: MainThreadMarker) {
         EffectKind::OpenUrl(url) => open_url(token, &url, mtm),
         EffectKind::OpenWebPage(url) => crate::account::web_page(backend, token, &url, mtm),
         EffectKind::SignIn(request) => crate::account::sign_in(backend, token, request, mtm),
+        EffectKind::AuthenticationAvailability(policy) => crate::biometrics::check(token, policy),
+        EffectKind::Authenticate { policy, reason } => {
+            crate::biometrics::authenticate(token, policy, &reason)
+        }
+        EffectKind::CancelAuthentication(id) => crate::biometrics::cancel(id),
         EffectKind::ReadPreference(key) => {
             reply(token, Reply::Preference(crate::account::preference(&key)))
         }
@@ -65,16 +73,30 @@ pub(crate) fn perform(backend: &Uikit, effect: Effect, mtm: MainThreadMarker) {
         EffectKind::Fetch(request) => network::fetch(token, &request, false),
         EffectKind::StreamLines(request) => network::fetch(token, &request, true),
         EffectKind::CancelRequest(id) => network::cancel(id),
+        EffectKind::WebSocket(operation) => crate::socket::perform(token, operation),
+        #[cfg(feature = "background-jobs")]
+        EffectKind::ScheduleJob(delay) => {
+            reply(token, Reply::Job(crate::background::schedule(delay, mtm)))
+        }
+        #[cfg(feature = "background-jobs")]
+        EffectKind::CancelJob => reply(token, Reply::Job(crate::background::cancel())),
         EffectKind::Notify(notification) => notifications::show(token, notification),
         EffectKind::Activity(operation) => crate::activity::perform(token, &operation),
+        EffectKind::Store(request) => crate::purchases::perform(token, &request),
         EffectKind::CancelNotification(id) => notifications::cancel(&id),
         EffectKind::NotificationPermission => push::permission(token),
         EffectKind::RequestNotificationPermission => push::request_permission(token),
         EffectKind::RegisterPush { at_launch } => push::register(at_launch),
         EffectKind::PickPhoto => photos::pick(token, mtm),
         EffectKind::TakePhoto => photos::take(token, mtm),
+        EffectKind::PickDocuments(request) => crate::documents::pick(token, &request, mtm),
+        EffectKind::ExportDocument(export) => crate::documents::export(token, export, mtm),
         EffectKind::LocationPermission => crate::location::permission(token, mtm),
         EffectKind::Location(timeout) => crate::location::once(token, timeout, mtm),
+        EffectKind::Radio(request) => crate::radios::perform(token, request, mtm),
+        EffectKind::BackgroundLocation(operation) => {
+            crate::background_location::perform(token, operation, mtm)
+        }
         EffectKind::After(delay) => {
             let time = DispatchTime::try_from(delay).unwrap_or(DispatchTime::NOW);
             let scheduled = DispatchQueue::main().after(time, move || reply(token, Reply::Done));

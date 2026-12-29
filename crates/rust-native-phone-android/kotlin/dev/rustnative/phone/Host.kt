@@ -37,8 +37,11 @@ internal class Host(private val activity: AppCompatActivity) {
     }
 
     private val elements = SparseArray<Element>()
+    private val sockets = Sockets()
     private val locationService = lazy { Locations(activity) }
     private val locations by locationService
+    private val biometricService = lazy { Biometrics(activity) }
+    val radios = Radios(activity)
     private val changedLists = linkedSetOf<ListElement>()
     private val sheets = linkedSetOf<Presentation>()
     private val dialogs = mutableListOf<AlertDialog>()
@@ -100,12 +103,14 @@ internal class Host(private val activity: AppCompatActivity) {
             "layers" -> LayersElement(this, id)
             "drag_sheet" -> DragSheetElement(this, id)
             "map" -> mapElement(this, id)
+            "media" -> MediaElement(this, id, node.getJSONObject("element"))
             "scroll", "horizontal_scroll" -> ScrollElement(this, id, kind == "horizontal_scroll")
             "grid" -> GridElement(this, id)
             "list" -> ListElement(this, id)
             "section" -> SectionElement(this, id)
             "list_row" -> RowElement(this, id)
             "navigation" -> NavigationElement(this, id)
+            "split" -> SplitElement(this, id)
             "screen" -> ScreenElement(this, id)
             "action" -> ActionElement(this, id)
             "tabs" -> TabsElement(this, id)
@@ -116,8 +121,10 @@ internal class Host(private val activity: AppCompatActivity) {
         }
         elements.put(id, element)
         if (id == ROOT) {
+            val page = (element as PageElement).page
+            page.windowObserver = WindowObserver(activity, page)
             activity.setContentView(
-                requireNotNull(element.view()),
+                page,
                 LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
             )
         }
@@ -125,8 +132,10 @@ internal class Host(private val activity: AppCompatActivity) {
     }
 
     private fun applyNode(element: Element, node: JSONObject) {
+        element.accessibility?.reset()
         element.applyCommon(node.getJSONObject("common"))
         element.apply(node.getJSONObject("element"))
+        element.accessibility = Accessibility.apply(element, node.getJSONObject("common"))
         element.applyMotion(node.getJSONObject("common").optJSONObject("motion"))
     }
 
@@ -146,6 +155,7 @@ internal class Host(private val activity: AppCompatActivity) {
         val shown = ArrayList<Element>(ids.size)
         for (child in ids) {
             val found = elements[child] ?: continue
+            if (found is MediaElement && found.view() == null) continue
             if (found is Presentation) sheets.add(found) else shown.add(found)
         }
         element.setChildren(shown)
@@ -187,6 +197,22 @@ internal class Host(private val activity: AppCompatActivity) {
         element.view()?.post(element::focus)
     }
 
+    fun accessibilityFocus(id: Int) {
+        val element = elements[id] ?: return
+        main.post {
+            if (elements[id] === element) Accessibility.focus(element)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    fun announce(text: String) {
+        activity.window.decorView.announceForAccessibility(text)
+    }
+
+    fun media(id: Int, command: Int, millis: Long) {
+        (elements[id] as? MediaElement)?.control(command, millis)
+    }
+
     fun scrollTo(container: Int, child: Int) {
         when (val element = elements[container]) {
             is ScrollElement -> elements[child]?.view()?.let(element::reveal)
@@ -196,6 +222,10 @@ internal class Host(private val activity: AppCompatActivity) {
 
     /** The activity is going away. The app's state lives on in Rust. */
     fun close() {
+        WorkDelivery.detach(this)
+        sockets.stop()
+        if (biometricService.isInitialized()) biometricService.value.close()
+        radios.stop()
         if (locationService.isInitialized()) locations.close()
         for (i in 0 until elements.size()) elements.valueAt(i).stopMotion()
         sheets.forEach { it.close() }
@@ -206,8 +236,13 @@ internal class Host(private val activity: AppCompatActivity) {
     }
 
     fun wake() {
-        main.post(Native::wake)
+        main.post(WorkDelivery::wake)
     }
+
+    fun socketOpen(token: Int, url: String) = sockets.open(token, url)
+    fun socketSend(token: Int, text: Boolean, bytes: ByteArray) = sockets.send(token, text, bytes)
+    fun socketClose(token: Int, abort: Boolean) = sockets.close(token, abort)
+    fun refreshJob(delay: Long): Int = RefreshService.request(activity, delay)
 
     fun dialog(token: Int, props: String) {
         val dialog = JSONObject(props)
@@ -271,6 +306,8 @@ internal class Host(private val activity: AppCompatActivity) {
 
     fun openWebPage(url: String): Boolean = Account.openPage(activity, url)
 
+    fun store(token: Int, request: String) = Purchases.perform(activity, token, request)
+
     fun browserSignIn(token: Int, url: String, redirect: String) =
         Account.browser(activity, token, url, redirect)
 
@@ -310,6 +347,14 @@ internal class Host(private val activity: AppCompatActivity) {
 
     fun ongoingProgress(id: String): Int = Ongoing.progress(activity, id)
 
+    fun pickDocuments(token: Int, types: Array<String>, multiple: Boolean) {
+        Documents.pick(activity, token, types, multiple)
+    }
+
+    fun exportDocument(token: Int, name: String, mime: String, bytes: ByteArray) {
+        Documents.export(activity, token, name, mime, bytes)
+    }
+
     fun pickPhoto(token: Int) {
         Photos.pick(activity, token)
     }
@@ -318,7 +363,14 @@ internal class Host(private val activity: AppCompatActivity) {
         Photos.take(activity, token)
     }
 
+    fun localAuthentication(token: Int, credential: Boolean, reason: String?) =
+        biometricService.value.request(token, credential, reason)
+
+    fun cancelAuthentication(token: Int) = biometricService.value.cancel(token)
+
     fun locationPermission(token: Int) = locations.permission(token)
+    fun radio(token: Int, request: String) = radios.perform(token, JSONObject(request))
+    fun backgroundLocation(token: Int, props: String) = BackgroundLocation.perform(activity, token, props)
     fun location(token: Int, timeout: Long) = locations.once(token, timeout)
     fun watchLocation(enabled: Boolean) = locations.watch(enabled)
     fun locationDecided(request: Int) {

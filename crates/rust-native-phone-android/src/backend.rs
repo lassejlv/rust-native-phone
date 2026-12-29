@@ -178,6 +178,18 @@ impl Backend for Views {
         });
     }
 
+    fn accessibility_focus(&self, id: NodeId) {
+        call(|env, host| {
+            env.call_method(
+                host,
+                jni_str!("accessibilityFocus"),
+                jni_sig!("(I)V"),
+                &[java_id(id)],
+            )?;
+            Ok(())
+        });
+    }
+
     fn scroll_to(&self, container: NodeId, child: NodeId) {
         call(|env, host| {
             env.call_method(
@@ -257,6 +269,17 @@ fn send_text(
 fn perform(env: &mut Env<'_>, host: &JObject<'_>, effect: &Effect) -> Result<()> {
     let token = effect.token.cast_signed();
     match &effect.kind {
+        #[cfg(feature = "media")]
+        EffectKind::Media(key, command) => crate::media::control(env, host, key, *command)?,
+        EffectKind::Store(request) => {
+            let props = env.new_string(json(request))?;
+            env.call_method(
+                host,
+                jni_str!("store"),
+                jni_sig!("(ILjava/lang/String;)V"),
+                &[JValue::Int(token), JValue::Object(&props)],
+            )?;
+        }
         EffectKind::Dialog(dialog) => {
             let props = env.new_string(json(dialog))?;
             env.call_method(
@@ -275,6 +298,7 @@ fn perform(env: &mut Env<'_>, host: &JObject<'_>, effect: &Effect) -> Result<()>
             send_text(env, host, jni_str!("appearance"), name.trim_matches('"'))?;
         }
         EffectKind::Copy(text) => send_text(env, host, jni_str!("copy"), text)?,
+        EffectKind::Announce(text) => send_text(env, host, jni_str!("announce"), text)?,
         EffectKind::Share(text) => send_text(env, host, jni_str!("share"), text)?,
         EffectKind::Toast(text) => send_text(env, host, jni_str!("toast"), text)?,
         EffectKind::Paste => {
@@ -299,12 +323,64 @@ fn perform(env: &mut Env<'_>, host: &JObject<'_>, effect: &Effect) -> Result<()>
                 .z()?;
             reply(effect, Reply::Flag(opened));
         }
+        EffectKind::AuthenticationAvailability(policy)
+        | EffectKind::Authenticate { policy, .. } => {
+            let credential = match policy {
+                rust_native_phone_core::AuthenticationPolicy::BiometricsOnly => false,
+                rust_native_phone_core::AuthenticationPolicy::BiometricsOrDeviceCredential => true,
+            };
+            let reason = if let EffectKind::Authenticate { reason, .. } = &effect.kind {
+                env.new_string(reason)?
+            } else {
+                JString::null()
+            };
+            env.call_method(
+                host,
+                jni_str!("localAuthentication"),
+                jni_sig!("(IZLjava/lang/String;)V"),
+                &[
+                    JValue::Int(token),
+                    JValue::Bool(credential),
+                    JValue::Object(&reason),
+                ],
+            )?;
+        }
+        EffectKind::CancelAuthentication(id) => {
+            env.call_method(
+                host,
+                jni_str!("cancelAuthentication"),
+                jni_sig!("(I)V"),
+                &[JValue::Int(id.cast_signed())],
+            )?;
+        }
+        EffectKind::BackgroundLocation(operation) => {
+            let props = env.new_string(json(operation))?;
+            env.call_method(
+                host,
+                jni_str!("backgroundLocation"),
+                jni_sig!("(ILjava/lang/String;)V"),
+                &[JValue::Int(token), JValue::Object(&props)],
+            )?;
+        }
         EffectKind::LocationPermission => {
             env.call_method(
                 host,
                 jni_str!("locationPermission"),
                 jni_sig!("(I)V"),
                 &[JValue::Int(token)],
+            )?;
+        }
+        EffectKind::Radio(request) => {
+            if let Err(error) = request.validate() {
+                reply(effect, Reply::Radio(Err(error)));
+                return Ok(());
+            }
+            let props = env.new_string(json(request))?;
+            env.call_method(
+                host,
+                jni_str!("radio"),
+                jni_sig!("(ILjava/lang/String;)V"),
+                &[JValue::Int(token), JValue::Object(&props)],
             )?;
         }
         EffectKind::Location(timeout) => {
@@ -318,6 +394,17 @@ fn perform(env: &mut Env<'_>, host: &JObject<'_>, effect: &Effect) -> Result<()>
         }
         EffectKind::Fetch(request) => fetch(env, host, token, request, false)?,
         EffectKind::StreamLines(request) => fetch(env, host, token, request, true)?,
+        EffectKind::WebSocket(operation) => crate::socket::perform(env, host, token, operation)?,
+        #[cfg(feature = "background-jobs")]
+        EffectKind::ScheduleJob(delay) => reply(
+            effect,
+            Reply::Job(crate::background::request(env, host, Some(*delay))?),
+        ),
+        #[cfg(feature = "background-jobs")]
+        EffectKind::CancelJob => reply(
+            effect,
+            Reply::Job(crate::background::request(env, host, None)?),
+        ),
         EffectKind::CancelRequest(id) => {
             env.call_method(
                 host,
@@ -430,6 +517,8 @@ fn perform(env: &mut Env<'_>, host: &JObject<'_>, effect: &Effect) -> Result<()>
                 .i()?;
             reply(effect, Reply::OngoingProgress(u8::try_from(progress).ok()));
         }
+        EffectKind::PickDocuments(request) => crate::documents::pick(env, host, token, request)?,
+        EffectKind::ExportDocument(export) => crate::documents::export(env, host, token, export)?,
         EffectKind::PickPhoto | EffectKind::TakePhoto => {
             let method = match effect.kind {
                 EffectKind::PickPhoto => jni_str!("pickPhoto"),

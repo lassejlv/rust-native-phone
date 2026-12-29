@@ -33,7 +33,7 @@ unsafe extern "C" {
     fn main(argc: c_int, argv: *const *const c_char) -> c_int;
 }
 
-fn runtime() -> Option<Rc<Runtime<Views>>> {
+pub(crate) fn runtime() -> Option<Rc<Runtime<Views>>> {
     RUNTIME.with(|cell| cell.get().cloned())
 }
 
@@ -67,7 +67,14 @@ pub fn run<S: 'static, M: 'static>(app: App<S, M>) {
 
 /// Refer to everything the JVM looks up by name, so the linker keeps it.
 fn keep_exports() {
+    #[cfg(feature = "background-jobs")]
     hint::black_box([
+        crate::background::Java_dev_rustnative_phone_Native_startJob as *const (),
+        crate::background::Java_dev_rustnative_phone_Native_stopJob as *const (),
+        crate::background::Java_dev_rustnative_phone_Native_jobResult as *const (),
+    ]);
+    hint::black_box([
+        crate::socket::Java_dev_rustnative_phone_Native_socketBytes as *const (),
         crate::animation::Java_dev_rustnative_phone_Native_motionFrame as *const (),
         Java_dev_rustnative_phone_Native_start as *const (),
         Java_dev_rustnative_phone_Native_input as *const (),
@@ -76,6 +83,7 @@ fn keep_exports() {
         Java_dev_rustnative_phone_Native_response as *const (),
         Java_dev_rustnative_phone_Native_chunk as *const (),
         Java_dev_rustnative_phone_Native_lifecycle as *const (),
+        crate::adaptive::Java_dev_rustnative_phone_Native_window as *const (),
         Java_dev_rustnative_phone_Native_position as *const (),
         Java_dev_rustnative_phone_Native_link as *const (),
         Java_dev_rustnative_phone_Native_notificationPermission as *const (),
@@ -127,10 +135,35 @@ extern "system" fn Java_dev_rustnative_phone_Native_input<'local>(
     content: JString<'local>,
 ) {
     env.with_env(|env| -> Result<()> {
+        if (90..=95).contains(&slot) {
+            if let Some(runtime) = runtime() {
+                let item = text(env, &content)?;
+                let event = crate::gestures::input(
+                    &runtime.renderer().tree(),
+                    id.cast_unsigned(),
+                    slot,
+                    kind,
+                    number,
+                    item.as_deref(),
+                );
+                if let Some(event) = event {
+                    runtime.send(event);
+                }
+            }
+            return Ok(());
+        }
         let Some(slot) = slot_from(slot) else {
             return Ok(());
         };
         let value = match kind {
+            #[cfg(feature = "media")]
+            140..=146 => {
+                let duration = text(env, &content)?;
+                let Some(event) = crate::media::snapshot(kind, number, duration.as_deref()) else {
+                    return Ok(());
+                };
+                Value::Media(event)
+            }
             1 => Value::Text(text(env, &content)?.unwrap_or_default()),
             2 => Value::Bool(number != 0.0),
             3 => Value::Number(number),
@@ -173,6 +206,9 @@ fn slot_from(code: jint) -> Option<Slot> {
         32 => Slot::NativeEvent,
         48 => Slot::TextLink,
         56 => Slot::Menu,
+        100 => Slot::AccessibilityAction,
+        #[cfg(feature = "media")]
+        140 => Slot::Media,
         _ => return None,
     })
 }
@@ -266,11 +302,38 @@ extern "system" fn Java_dev_rustnative_phone_Native_reply<'local>(
 ) {
     env.with_env(|env| -> Result<()> {
         let reply = match kind {
+            190..=195 => {
+                send(crate::background_location::event(
+                    token.cast_unsigned(),
+                    kind,
+                    &text(env, &content)?.unwrap_or_default(),
+                ));
+                return Ok(());
+            }
             1 => Reply::Cancelled,
             2 => Reply::Index(usize::try_from(index).unwrap_or(0)),
             3 => Reply::Text(text(env, &content)?),
             4 => Reply::Flag(index != 0),
             64 | 65 => crate::account::sign_in_reply(kind, index, text(env, &content)?),
+            110..=113 => crate::socket::event(kind, index, text(env, &content)?),
+            130 | 131 => crate::biometrics::reply(kind, text(env, &content)?.as_deref()),
+            150 | 151 => crate::documents::decode(kind, index, text(env, &content)?),
+            160 => Reply::Radio(
+                text(env, &content)?
+                    .and_then(|json| serde_json::from_str(&json).ok())
+                    .unwrap_or(Err(rust_native_phone_core::RadioError::Failed)),
+            ),
+            170 | 171 => {
+                use rust_native_phone_core::{StoreError, StoreReply};
+                let response = text(env, &content)?.unwrap_or_default();
+                let answer: StoreReply = serde_json::from_str(&response)
+                    .unwrap_or(StoreReply::Error(StoreError::Failed));
+                if kind == 171 {
+                    send(Event::PurchaseUpdate(answer.into_purchases()));
+                    return Ok(());
+                }
+                Reply::Store(answer)
+            }
             5 => {
                 let text = text(env, &content)?.unwrap_or_default();
                 Reply::Photo(match index {
@@ -420,8 +483,8 @@ extern "system" fn Java_dev_rustnative_phone_Native_link<'local>(
     link: JString<'local>,
 ) {
     env.with_env(|env| -> Result<()> {
-        if let Some(link) = text(env, &link)? {
-            send(Event::Link(link));
+        if let Some(event) = text(env, &link)?.and_then(Event::view_link) {
+            send(event);
         }
         Ok(())
     })

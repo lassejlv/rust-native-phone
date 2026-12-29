@@ -11,9 +11,17 @@ keywords = ["ios", "android", "mobile", "native", "ui"]
 categories = ["gui", "os::ios-apis"]
 
 [features]
+async = ["rust-native-phone-core/async"]
+background-jobs = [
+    "async", "rust-native-phone-core/background-jobs",
+    "rust-native-phone-ios/background-jobs", "rust-native-phone-android/background-jobs",
+]
 default = ["json"]
 # Reads and writes JSON in requests, through serde.
 json = ["rust-native-phone-core/json"]
+media = ["rust-native-phone-core/media", "rust-native-phone-ios/media", "rust-native-phone-android/media"]
+bluetooth = ["rust-native-phone-ios/bluetooth"]
+nfc = ["rust-native-phone-ios/nfc"]
 
 [dependencies]
 rust-native-phone-core.workspace = true

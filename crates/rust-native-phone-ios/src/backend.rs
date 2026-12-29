@@ -13,8 +13,7 @@ use objc2::{
 };
 use objc2_foundation::{NSArray, NSObject, NSString};
 use objc2_ui_kit::{
-    NSDirectionalEdgeInsets, NSLayoutConstraint, NSObjectUIAccessibility,
-    UIAccessibilityTraitButton, UIAccessibilityTraitImage, UIBarButtonItem,
+    NSDirectionalEdgeInsets, NSLayoutConstraint, NSObjectUIAccessibility, UIBarButtonItem,
     UIFontTextStyleHeadline, UIFontTextStyleLargeTitle, UIGestureRecognizer,
     UILayoutConstraintAxis, UIModalPresentationStyle, UINavigationController,
     UINavigationControllerDelegate, UINavigationItemLargeTitleDisplayMode, UIScrollView,
@@ -48,6 +47,7 @@ const ROW_PRIORITY: f32 = 240.0;
 /// The native side of one element.
 pub(crate) enum Mounted {
     Page(Retained<Page>),
+    Split(Retained<objc2_ui_kit::UISplitViewController>),
     Layers(Retained<LayersView>),
     DragSheet(Retained<Panel>),
     Navigation {
@@ -73,6 +73,8 @@ pub(crate) enum Mounted {
     },
     List(ListHost),
     Map(Retained<crate::map::MapHost>),
+    #[cfg(feature = "media")]
+    Media(crate::media::Player),
     Section,
     Row(RowHost),
     Control(Control),
@@ -82,6 +84,7 @@ impl Mounted {
     pub(crate) fn controller(&self) -> Option<&UIViewController> {
         match self {
             Self::Page(page) => Some(page),
+            Self::Split(controller) => Some(controller),
             Self::Navigation { controller, .. } => Some(controller),
             Self::Tabs { controller, .. } => Some(controller),
             _ => None,
@@ -90,7 +93,7 @@ impl Mounted {
 
     pub(crate) fn view(&self) -> Option<Retained<UIView>> {
         match self {
-            Self::Page(_) | Self::Navigation { .. } | Self::Tabs { .. } => {
+            Self::Page(_) | Self::Split(_) | Self::Navigation { .. } | Self::Tabs { .. } => {
                 self.controller().and_then(UIViewController::view)
             }
             Self::Stack { stack, .. } => Some(Retained::into_super(stack.clone())),
@@ -99,6 +102,8 @@ impl Mounted {
             Self::DragSheet(panel) => Some(panel.view()),
             Self::List(list) => Some(list.view()),
             Self::Map(map) => Some(Retained::into_super(map.clone())),
+            #[cfg(feature = "media")]
+            Self::Media(player) => player.view(),
             Self::Control(control) => Some(control.view()),
             Self::Action { .. } | Self::Section | Self::Row(_) => None,
         }
@@ -108,6 +113,7 @@ impl Mounted {
 /// Recognizes taps and long presses on views that aren't controls, once they are wanted.
 #[derive(Default)]
 pub(crate) struct Gestures {
+    extra: crate::gestures::Interactions,
     menu: RefCell<Option<crate::menus::ContextMenu>>,
     tap: RefCell<Option<Gesture>>,
     hold: RefCell<Option<Gesture>>,
@@ -119,7 +125,15 @@ struct Gesture {
 }
 
 impl Gestures {
-    pub(crate) fn set(&self, id: NodeId, view: &UIView, tap: bool, hold: bool, titles: &[String]) {
+    pub(crate) fn set(&self, id: NodeId, view: &UIView, element: &Element) {
+        let (tap, hold, titles) = match element {
+            Element::ListRow(row) => (false, row.holdable, &row.menu),
+            Element::Row(stack)
+            | Element::Column(stack)
+            | Element::Scroll(stack)
+            | Element::HorizontalScroll(stack) => (stack.tappable, stack.holdable, &stack.menu),
+            _ => return,
+        };
         if titles.is_empty() {
             if let Some(menu) = self.menu.take() {
                 menu.detach(view);
@@ -130,6 +144,7 @@ impl Gestures {
                 .get_or_insert_with(|| crate::menus::ContextMenu::attach(id, view));
         }
         let hold = hold && titles.is_empty();
+        let tap = tap && !element.gestures().is_some_and(|g| g.double_tap);
         for (gesture, wanted, make) in [
             (&self.tap, tap, Target::tap_recognizer as fn(&Target) -> _),
             (&self.hold, hold, Target::hold_recognizer),
@@ -148,6 +163,7 @@ impl Gestures {
                 gesture.recognizer.setEnabled(wanted);
             }
         }
+        self.extra.apply(id, view, element);
     }
 }
 
@@ -173,6 +189,7 @@ pub(crate) struct Uikit {
     changed_lists: RefCell<BTreeSet<NodeId>>,
     overlays: RefCell<Overlays>,
     focus: Cell<Option<NodeId>>,
+    accessibility: crate::accessibility::Overrides,
 }
 
 impl Uikit {
@@ -189,6 +206,7 @@ impl Uikit {
             changed_lists: RefCell::default(),
             overlays: RefCell::default(),
             focus: Cell::new(None),
+            accessibility: Default::default(),
         }
     }
 
@@ -556,6 +574,7 @@ impl Backend for Uikit {
         let mtm = self.mtm;
         let mounted = match &node.element {
             Element::Root(_) => Mounted::Page(self.root.clone()),
+            Element::Split => Mounted::Split(crate::adaptive::split(mtm)),
             Element::Screen(_) | Element::Tab(_) => {
                 Mounted::Page(Page::new(id, Backdrop::Page, mtm))
             }
@@ -591,6 +610,8 @@ impl Backend for Uikit {
             Element::Scroll(_) | Element::HorizontalScroll(_) => new_scroll(&node.element, mtm),
             Element::List(_) => Mounted::List(ListHost::new(mtm)),
             Element::Map(_) => Mounted::Map(crate::map::MapHost::new(mtm)),
+            #[cfg(feature = "media")]
+            Element::Media(media) => Mounted::Media(crate::media::Player::new(id, media, mtm)),
             Element::Section(_) => Mounted::Section,
             Element::ListRow(_) => Mounted::Row(RowHost::new(mtm)),
             _ => Mounted::Control(Control::new(id, node, tree, mtm)),
@@ -601,6 +622,7 @@ impl Backend for Uikit {
 
     fn update(&self, id: NodeId, node: &Node, tree: &Tree) {
         let Some(mounted) = self.get(id) else { return };
+        self.accessibility.reset(id);
         match (&*mounted, &node.element) {
             (Mounted::Page(page), _) => self.apply_page(page, node),
             (Mounted::DragSheet(panel), Element::DragSheet(props)) => panel.apply(props),
@@ -617,7 +639,7 @@ impl Backend for Uikit {
             (Mounted::Stack { stack, gestures }, Element::Column(props) | Element::Row(props)) => {
                 apply_stack(stack, props, matches!(node.element, Element::Row(_)));
                 apply_surface(stack, props);
-                gestures.set(id, stack, props.tappable, props.holdable, &props.menu);
+                gestures.set(id, stack, &node.element);
             }
             (
                 Mounted::Scroll {
@@ -634,37 +656,23 @@ impl Backend for Uikit {
                 );
                 scrolling::keyboard(scroll, props.dismiss_keyboard_on_drag);
                 apply_surface(scroll, props);
-                gestures.set(id, scroll, props.tappable, props.holdable, &props.menu);
+                gestures.set(id, scroll, &node.element);
             }
             (Mounted::List(list), Element::List(props)) => list.apply(id, props, self.mtm),
             (Mounted::Map(map), Element::Map(props)) => map.apply(props),
             (Mounted::Section, _) => self.mark_list(node.parent),
-            (Mounted::Row(row), Element::ListRow(props)) => row.apply(id, props),
+            (Mounted::Row(row), Element::ListRow(props)) => {
+                row.gestures.set(id, row.cell(), &node.element);
+                row.apply(props);
+            }
             (Mounted::Control(control), _) => control.apply(node),
             _ => {}
         }
         if let Some(view) = mounted.view().filter(|_| mounted.controller().is_none()) {
             self.apply_frame(id, &view, &node.common);
             view.setAlpha(node.common.opacity.unwrap_or(1.0).into());
-            if let Some(text) = &node.common.accessibility {
-                view.setAccessibilityLabel(Some(&NSString::from_str(text)), self.mtm);
-                // SAFETY: The traits are constants that UIKit sets before the app launches.
-                let traits = unsafe {
-                    match &node.element {
-                        Element::Image(_) | Element::Drawing(_) => Some(UIAccessibilityTraitImage),
-                        element => is_tappable(element).then_some(UIAccessibilityTraitButton),
-                    }
-                };
-                if let Some(traits) = traits {
-                    view.setIsAccessibilityElement(true, self.mtm);
-                    view.setAccessibilityTraits(traits, self.mtm);
-                }
-            }
         }
-        if let (Mounted::Row(row), Some(text)) = (&*mounted, &node.common.accessibility) {
-            row.cell()
-                .setAccessibilityLabel(Some(&NSString::from_str(text)), self.mtm);
-        }
+        self.accessibility.apply(id, node, &mounted);
         self.animations.apply(id, node, &mounted);
         let _ = tree;
     }
@@ -673,6 +681,9 @@ impl Backend for Uikit {
         let Some(mounted) = self.get(id) else { return };
         match &*mounted {
             Mounted::Page(page) => self.show_page(page, id, node, tree),
+            Mounted::Split(controller) => {
+                crate::adaptive::columns(controller, &self.controllers(node, tree));
+            }
             Mounted::Layers(layers) => {
                 self.adopt_controllers(id, node, tree);
                 layers.show(self, node, tree);
@@ -727,12 +738,15 @@ impl Backend for Uikit {
             }
             Mounted::List(_) => self.mark_list(id),
             Mounted::Map(map) => map.markers(self.stacked_views(node, tree)),
+            #[cfg(feature = "media")]
+            Mounted::Media(_) => {}
             Mounted::Section => self.mark_list(node.parent),
             Mounted::Action { .. } | Mounted::Control(_) => {}
         }
     }
 
     fn remove(&self, id: NodeId) {
+        self.accessibility.reset(id);
         self.animations.remove(id);
         let removed = self.mounted.borrow_mut().remove(&id);
         if let Some(Mounted::DragSheet(panel)) = removed.as_deref() {
@@ -771,6 +785,10 @@ impl Backend for Uikit {
     fn focus(&self, id: NodeId) {
         self.focus.set(Some(id));
         self.flush_focus();
+    }
+
+    fn accessibility_focus(&self, id: NodeId) {
+        crate::accessibility::focus(id);
     }
 
     fn scroll_to(&self, container: NodeId, child: NodeId) {
@@ -838,13 +856,6 @@ fn sheets(tree: &Tree) -> Vec<NodeId> {
     let mut found = Vec::new();
     visit(Tree::ROOT, tree, &mut found);
     found
-}
-
-fn is_tappable(element: &Element) -> bool {
-    matches!(
-        element,
-        Element::Column(stack) | Element::Row(stack) | Element::Scroll(stack) | Element::HorizontalScroll(stack) if stack.tappable
-    )
 }
 
 fn apply_action(item: &UIBarButtonItem, action: &Action) {

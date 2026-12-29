@@ -152,6 +152,7 @@ pub(crate) fn build(project: &Project, args: &BuildArgs) -> Result<PathBuf> {
 pub(crate) fn export(project: &Project, check: bool) -> Result<PathBuf> {
     let xcode = Xcode::find()?;
     let args = BuildArgs {
+        devtools: Default::default(),
         release: true,
         device: true,
         package: None,
@@ -179,6 +180,7 @@ fn build_bundle(
     let triple = mode.target();
     let place = mode.sdk();
     let mut cargo = project.cargo("rustc", triple);
+    args.devtools.configure(&mut cargo);
     if args.release {
         cargo.arg("--release");
     }
@@ -371,6 +373,9 @@ fn info_plist(project: &Project, mode: Mode, xcode: &Xcode) -> Result<Dictionary
         );
     }
     bundle::merge(&mut info, &config.ios.info_plist)?;
+    if config.background_jobs {
+        background_job_plist(&mut info, &config.id)?;
+    }
     if let Some(env) = entitlements(project, None, mode)?.get("aps-environment") {
         info.insert("RNPAPNsEnvironment".into(), env.clone());
     }
@@ -378,6 +383,27 @@ fn info_plist(project: &Project, mode: Mode, xcode: &Xcode) -> Result<Dictionary
         info.insert("NSSupportsLiveActivities".into(), true.into());
     }
     Ok(info)
+}
+
+fn background_job_plist(info: &mut Dictionary, id: &str) -> Result<()> {
+    let identifier = format!("{id}.rnp.refresh");
+    for (key, entry) in [
+        ("UIBackgroundModes", "fetch"),
+        ("BGTaskSchedulerPermittedIdentifiers", identifier.as_str()),
+    ] {
+        if !info.contains_key(key) {
+            info.insert(key.into(), Value::Array(Vec::new()));
+        }
+        let list = info
+            .get_mut(key)
+            .and_then(Value::as_array_mut)
+            .with_context(|| format!("`{key}` must be an array"))?;
+        if !list.iter().any(|value| value.as_string() == Some(entry)) {
+            list.push(entry.into());
+        }
+    }
+    info.insert("RNPBackgroundJobIdentifier".into(), identifier.into());
+    Ok(())
 }
 
 fn xcode_fields(version: &str) -> Result<(String, &str)> {
@@ -462,6 +488,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn registering_refresh_preserves_existing_background_modes_and_identifiers() -> Result<()> {
+        let mut info = Dictionary::new();
+        info.insert(
+            "UIBackgroundModes".into(),
+            Value::Array(vec!["remote-notification".into()]),
+        );
+        info.insert(
+            "BGTaskSchedulerPermittedIdentifiers".into(),
+            Value::Array(vec!["com.example.other".into()]),
+        );
+        background_job_plist(&mut info, "com.example.app")?;
+        background_job_plist(&mut info, "com.example.app")?;
+        assert_eq!(
+            info["UIBackgroundModes"],
+            Value::Array(vec!["remote-notification".into(), "fetch".into()])
+        );
+        assert_eq!(
+            info["BGTaskSchedulerPermittedIdentifiers"],
+            Value::Array(vec![
+                "com.example.other".into(),
+                "com.example.app.rnp.refresh".into()
+            ])
+        );
+        assert_eq!(
+            info["RNPBackgroundJobIdentifier"].as_string(),
+            Some("com.example.app.rnp.refresh")
+        );
+        info.insert("UIBackgroundModes".into(), "invalid".into());
+        assert!(background_job_plist(&mut info, "com.example.app").is_err());
+        Ok(())
+    }
+
+    #[test]
     fn discovers_full_xcodes_when_only_command_line_tools_are_selected() -> Result<()> {
         let apps = tempfile::tempdir()?;
         let full = apps.path().join("Xcode Beta.app/Contents/Developer");
@@ -487,8 +546,69 @@ mod tests {
     }
 
     #[test]
+    fn universal_links_extend_only_the_apps_associated_domains() -> Result<()> {
+        let mut project = Project {
+            icons: Default::default(),
+            package: "notes".into(),
+            version: "1.0".into(),
+            binary: "notes".into(),
+            dir: ".".into(),
+            target: "target".into(),
+            android_backend: None,
+            sources: Vec::new(),
+            config: crate::config::Config::parse(
+                &serde_json::json!({"phone": {
+                    "id": "com.example.notes",
+                    "https-links": [
+                        "https://notes.example.org/tasks/*",
+                        "https://notes.example.org/about",
+                        "https://help.example.org/*"
+                    ],
+                    "ios": {
+                        "device-entitlements": {
+                            "com.apple.developer.associated-domains": [
+                                "webcredentials:notes.example.org",
+                                "applinks:help.example.org"
+                            ]
+                        },
+                        "extensions": [{"name":"Widget","id":"com.example.notes.widget","folder":"widget"}]
+                    }
+                }}),
+                "notes",
+            )?,
+        };
+        let key = "com.apple.developer.associated-domains";
+        for mode in [Mode::Store, Mode::Simulator] {
+            assert_eq!(
+                entitlements(&project, None, mode)?[key],
+                Value::Array(vec![
+                    "applinks:notes.example.org".into(),
+                    "applinks:help.example.org".into()
+                ])
+            );
+        }
+        let device = entitlements(&project, None, Mode::Device)?;
+        let domains = device[key].as_array().unwrap();
+        assert_eq!(domains.len(), 3);
+        assert!(domains.contains(&"webcredentials:notes.example.org".into()));
+        assert!(domains.contains(&"applinks:notes.example.org".into()));
+        let ext = &project.config.ios.extensions[0];
+        assert!(!entitlements(&project, Some(ext), Mode::Store)?.contains_key(key));
+        project
+            .config
+            .ios
+            .device_entitlements
+            .insert(key.into(), true.into());
+        assert!(entitlements(&project, None, Mode::Device).is_err());
+        project.config.https_links.clear();
+        assert!(!entitlements(&project, None, Mode::Store)?.contains_key(key));
+        Ok(())
+    }
+
+    #[test]
     fn selects_entitlements_for_each_destination() -> Result<()> {
         let project = Project {
+            icons: Default::default(),
             package: "notes".into(),
             version: "1.0.0".into(),
             binary: "notes".into(),

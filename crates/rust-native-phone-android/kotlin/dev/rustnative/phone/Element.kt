@@ -22,6 +22,8 @@ internal abstract class Element(val host: Host, val id: Int) {
     abstract fun view(): View?
 
     open fun pressTarget(): View? = view()
+    open fun accessibilityTarget(): View? = pressTarget()
+    var accessibility: Accessibility? = null
     private var motion: MotionDriver? = null
 
     fun applyMotion(settings: JSONObject?) {
@@ -53,9 +55,6 @@ internal abstract class Element(val host: Host, val id: Int) {
     fun applyCommon(common: JSONObject) {
         val view = view() ?: return
         view.alpha = common.optDouble("opacity", 1.0).toFloat()
-        if (!common.isNull("accessibility")) {
-            view.contentDescription = common.getString("accessibility")
-        }
         width = size(common, "width")
         height = size(common, "height")
         layer = common.optJSONObject("layer")
