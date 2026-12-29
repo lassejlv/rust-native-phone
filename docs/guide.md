@@ -11,6 +11,7 @@
 | `v.icon(Icon::Star)` | A symbol |
 | `v.image("photo.png")`, `v.image(&user.picture_url)` | A picture from the assets folder, the web or a file |
 | `v.button("Save", Msg::Save)` | A button |
+| `v.apple_sign_in_button(Msg::Apple)` | Apple's localized sign-in button, on iOS |
 | `v.text_field(&s.name, Msg::Name)`, `v.text_area(…)` | Editable text |
 | `v.toggle("Wi-Fi", s.on, Msg::On)` | A switch |
 | `v.slider(s.volume, 0.0..=1.0, Msg::Volume)` | A slider |
@@ -104,6 +105,45 @@ Msg::Link(link) => { s.router.open(&link); }
 ```
 
 `open` puts home behind the new place, and returns `false` for links that don't match a route. Any app or website can send a link, so only open screens from one. Don't delete, send or buy anything until the user confirms. Web links that start with `https://` aren't supported yet.
+
+## Web pages and sign-in
+
+`commands.open_web_page("https://www.rust-lang.org", Msg::Opened)` opens Safari View Controller on iOS and a Custom Tab on Android. `Opened(bool)` says whether the page could be presented, not whether it loaded. This is for HTTPS pages the user reads. For sign-in, use the dedicated commands below.
+
+### Browser sign-in with PKCE
+
+Register a custom redirect such as `com.example.notes://login` with the provider. Set `scheme = "com.example.notes"` under `[package.metadata.phone]`. Make a fresh request on each press:
+
+```rust,ignore
+let request = OAuth::new(authorization_url, public_client_id, "com.example.notes://login", "openid email")?;
+commands.sign_in_with_browser(request, Msg::BrowserResult);
+```
+
+`OAuth::new` adds `response_type=code`, a random state and an S256 challenge. Extra provider parameters can go in the HTTPS authorization URL. The verifier stays in memory. iOS uses `ASWebAuthenticationSession`; Android uses a Custom Tab and consumes the matching link before `App::on_link`.
+
+`BrowserResult(Result<OAuthCallback, SignInError>)` gets the full `link`, decoded `code` and `verifier` only after the redirect and state match. Exchange the code with the same redirect URI and `code_verifier`. Never put a client secret in a phone app. A user dismissal returns `Cancelled`, an OAuth error `Denied`, and a mismatched or ambiguous answer `InvalidCallback`.
+
+### Apple and Google
+
+```rust,ignore
+// In view
+ios! { v.apple_sign_in_button(Msg::Apple); }
+android! { v.button("Sign in with Google", Msg::Google); }
+
+// In update, in the corresponding press handler
+ios! { commands.sign_in_with_apple(nonce, Msg::AppleResult); }
+android! { commands.sign_in_with_google(web_client_id, nonce, Msg::GoogleResult); }
+```
+
+Use a fresh nonce from your server or `sign_in_nonce()?`. Both commands pass the supplied string unchanged. Have your server verify the token's signature, issuer, audience, expiry and nonce before treating anyone as signed in. Don't print the link, code, verifier or tokens.
+
+On iOS, enable Sign in with Apple for the app ID and sign with a provisioning profile that includes it. `AppleResult(Result<AppleCredential, SignInError>)` carries the user identifier, identity token, authorization code and any shared name and email. Apple may only send those details once. Keep the user identifier and call `commands.apple_credential_state(user, Msg::AppleState)` on later launches. The result is `Authorized`, `Revoked`, `NotFound`, `Transferred` or a service error.
+
+On Android, register the app's package and signing certificate with Google. Pass the **web** client ID for your server, not the Android client ID. `GoogleResult(Result<GoogleCredential, SignInError>)` carries the ID token returned by Credential Manager. Reinstall `cargo-phone` when upgrading so Gradle includes the browser and credential libraries.
+
+Try this with your own public client settings on Gallery's Sign-in and preferences page. See [the account example](../examples/journey/src/account.rs) for build-time configuration. The examples discard credentials rather than creating a server session.
+
+On a computer, `Tester` supports both platforms' controls and replies. `take_sign_ins()` returns the pending requests. For a browser request, copy `state` from its URL into a test callback and `answer` with `Reply::BrowserSignIn(Ok(BrowserLink(link)))`.
 
 ## Pictures from the web
 
@@ -232,6 +272,9 @@ Answers and cookies aren't saved on the phone. To show something before the firs
 | `notify(notification, Msg::Allowed)`, `cancel_notification("id")` | Show a notification now or later, or take it back |
 | `pick_photo(Msg::Photo)`, `take_photo(Msg::Photo)` | Get a photo from the user's library or camera |
 | `copy`, `paste`, `share`, `open_url` | Work with other apps |
+| `open_web_page`, `sign_in_with_browser` | Show a page or start an OAuth authorization code flow |
+| `sign_in_with_apple`, `apple_credential_state`, `sign_in_with_google` | Use Apple on iOS or Google Credential Manager on Android |
+| `read_preference(key, Msg::Loaded)` | Read a typed value saved by this app |
 | `focus("name")`, `hide_keyboard()` | Move the keyboard to the field with that key, or close it |
 | `toast("Saved")` | Show a short message, only in Android builds |
 
@@ -242,6 +285,20 @@ Answers and cookies aren't saved on the phone. To show something before the firs
 ## Keeping data
 
 `storage` keeps small values, unencrypted. `files::folder()` is the app's own folder, for photos and documents. `secrets` keeps passwords and tokens in the Keychain on iOS, and encrypts them with a Keystore key on Android. Secrets don't move to another phone in a backup.
+
+### Reading preferences from an earlier version
+
+```rust,ignore
+Msg::Restore => commands.read_preference("favorites", Msg::Favorites),
+Msg::Favorites(Some(Preference::List(items))) => restore(items),
+Msg::Favorites(_) => {}
+```
+
+On iOS this reads `UserDefaults.standard` directly, including values saved by Swift under the same bundle ID. `Preference` distinguishes `Bool`, `Integer` (`i64`), `Real` (`f64`), `Text`, `List`, `Dictionary` and `Data` (raw bytes). Lists and dictionaries may contain other values. Decode `Data` yourself using the format the old app wrote. A missing key or unsupported value returns `None`.
+
+On Android the source is the `app` SharedPreferences file. Booleans, integers, floats and strings keep their types, and string sets become sorted lists. SharedPreferences has no dictionaries or byte arrays. Use a string starting with `json:` for a JSON list or dictionary, or `base64:` for bytes in standard padded Base64. These prefixes only apply to `read_preference`. `storage::get` still reads strings as written. No migration writes or renames anything in the Keychain.
+
+Use `tester.reply(Reply::Preference(Some(Preference::Bool(false))))` to test a saved switch separately from a missing key.
 
 ### Databases
 
@@ -301,6 +358,8 @@ The key store's password comes from `PHONE_KEYSTORE_PASSWORD`, and the key's fro
 - `open_url` opens whatever app handles the link. Check links that come from other people first.
 
 ## Limits
+
+Browser sign-in supports custom-scheme redirects with a query, not HTTPS redirects or a fragment. Restart sign-in if the system kills the app. Android needs a browser with Custom Tabs and a Google credential provider for Google sign-in. The framework doesn't exchange authorization codes or validate tokens for your server.
 
 There is no location, push notification or video support yet, and no way to upload to the App Store: `cargo phone` signs iOS apps for development only. Rows can't be reordered by dragging. There is no help for translating an app, and the default OK and Cancel buttons are in English.
 

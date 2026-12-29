@@ -15,7 +15,7 @@ use jni::{
 };
 use rust_native_phone_core::{
     Backend, Common, Config, Device, Effect, EffectKind, Element, Event, NativeView, Node, NodeId,
-    Reply, Request, SecretError, Tree, Weight,
+    Reply, Request, SecretError, SignInRequest, Tree, Weight,
 };
 use serde::Serialize;
 
@@ -259,6 +259,54 @@ fn perform(env: &mut Env<'_>, host: &JObject<'_>, effect: &Effect) -> Result<()>
                 )?
                 .z()?;
             reply(effect, Reply::Flag(opened));
+        }
+        EffectKind::OpenWebPage(url) => {
+            let url = env.new_string(url)?;
+            let opened = env
+                .call_method(
+                    host,
+                    jni_str!("openWebPage"),
+                    jni_sig!("(Ljava/lang/String;)Z"),
+                    &[JValue::Object(&url)],
+                )?
+                .z()?;
+            reply(effect, Reply::Flag(opened));
+        }
+        EffectKind::SignIn(request) => {
+            let (method, first, second) = match request {
+                SignInRequest::Browser { url, redirect_uri } => {
+                    (jni_str!("browserSignIn"), url, redirect_uri)
+                }
+                SignInRequest::Google { client_id, nonce } => {
+                    (jni_str!("googleSignIn"), client_id, nonce)
+                }
+            };
+            let first = env.new_string(first)?;
+            let second = env.new_string(second)?;
+            env.call_method(
+                host,
+                method,
+                jni_sig!("(ILjava/lang/String;Ljava/lang/String;)V"),
+                &[
+                    JValue::Int(token),
+                    JValue::Object(&first),
+                    JValue::Object(&second),
+                ],
+            )?;
+        }
+        EffectKind::ReadPreference(key) => {
+            let key = env.new_string(key)?;
+            let value = read_text(
+                env,
+                host,
+                jni_str!("readPreference"),
+                jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"),
+                &[JValue::Object(&key)],
+            )?;
+            reply(
+                effect,
+                Reply::Preference(value.as_deref().and_then(crate::account::preference)),
+            );
         }
         EffectKind::Fetch(request) => fetch(env, host, token, request)?,
         EffectKind::After(delay) => {

@@ -7,6 +7,7 @@
 //! `cargo phone` compiles them into each app, so app authors only write Rust.
 #![cfg(target_os = "android")]
 
+mod account;
 mod backend;
 mod exports;
 mod host;

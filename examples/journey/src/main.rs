@@ -1,18 +1,23 @@
 //! A journey planner with a sample timetable that works offline.
 
+mod account;
+
 use rust_native_phone::{App, Color, Commands, Icon, TextStyle, View, Weight};
 
 #[derive(Default)]
 struct State {
     page: Option<Page>,
+    account: account::Account,
 }
 
 #[derive(Clone, Copy)]
 enum Page {
     Trip,
+    Account,
 }
 
 enum Msg {
+    Account(account::Action),
     Open(Page),
     Back,
 }
@@ -23,6 +28,9 @@ fn view(s: &State, v: &mut View<Msg>) {
         match s.page {
             Some(Page::Trip) => {
                 nav.screen("Trip details", trip);
+            }
+            Some(Page::Account) => {
+                nav.screen("Account", |v| account::view(&s.account, v));
             }
             None => {}
         }
@@ -53,6 +61,14 @@ fn home(v: &mut View<Msg>) {
             .chevron()
             .on_tap(Msg::Open(Page::Trip));
         });
+        list.section("Personal", |rows| {
+            rows.row("account", |v| {
+                v.icon(Icon::Person);
+                v.label("Account");
+            })
+            .chevron()
+            .on_tap(Msg::Open(Page::Account));
+        });
     });
 }
 
@@ -73,8 +89,9 @@ fn trip(v: &mut View<Msg>) {
     });
 }
 
-fn update(s: &mut State, msg: Msg, _commands: &mut Commands<Msg>) {
+fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
     match msg {
+        Msg::Account(action) => account::update(&mut s.account, action, commands),
         Msg::Open(page) => s.page = Some(page),
         Msg::Back => s.page = None,
     }

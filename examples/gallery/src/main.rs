@@ -1,5 +1,6 @@
 //! Every control and phone API on its own screen.
 
+mod account;
 mod native;
 mod pages;
 mod state;

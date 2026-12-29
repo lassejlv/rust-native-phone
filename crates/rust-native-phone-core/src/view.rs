@@ -196,6 +196,14 @@ impl<M: 'static> View<M> {
         .send(Slot::Press, message)
     }
 
+    /// Show Apple's localized button. Handle its press with [`crate::Commands::sign_in_with_apple`].
+    #[cfg(not(target_os = "android"))]
+    pub fn apple_sign_in_button(&mut self, message: M) -> Handle<'_, M, crate::AppleSignInButton> {
+        self.add(Element::AppleSignInButton(crate::AppleSignInButton {}))
+            .height(48.0)
+            .send(Slot::Press, message)
+    }
+
     /// Show `value` in a field and map edits to messages.
     pub fn text_field(
         &mut self,

@@ -62,6 +62,10 @@ pub(crate) enum Control {
     Label(Retained<UILabel>),
     Icon(Retained<UIImageView>),
     Image(Rc<Picture>),
+    AppleSignIn {
+        button: Retained<UIControl>,
+        _target: Retained<Target>,
+    },
     Button(
         Retained<UIButton>,
         #[expect(dead_code, reason = "controls don't retain targets")] Retained<Target>,
@@ -136,6 +140,15 @@ impl Control {
             Element::Label(_) => Self::Label(new_label(mtm)),
             Element::Icon(_) => Self::Icon(new_image(mtm)),
             Element::Image(_) => Self::Image(Rc::new(Picture::new(new_image(mtm)))),
+            Element::AppleSignInButton(_) => {
+                let target = Target::new(id, mtm);
+                let button = crate::account::apple_button(mtm);
+                target.listen(&button, sel!(press:), UIControlEvents::TouchUpInside);
+                Self::AppleSignIn {
+                    button,
+                    _target: target,
+                }
+            }
             Element::Button(_) => {
                 let target = Target::new(id, mtm);
                 let button = UIButton::new(mtm);
@@ -219,6 +232,7 @@ impl Control {
             Self::Icon(image) => Retained::into_super(image.clone()),
             Self::Image(picture) => picture.view(),
             Self::Button(button, _) => Retained::into_super(Retained::into_super(button.clone())),
+            Self::AppleSignIn { button, .. } => Retained::into_super(button.clone()),
             Self::TextField(field, _) => Retained::into_super(Retained::into_super(field.clone())),
             Self::TextArea { area, .. } => Retained::into_super(Retained::into_super(area.clone())),
             Self::Toggle { row, .. } | Self::Picker { row, .. } | Self::DatePicker { row, .. } => {

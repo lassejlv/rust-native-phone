@@ -14,6 +14,10 @@ json = ["dep:serde", "dep:serde_json"]
 serde = ["dep:serde"]
 
 [dependencies]
+base64 = "0.22"
+getrandom = "0.4"
+sha2 = "0.10"
+url = "2"
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
 

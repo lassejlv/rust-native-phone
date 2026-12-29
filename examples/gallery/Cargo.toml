@@ -9,6 +9,7 @@ publish = false
 [package.metadata.phone]
 id = "dev.rustnative.gallery"
 name = "Gallery"
+scheme = "gallery"
 assets = "assets"
 notifications = true
 

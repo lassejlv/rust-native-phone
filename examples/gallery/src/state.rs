@@ -23,6 +23,7 @@ pub enum Page {
     LongList,
     Dialogs,
     Phone,
+    Account,
     Haptics,
     Network,
     Search,
@@ -32,7 +33,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Text,
         Self::Buttons,
         Self::Inputs,
@@ -41,6 +42,7 @@ impl Page {
         Self::LongList,
         Self::Dialogs,
         Self::Phone,
+        Self::Account,
         Self::Haptics,
         Self::Network,
         Self::Search,
@@ -59,6 +61,7 @@ impl Page {
             Self::LongList => "Long list",
             Self::Dialogs => "Dialogs and sheets",
             Self::Phone => "Phone features",
+            Self::Account => "Sign-in and preferences",
             Self::Haptics => "Haptics",
             Self::Network => "Network and threads",
             Self::Search => "Data from a server",
@@ -110,6 +113,7 @@ fn search(word: &str) -> Request {
 
 #[derive(Debug)]
 pub struct State {
+    pub account: crate::account::Account,
     pub open: Option<Page>,
     pub log: String,
     pub presses: u32,
@@ -148,6 +152,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             open: None,
+            account: crate::account::Account::default(),
             log: "Nothing yet".into(),
             presses: 0,
             name: String::new(),
@@ -182,6 +187,7 @@ impl Default for State {
 
 #[derive(Debug)]
 pub enum Msg {
+    Account(crate::account::Action),
     Open(Page),
     Back,
     Press,
@@ -239,6 +245,7 @@ pub enum Msg {
 
 pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
     match msg {
+        Msg::Account(action) => crate::account::update(&mut s.account, action, commands),
         Msg::Open(page) => {
             s.open = Some(page);
             s.log = "Nothing yet".into();
