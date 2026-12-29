@@ -17,6 +17,7 @@ import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.location.LocationComponentActivationOptions
+import org.maplibre.android.location.modes.CameraMode
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
@@ -46,6 +47,7 @@ private class MapElement(host: Host, id: Int) : Element(host, id), DefaultLifecy
     private var lineKey: String? = null
     private var lineCount = 0
     private var cameraKey: String? = null
+    private var trackingKey: String? = null
     private var props: JSONObject? = null
     private var markers = emptyList<Element>()
     private val markerLayout = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeMarkers() }
@@ -62,7 +64,9 @@ private class MapElement(host: Host, id: Int) : Element(host, id), DefaultLifecy
         surface.onCreate(null)
         host.activity().lifecycle.addObserver(this)
         surface.setOnTouchListener { view, event ->
-            if (event.actionMasked == MotionEvent.ACTION_DOWN && props?.optBoolean("gestures") == true) {
+            val gestures = props?.optJSONObject("gesture_options")
+            if ((event.actionMasked == MotionEvent.ACTION_DOWN && gestures?.optBoolean("pan") == true) ||
+                (event.actionMasked == MotionEvent.ACTION_POINTER_DOWN && props?.optBoolean("gestures") == true)) {
                 view.parent.requestDisallowInterceptTouchEvent(true)
             }
             false
@@ -113,7 +117,8 @@ private class MapElement(host: Host, id: Int) : Element(host, id), DefaultLifecy
             } else {
                 marker.visibility = View.VISIBLE
                 marker.translationX = point.x - marker.width * 0.5f
-                marker.translationY = point.y - marker.height * 0.5f
+                val bottom = props?.getJSONArray("marker_anchors")?.optString(index) == "bottom"
+                marker.translationY = point.y - marker.height * (if (bottom) 1f else 0.5f)
             }
         }
     }
@@ -121,7 +126,16 @@ private class MapElement(host: Host, id: Int) : Element(host, id), DefaultLifecy
     private fun sync() {
         val ready = map ?: return
         val node = props ?: return
-        ready.uiSettings.setAllGesturesEnabled(node.getBoolean("gestures"))
+        val gestures = node.getJSONObject("gesture_options")
+        ready.uiSettings.apply {
+            isScrollGesturesEnabled = gestures.getBoolean("pan")
+            isZoomGesturesEnabled = gestures.getBoolean("zoom")
+            isQuickZoomGesturesEnabled = isZoomGesturesEnabled
+            isDoubleTapGesturesEnabled = isZoomGesturesEnabled
+            isRotateGesturesEnabled = gestures.getBoolean("rotate")
+            isTiltGesturesEnabled = gestures.getBoolean("pitch")
+            isCompassEnabled = node.getBoolean("shows_compass")
+        }
         val url = node.getJSONObject("style").getString("url")
         if (url != styleUrl) {
             styleUrl = url
@@ -144,15 +158,20 @@ private class MapElement(host: Host, id: Int) : Element(host, id), DefaultLifecy
     }
 
     private fun syncPosition() {
-        val loaded = style ?: return
         val component = map?.locationComponent ?: return
         val point = props?.optJSONObject("user_position")?.position()
+        val tracking = props?.optJSONObject("camera")?.takeIf { it.optString("mode") == "track" && point != null }
+        if (trackingKey != null && tracking == null) {
+            component.cameraMode = CameraMode.NONE
+            trackingKey = null
+        }
         if (point == null) {
             if (component.isLocationComponentActivated && component.isLocationComponentEnabled) {
                 component.isLocationComponentEnabled = false
             }
             return
         }
+        val loaded = style ?: return
         if (!component.isLocationComponentActivated) {
             component.activateLocationComponent(
                 LocationComponentActivationOptions.builder(context, loaded)
@@ -166,6 +185,12 @@ private class MapElement(host: Host, id: Int) : Element(host, id), DefaultLifecy
             longitude = point.longitude
             time = System.currentTimeMillis()
         })
+        if (tracking != null && trackingKey != tracking.toString()) {
+            val mode = if (tracking.getBoolean("heading")) CameraMode.TRACKING_COMPASS else CameraMode.TRACKING
+            val duration = if (ValueAnimator.areAnimatorsEnabled()) 350L else 1L
+            component.setCameraMode(mode, duration, 15.0, null, null, null)
+            trackingKey = tracking.toString()
+        }
     }
 
     private fun syncLines() {
@@ -203,6 +228,10 @@ private class MapElement(host: Host, id: Int) : Element(host, id), DefaultLifecy
         if (surface.width == 0 || surface.height == 0) return
         val node = props ?: return
         val camera = node.optJSONObject("camera") ?: run { cameraKey = null; return }
+        if (camera.getString("mode") == "track") {
+            cameraKey = null
+            return
+        }
         val follows = camera.getString("mode") == "follow"
         val target = if (follows) node.optJSONObject("user_position") ?: return else camera
         val size = "${surface.width}x${surface.height}:"

@@ -86,6 +86,8 @@ pub enum Value {
     Date(Date),
     /// A position or why it couldn't be read.
     Location(Result<crate::Coordinate, crate::LocationError>),
+    /// Foreground position including its horizontal accuracy estimate.
+    LocationFix(Result<crate::LocationFix, crate::LocationError>),
     /// A picked time of day.
     Time(Time),
     /// A picked calendar day and time.
@@ -174,11 +176,21 @@ impl<M: 'static> View<M> {
         &mut self,
         message: impl FnOnce(Result<crate::Coordinate, crate::LocationError>) -> M + 'static,
     ) {
+        self.watch_location_fix(|result| message(result.map(|fix| fix.coordinate)));
+    }
+
+    /// Receive foreground fixes with accuracy. Shares the single visible listener
+    /// with [`View::watch_location`]; omit the call to stop.
+    pub fn watch_location_fix(
+        &mut self,
+        message: impl FnOnce(Result<crate::LocationFix, crate::LocationError>) -> M + 'static,
+    ) {
         self.handlers.push((
             self.parent,
             Slot::Location,
             Box::new(move |value| match value {
-                Value::Location(result) => Some(message(result)),
+                Value::Location(result) => Some(message(result.map(crate::LocationFix::from))),
+                Value::LocationFix(result) => Some(message(result)),
                 _ => None,
             }),
         ));

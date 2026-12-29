@@ -187,6 +187,11 @@ impl<S: 'static, M: 'static> Tester<S, M> {
         self.runtime.location(result);
     }
 
+    /// Send a position with accuracy to the active foreground watch.
+    pub fn location_fix(&mut self, result: Result<crate::LocationFix, crate::LocationError>) {
+        self.runtime.location_fix(result);
+    }
+
     /// Inspect a view's motion settings by key or name, without waiting for a display frame.
     /// Returns `None` for a missing view or one with no motion settings.
     pub fn motion(&self, name: &str) -> Option<crate::Motion> {

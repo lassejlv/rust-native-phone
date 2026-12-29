@@ -228,6 +228,8 @@ pub enum Reply {
     LocationPermission(crate::LocationPermission),
     /// A single position or why it couldn't be obtained.
     Location(Result<crate::Coordinate, crate::LocationError>),
+    /// One foreground position including its horizontal accuracy estimate.
+    LocationFix(Result<crate::LocationFix, crate::LocationError>),
     /// A Bluetooth or NFC answer. Connection events share the original token.
     Radio(Result<crate::RadioReply, crate::RadioError>),
     /// Current session and regions, or why the operation failed.

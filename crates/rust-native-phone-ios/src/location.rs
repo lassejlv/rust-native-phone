@@ -14,7 +14,9 @@ use objc2_core_location::{
     CLAuthorizationStatus, CLError, CLLocation, CLLocationManager, CLLocationManagerDelegate,
 };
 use objc2_foundation::{NSArray, NSBundle, NSError, NSObject, ns_string};
-use rust_native_phone_core::{Coordinate, LocationError, LocationPermission, Reply, Token};
+use rust_native_phone_core::{
+    Coordinate, LocationError, LocationFix, LocationPermission, Reply, Token,
+};
 
 use crate::{application::runtime, effects::reply};
 
@@ -55,15 +57,17 @@ define_class!(
                 return;
             };
             // SAFETY: Core Location supplied this CLLocation on the manager's run loop.
-            let point = unsafe {
-                if last.horizontalAccuracy() < 0.0
-                    || last.timestamp().timeIntervalSinceNow() < -15.0
-                {
+            let (point, accuracy) = unsafe {
+                let accuracy = last.horizontalAccuracy();
+                if accuracy < 0.0 || last.timestamp().timeIntervalSinceNow() < -15.0 {
                     return;
                 }
-                last.coordinate()
+                (last.coordinate(), accuracy)
             };
-            self.deliver(Ok(Coordinate::new(point.latitude, point.longitude)));
+            self.deliver(Ok(LocationFix::new(
+                Coordinate::new(point.latitude, point.longitude),
+                Some(accuracy),
+            )));
         }
 
         #[unsafe(method(locationManager:didFailWithError:))]
@@ -143,7 +147,7 @@ impl Locations {
         }
     }
 
-    fn deliver(&self, result: Result<Coordinate, LocationError>) {
+    fn deliver(&self, result: Result<LocationFix, LocationError>) {
         let state = self.ivars();
         let tokens = state.pending.take();
         let watching = state.watching.get();
@@ -154,12 +158,19 @@ impl Locations {
             self.refresh();
         }
         if watching {
-            runtime().location(result);
+            runtime().location_fix(result);
         }
         for token in tokens {
-            reply(token, Reply::Location(result));
+            reply(token, Reply::LocationFix(result));
         }
     }
+}
+
+pub(crate) fn can_show_user(mtm: MainThreadMarker) -> bool {
+    NSBundle::mainBundle()
+        .objectForInfoDictionaryKey(ns_string!("NSLocationWhenInUseUsageDescription"))
+        .is_some()
+        && Locations::shared(mtm).permission() == LocationPermission::Granted
 }
 
 pub(crate) fn permission(token: Token, mtm: MainThreadMarker) {
@@ -184,7 +195,7 @@ pub(crate) fn once(token: Token, timeout: Duration, mtm: MainThreadMarker) {
             let pending = service.ivars().pending.borrow_mut().remove(&token);
             if pending {
                 service.refresh();
-                reply(token, Reply::Location(Err(LocationError::Timeout)));
+                reply(token, Reply::LocationFix(Err(LocationError::Timeout)));
             }
         });
     };

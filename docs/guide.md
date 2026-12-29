@@ -455,7 +455,35 @@ v.map(style, |map| {
 
 A marker is a normal row centered on the coordinate. Give it a stable key. Lines are solid unless you supply alternating dash and gap lengths in points. Disabling gestures still lets people tap markers. The native map stays in place as data changes. Change `revision` to fit the same points again after a pan. `Follow` moves with the position you pass in; it doesn't start location services.
 
-`MapStyle::Satellite` and `MapStyle::Muted` only exist on iOS and in tests. Android takes `MapStyle::Url` with an HTTPS or `asset://` style document. [Journey](../examples/journey) uses OpenFreeMap for streets and a bundled style for [EOxCloudless imagery](https://maps.eox.at/) by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2017, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Neither needs a key. Check your provider's terms and attribution requirements. Tile requests reveal the area being viewed to the provider.
+### Map controls
+
+On iOS, choose `MapStyle::Standard`, `Muted`, `Satellite` or `Hybrid` (imagery with roads and labels). Android takes `MapStyle::Url` with an HTTPS or `asset://` style document. [Journey](../examples/journey) uses OpenFreeMap for streets and a bundled style for [EOxCloudless imagery](https://maps.eox.at/) by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2017, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Neither needs a key. Check your provider's terms and attribution requirements. Tile requests reveal the area being viewed to the provider.
+
+Anchor a pin by its tip and let people pan and zoom without turning or tilting the map:
+
+```rust,ignore
+let map = v.map(style, |map| {
+    map.anchored_marker("pin", point, MarkerAnchor::Bottom, |v| {
+        v.icon(platform! { ios => Icon::Symbol("mappin"), android => Icon::Location });
+    }).on_tap(Msg::SelectPin);
+})
+.height(300.0)
+.gestures(MapGestures { pan: true, zoom: true, rotate: false, pitch: false })
+.shows_compass(true);
+ios! {
+    map.shows_scale(true).shows_points_of_interest(false);
+}
+```
+
+The compass normally appears when rotated. MapKit decides when to show its scale. Omit `shows_points_of_interest` for the style default, or pass `true` or `false` to include or exclude all categories on labeled maps. On Android, choose the labels and places in the style document. [Gallery → Map controls](../examples/gallery/src/map_controls.rs) uses sample positions and never asks for location.
+
+### User dot and recentering
+
+`map.user_position(point)` supplies a pin on iOS and a MapLibre dot on Android. For a one-time recenter, use `MapCamera::Fit` with `points: vec![point]` and increment `revision` on each tap.
+
+After foreground access is granted, use `.camera(MapCamera::Track { heading: true, revision: s.revision })` to follow the native dot. Pass `false` for position alone. A pan can interrupt tracking; increment `revision` to resume. Switch back to `Fit` or omit the camera to stop.
+
+On iOS, `Track` uses MapKit's own location while the map is attached and the app is active. It replaces the supplied pin with the blue dot. Use `.shows_user_location(true)` without `Track` for the dot alone. Neither asks for permission. On Android, keep passing `map.user_position(point)` as fixes arrive. MapLibre's location engine stays off. If your app must approve every position before showing it, use the supplied pin and `Follow` instead of MapKit tracking.
 
 ## Foreground location
 
@@ -488,6 +516,20 @@ if s.following {
 `location_permission` checks without asking: `LocationPermission` is `NotDetermined`, `Granted` or `Denied`. Android remembers if the app has asked before. A single request or watch asks when needed, so start one after a user action. A request's timeout includes the prompt. Errors are `LocationError::Denied`, `Unavailable` or `Timeout` (single requests only).
 
 The last watch on an open screen or selected tab receives updates. Omit the call to stop. Navigating away or backgrounding the app pauses the watch. On error, turn it off before trying again.
+
+### Horizontal accuracy
+
+Use `commands.location_fix(Duration::from_secs(15), Msg::Fix)` for one fix or `v.watch_location_fix(Msg::Fix)` for the same foreground watch with accuracy. Both send `Result<LocationFix, LocationError>`. `fix.coordinate` is the point; `fix.horizontal_accuracy_meters` is an estimated radius, not a guarantee. `None` means unknown, not zero. Choose a threshold in your app:
+
+```rust,ignore
+Msg::Fix(Ok(fix)) => {
+    if fix.horizontal_accuracy_meters.is_some_and(|meters| meters <= 50.0) {
+        s.position = Some(fix.coordinate);
+    }
+}
+```
+
+Test with `let fix = LocationFix::new(point, Some(24.0));` and `app.reply(Reply::LocationFix(Ok(fix)))` or `app.location_fix(Ok(fix))`. Pass `None` instead of `Some(24.0)` to test an unknown estimate.
 
 In `Tester`, use `app.reply(Reply::LocationPermission(…))` and `app.reply(Reply::Location(…))` for commands, `app.location(Ok(point))` for a live update, `app.is_watching_location()` to check cleanup, `app.tap("end")` for a marker and `app.map("route")` for the current map.
 
@@ -1245,7 +1287,7 @@ Wait for `Opened` before sending text or `SocketMessage::Binary(bytes)`. `comman
 | `notification_permission`, `request_notification_permission`, `register_push` | Check permission, ask for it, or register for remote notifications |
 | `pick_photo(Msg::Photo)`, `take_photo(Msg::Photo)` | Get a photo from the user's library or camera |
 | `pick_documents(picker, Msg::Opened)`, `export_document(file, Msg::Saved)` | Import selected files or save a copy |
-| `location_permission(Msg::Permission)`, `location(timeout, Msg::Position)` | Check permission or get one position |
+| `location_permission(Msg::Permission)`, `location(timeout, Msg::Position)`, `location_fix(timeout, Msg::Fix)` | Check permission or get one position with or without accuracy |
 | `ble_scan`, `ble_connect`, `ble_read`, `ble_write`, `ble_subscribe`, `ble_unsubscribe`, `ble_close` | Discover and use a foreground Bluetooth LE accessory |
 | `read_ndef`, `write_ndef`, `cancel_ndef` | Read or replace one NFC tag's NDEF message |
 | `copy`, `paste`, `share`, `open_url` | Work with other apps |
@@ -1533,7 +1575,9 @@ The framework supports 20 circles, 1–100,000 m subject to the device limit. iO
 
 When the OS delivers a crossing before a window or activity exists, the framework saves up to 32 recent transitions locally for the next UI launch. It doesn't start a Rust worker or save a trail of positions. Delivery isn't guaranteed or exactly once.
 
-Maps don't provide routing or offline tile downloads. Push doesn't run Rust work in the background or send notifications from a server for you. Translations don't handle plural rules or change the language of system UI.
+Maps don't provide routing or offline tile downloads. Heading depends on the device compass. Only MapKit has a built-in scale here. Use a custom native view for a MapLibre scale bar or per-category MapKit filters. A map doesn't start a background session. Foreground accuracy can be missing or approximate; iOS discards negative accuracy because it marks the coordinate invalid.
+
+Push doesn't run Rust work in the background or send notifications from a server for you. Translations don't handle plural rules or change the language of system UI.
 
 Fonts take one face per asset, not a font collection. Stack corners shape the background, not a crop for child views. Gradients have two colors. Blur isn't a way to hide sensitive data. Android backdrop blur doesn't capture separate windows or `SurfaceView` content. Drawings have one accessibility label and no hit testing per shape. The headless tester checks properties and messages, not pixels.
 

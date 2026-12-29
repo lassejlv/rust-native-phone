@@ -13,6 +13,7 @@ mod documents;
 mod gestures;
 mod layers;
 mod links;
+mod map_controls;
 mod maps;
 mod media;
 mod motion;

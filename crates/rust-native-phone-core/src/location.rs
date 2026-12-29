@@ -2,6 +2,33 @@ use std::{fmt, time::Duration};
 
 use crate::{Commands, Coordinate, EffectKind, Element, NodeId, Reply, Tree};
 
+/// A foreground position and the provider's estimate of its horizontal uncertainty.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LocationFix {
+    /// Latitude and longitude reported together with the estimate.
+    pub coordinate: Coordinate,
+    /// Estimated radius in meters, or `None` when the provider has no estimate.
+    pub horizontal_accuracy_meters: Option<f64>,
+}
+
+impl LocationFix {
+    /// Keep finite, nonnegative estimates. No precision threshold is applied.
+    #[must_use]
+    pub fn new(coordinate: Coordinate, horizontal_accuracy_meters: Option<f64>) -> Self {
+        Self {
+            coordinate,
+            horizontal_accuracy_meters: horizontal_accuracy_meters
+                .filter(|m| m.is_finite() && *m >= 0.0),
+        }
+    }
+}
+
+impl From<Coordinate> for LocationFix {
+    fn from(point: Coordinate) -> Self {
+        Self::new(point, None)
+    }
+}
+
 /// Foreground permission. Both approximate and precise access count as granted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LocationPermission {
@@ -51,8 +78,19 @@ impl<M: 'static> Commands<M> {
         timeout: Duration,
         message: impl FnOnce(Result<Coordinate, LocationError>) -> M + 'static,
     ) {
+        self.location_fix(timeout, |result| message(result.map(|fix| fix.coordinate)));
+    }
+
+    /// Ask for one foreground position including any horizontal accuracy estimate.
+    /// The timeout includes the permission prompt.
+    pub fn location_fix(
+        &mut self,
+        timeout: Duration,
+        message: impl FnOnce(Result<LocationFix, LocationError>) -> M + 'static,
+    ) {
         self.ask(EffectKind::Location(timeout), |reply| match reply {
-            Reply::Location(position) => Some(message(position)),
+            Reply::Location(position) => Some(message(position.map(LocationFix::from))),
+            Reply::LocationFix(fix) => Some(message(fix)),
             _ => None,
         });
     }
