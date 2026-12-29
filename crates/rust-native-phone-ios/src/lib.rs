@@ -16,6 +16,7 @@ mod background;
 mod biometrics;
 mod calendar;
 mod controls;
+mod documents;
 mod drag_sheet;
 mod drawing;
 mod effects;

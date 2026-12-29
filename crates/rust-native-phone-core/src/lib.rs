@@ -17,6 +17,7 @@ mod commands;
 mod device;
 #[cfg(debug_assertions)]
 mod devtools;
+mod documents;
 mod drawing;
 mod effect;
 mod element;
@@ -57,6 +58,7 @@ pub use background::{JobContext, JobError};
 pub use biometrics::{AuthenticationError, AuthenticationId, AuthenticationPolicy};
 pub use commands::{Commands, Confirm, Sender, Waker};
 pub use device::Device;
+pub use documents::{Document, DocumentError, DocumentExport, DocumentPicker};
 pub use drawing::{Drawing, Path, Segment, Shape};
 pub use effect::{
     Choice, Dialog, Effect, EffectKind, FetchError, Haptic, Method, Reply, Request, Response, Token,
