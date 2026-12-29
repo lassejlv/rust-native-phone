@@ -74,6 +74,13 @@ fn a_secret_can_be_kept_read_and_forgotten() {
 }
 
 #[test]
+fn bundle_page_explains_apple_resources() {
+    let mut app = launch();
+    app.tap(Page::Bundle.title());
+    assert!(app.shows("Privacy manifest"));
+}
+
+#[test]
 fn search_shows_what_the_server_found() {
     let mut app = launch();
     app.tap(Page::Search.title());

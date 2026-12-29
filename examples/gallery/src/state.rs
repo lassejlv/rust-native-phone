@@ -15,6 +15,7 @@ const SECRET: &str = "token";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
+    Bundle,
     Text,
     Buttons,
     Inputs,
@@ -32,7 +33,8 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
+        Self::Bundle,
         Self::Text,
         Self::Buttons,
         Self::Inputs,
@@ -51,6 +53,7 @@ impl Page {
 
     pub fn title(self) -> &'static str {
         match self {
+            Self::Bundle => "App bundle",
             Self::Text => "Text and images",
             Self::Buttons => "Buttons",
             Self::Inputs => "Text fields",

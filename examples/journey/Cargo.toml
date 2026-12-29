@@ -1,0 +1,32 @@
+[package]
+name = "journey"
+description = "A native journey planner built in Rust"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.phone]
+id = "dev.rustnative.journey"
+name = "Journey"
+scheme = "journey"
+icon = "icon.png"
+accent = { light = "#171717", dark = "#ededed" }
+
+[package.metadata.phone.ios]
+resources = ["resources/PrivacyInfo.xcprivacy", "resources/en.lproj", "resources/da.lproj"]
+entitlements = { aps-environment = "auto", "com.apple.developer.applesignin" = ["Default"] }
+info-plist = { NSLocationWhenInUseUsageDescription = "Find stops near your current position." }
+
+[[package.metadata.phone.ios.extensions]]
+name = "JourneyWidget"
+id = "dev.rustnative.journey.widget"
+folder = "widget"
+
+[dependencies]
+rust-native-phone.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lints]
+workspace = true

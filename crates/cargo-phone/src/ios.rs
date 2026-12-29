@@ -4,11 +4,31 @@ use std::{
     process::Command,
 };
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, bail, ensure};
 use plist::{Dictionary, Value};
 use serde::Deserialize;
 
-use crate::{BuildArgs, icon::AppIcon, project::Project, project::add_target, shell};
+use crate::{BuildArgs, config::Extension, project::Project, project::add_target, shell};
+use bundle::entitlements;
+
+mod bundle;
+mod signing;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Simulator,
+    Device,
+    Store,
+}
+
+impl Mode {
+    fn sdk(self) -> &'static str {
+        match self {
+            Self::Simulator => "iphonesimulator",
+            Self::Device | Self::Store => "iphoneos",
+        }
+    }
+}
 
 /// Xcode's tools, even when `xcode-select` points somewhere else.
 #[derive(Debug)]
@@ -107,25 +127,59 @@ impl Xcode {
 /// Build an app bundle and return its path.
 pub(crate) fn build(project: &Project, args: &BuildArgs) -> Result<PathBuf> {
     let xcode = Xcode::find()?;
+    let mode = if args.device {
+        Mode::Device
+    } else {
+        Mode::Simulator
+    };
+    build_bundle(project, args, &xcode, mode, true)
+}
+
+pub(crate) fn export(project: &Project, check: bool) -> Result<PathBuf> {
+    let xcode = Xcode::find()?;
+    let args = BuildArgs {
+        release: true,
+        device: true,
+        package: None,
+    };
+    let bundle = build_bundle(project, &args, &xcode, Mode::Store, !check)?;
+    if check {
+        eprintln!("Built an unsigned device bundle. No IPA was created or submitted.");
+        return Ok(bundle);
+    }
+    signing::export(project, &bundle)
+}
+
+pub(crate) fn submit(ipa: &Path, upload: bool) -> Result<()> {
+    signing::submit(&Xcode::find()?, ipa, upload)
+}
+
+fn build_bundle(
+    project: &Project,
+    args: &BuildArgs,
+    xcode: &Xcode,
+    mode: Mode,
+    sign: bool,
+) -> Result<PathBuf> {
     let triple = match (args.device, env::consts::ARCH) {
         (true, _) => "aarch64-apple-ios",
         (false, "x86_64") => "x86_64-apple-ios",
         (false, _) => "aarch64-apple-ios-sim",
     };
-    let place = if args.device {
-        "iphoneos"
-    } else {
-        "iphonesimulator"
-    };
+    let place = mode.sdk();
     add_target(triple)?;
     let mut cargo = project.cargo("rustc", triple);
     if args.release {
         cargo.arg("--release");
     }
     if !args.device {
-        cargo
-            .arg("--")
-            .args(simulated_entitlements(project, &xcode)?);
+        cargo.arg("--");
+        for (section, file) in simulated_entitlements(project, xcode, None)? {
+            cargo.arg("-C").arg(format!(
+                "link-arg=-Wl,-sectcreate,__TEXT,{section},{}",
+                file.display()
+            ));
+        }
     }
     cargo
         .env("IPHONEOS_DEPLOYMENT_TARGET", &project.config.ios.minimum)
@@ -133,9 +187,14 @@ pub(crate) fn build(project: &Project, args: &BuildArgs) -> Result<PathBuf> {
     xcode.select(&mut cargo);
     shell::run(&mut cargo)?;
 
+    let folder = if mode == Mode::Store {
+        "app-store".into()
+    } else {
+        format!("{}-{place}", args.profile())
+    };
     let bundle = project
         .output("ios")
-        .join(format!("{}-{place}", args.profile()))
+        .join(folder)
         .join(format!("{}.app", project.binary));
     if bundle.exists() {
         fs::remove_dir_all(&bundle)?;
@@ -149,21 +208,27 @@ pub(crate) fn build(project: &Project, args: &BuildArgs) -> Result<PathBuf> {
     fs::copy(&compiled, bundle.join(&project.binary))
         .with_context(|| format!("copying {}", compiled.display()))?;
     if let Some(assets) = &project.config.assets {
-        copy_folder(&project.dir.join(assets), &bundle.join("assets"))?;
+        bundle::copy(&project.dir.join(assets), &bundle.join("assets"))?;
     }
-    let mut info = info_plist(project, args.device, &xcode.sdk_version()?)?;
-    if let Some(icon) = &project.config.icon {
-        add_icon(&AppIcon::open(&project.dir.join(icon))?, &bundle, &mut info)?;
-    }
-    Value::Dictionary(info)
+    bundle::resources(
+        &project.dir,
+        &project.config.ios.resources,
+        &bundle,
+        &project.binary,
+    )?;
+    let mut info = info_plist(project, mode, xcode)?;
+    bundle::catalog(project, xcode, mode, &bundle, &mut info)?;
+    Value::Dictionary(info.clone())
         .to_file_xml(bundle.join("Info.plist"))
         .context("writing Info.plist")?;
-
-    if args.device {
-        sign_for_device(project, &bundle)?;
-    } else {
-        let mut sign = shell::command("codesign", ["--force", "--sign", "-"]);
-        shell::read(sign.arg(&bundle))?;
+    for extension in &project.config.ios.extensions {
+        let plugin = bundle::compile_extension(project, xcode, mode, &bundle, &info, extension)?;
+        if sign {
+            signing::sign(project, &plugin, Some(extension), mode)?;
+        }
+    }
+    if sign {
+        signing::sign(project, &bundle, None, mode)?;
     }
     Ok(bundle)
 }
@@ -171,43 +236,46 @@ pub(crate) fn build(project: &Project, args: &BuildArgs) -> Result<PathBuf> {
 /// Linker arguments that give a simulator app its own Keychain.
 ///
 /// Simulators read entitlements from the program itself instead of its signature.
-fn simulated_entitlements(project: &Project, xcode: &Xcode) -> Result<Vec<String>> {
+fn simulated_entitlements(
+    project: &Project,
+    xcode: &Xcode,
+    extension: Option<&Extension>,
+) -> Result<[(&'static str, PathBuf); 2]> {
     /// Stands in for the team that signs apps for real phones.
     const TEAM: &str = "SIMULATOR0";
-    let app = Value::String(format!("{TEAM}.{}", project.config.id));
-    let mut entitlements = Dictionary::new();
+    let id = extension.map_or(&project.config.id, |ext| &ext.id);
+    let app = Value::String(format!("{TEAM}.{id}"));
+    let mut entitlements = entitlements(project, extension, Mode::Simulator)?;
     entitlements.insert("application-identifier".into(), app.clone());
-    entitlements.insert("keychain-access-groups".into(), Value::Array(vec![app]));
+    if !entitlements.contains_key("keychain-access-groups") {
+        entitlements.insert("keychain-access-groups".into(), Value::Array(vec![app]));
+    }
 
     let folder = project.output("ios").join("entitlements");
     fs::create_dir_all(&folder)?;
-    let xml = folder.join(format!("{}.xcent", project.config.id));
+    let xml = folder.join(format!("{id}.xcent"));
     let der = xml.with_extension("xcent.der");
     Value::Dictionary(entitlements)
         .to_file_xml(&xml)
         .context("writing the entitlements")?;
     let mut convert = xcode.xcrun(["derq", "query", "-f", "xml", "--raw", "-i"]);
     shell::read(convert.arg(&xml).arg("-o").arg(&der))?;
-    Ok([("__entitlements", xml), ("__ents_der", der)]
-        .into_iter()
-        .flat_map(|(section, file)| {
-            let file = file.display();
-            [
-                "-C".to_owned(),
-                format!("link-arg=-Wl,-sectcreate,__TEXT,{section},{file}"),
-            ]
-        })
-        .collect())
+    Ok([("__entitlements", xml), ("__ents_der", der)])
 }
 
-fn info_plist(project: &Project, device: bool, sdk: &str) -> Result<Dictionary> {
+fn info_plist(project: &Project, mode: Mode, xcode: &Xcode) -> Result<Dictionary> {
     let config = &project.config;
     let text = |value: &str| Value::String(value.to_owned());
-    let (platform, sdk_name) = if device {
-        ("iPhoneOS", "iphoneos")
+    let platform = if mode == Mode::Simulator {
+        "iPhoneSimulator"
     } else {
-        ("iPhoneSimulator", "iphonesimulator")
+        "iPhoneOS"
     };
+    let sdk_name = mode.sdk();
+    let sdk = shell::read(&mut xcode.xcrun(["--sdk", sdk_name, "--show-sdk-version"]))?;
+    let sdk_build = shell::read(&mut xcode.xcrun(["--sdk", sdk_name, "--show-sdk-build-version"]))?;
+    let version = shell::read(&mut xcode.xcrun(["xcodebuild", "-version"]))?;
+    let (xcode_version, xcode_build) = xcode_fields(&version)?;
     let mut scenes = Dictionary::new();
     scenes.insert("UIApplicationSupportsMultipleScenes".into(), false.into());
 
@@ -226,6 +294,22 @@ fn info_plist(project: &Project, device: bool, sdk: &str) -> Result<Dictionary> 
         Value::Array(vec![text(platform)]),
     );
     info.insert("DTPlatformName".into(), text(sdk_name));
+    info.insert(
+        "DTCompiler".into(),
+        text("com.apple.compilers.llvm.clang.1_0"),
+    );
+    info.insert("DTPlatformBuild".into(), text(&sdk_build));
+    info.insert("DTPlatformVersion".into(), text(&sdk));
+    info.insert("DTSDKBuild".into(), text(&sdk_build));
+    info.insert("DTXcode".into(), text(&xcode_version));
+    info.insert("DTXcodeBuild".into(), text(xcode_build));
+    info.insert(
+        "BuildMachineOSBuild".into(),
+        text(&shell::read(&mut shell::command(
+            "sw_vers",
+            ["-buildVersion"],
+        ))?),
+    );
     info.insert("DTSDKName".into(), text(&format!("{sdk_name}{sdk}")));
     info.insert("LSRequiresIPhoneOS".into(), true.into());
     info.insert("MinimumOSVersion".into(), text(&config.ios.minimum));
@@ -262,205 +346,41 @@ fn info_plist(project: &Project, device: bool, sdk: &str) -> Result<Dictionary> 
         info.insert("RNPAccentLight".into(), text(&format!("{light:06x}")));
         info.insert("RNPAccentDark".into(), text(&format!("{dark:06x}")));
     }
-    for (key, value) in &config.ios.info_plist {
-        let value = plist::to_value(value).with_context(|| format!("converting `{key}`"))?;
-        info.insert(key.clone(), value);
+    for key in [
+        "CFBundleIdentifier",
+        "CFBundleExecutable",
+        "CFBundlePackageType",
+        "RNPAPNsEnvironment",
+    ] {
+        ensure!(
+            !config.ios.info_plist.contains_key(key),
+            "`{key}` is set by cargo phone"
+        );
+    }
+    bundle::merge(&mut info, &config.ios.info_plist)?;
+    if let Some(env) = entitlements(project, None, mode)?.get("aps-environment") {
+        info.insert("RNPAPNsEnvironment".into(), env.clone());
     }
     Ok(info)
 }
 
-fn add_icon(icon: &AppIcon, bundle: &Path, info: &mut Dictionary) -> Result<()> {
-    for (file, size) in [
-        ("AppIcon60x60@2x.png", 120),
-        ("AppIcon60x60@3x.png", 180),
-        ("AppIcon76x76@2x~ipad.png", 152),
-        ("AppIcon83.5x83.5@2x~ipad.png", 167),
-    ] {
-        icon.save(size, &bundle.join(file))?;
-    }
-    for (key, files) in [
-        ("CFBundleIcons", &["AppIcon60x60"][..]),
-        (
-            "CFBundleIcons~ipad",
-            &["AppIcon60x60", "AppIcon76x76", "AppIcon83.5x83.5"][..],
-        ),
-    ] {
-        let files = files
-            .iter()
-            .map(|file| Value::String((*file).to_owned()))
-            .collect();
-        let mut primary = Dictionary::new();
-        primary.insert("CFBundleIconFiles".into(), Value::Array(files));
-        primary.insert("CFBundleIconName".into(), Value::String("AppIcon".into()));
-        let mut icons = Dictionary::new();
-        icons.insert("CFBundlePrimaryIcon".into(), primary.into());
-        info.insert(key.into(), icons.into());
-    }
-    Ok(())
+fn xcode_fields(version: &str) -> Result<(String, &str)> {
+    let mut lines = version.lines();
+    let mut parts = lines
+        .next()
+        .and_then(|line| line.strip_prefix("Xcode "))
+        .context("reading Xcode version")?
+        .split('.');
+    let major: u32 = parts.next().unwrap_or_default().parse()?;
+    let minor: u32 = parts.next().unwrap_or("0").parse()?;
+    let patch: u32 = parts.next().unwrap_or("0").parse()?;
+    let build = lines
+        .next()
+        .and_then(|line| line.strip_prefix("Build version "))
+        .context("reading Xcode build number")?;
+    Ok((format!("{major:02}{minor}{patch}"), build))
 }
 
-fn copy_folder(from: &Path, to: &Path) -> Result<()> {
-    fs::create_dir_all(to)?;
-    let entries = fs::read_dir(from).with_context(|| format!("reading {}", from.display()))?;
-    for entry in entries {
-        let entry = entry?;
-        let target = to.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copy_folder(&entry.path(), &target)?;
-        } else {
-            fs::copy(entry.path(), target)?;
-        }
-    }
-    Ok(())
-}
-
-/// What a provisioning profile allows.
-#[derive(Debug, Deserialize)]
-struct Profile {
-    #[serde(rename = "Name")]
-    name: String,
-    #[serde(rename = "ExpirationDate")]
-    expires: plist::Date,
-    #[serde(rename = "Entitlements")]
-    entitlements: Dictionary,
-    #[serde(rename = "Platform", default)]
-    platforms: Vec<String>,
-}
-
-impl Profile {
-    fn open(path: &Path) -> Result<Self> {
-        let decoded = shell::read(shell::command("security", ["cms", "-D", "-i"]).arg(path))?;
-        plist::from_bytes(decoded.as_bytes())
-            .with_context(|| format!("reading the profile {}", path.display()))
-    }
-
-    /// The part of the app id the profile covers, without the team in front.
-    fn covers(&self, id: &str) -> bool {
-        let Some(allowed) = self
-            .entitlements
-            .get("application-identifier")
-            .and_then(Value::as_string)
-            .and_then(|full| full.split_once('.'))
-            .map(|(_, allowed)| allowed)
-        else {
-            return false;
-        };
-        match allowed.strip_suffix('*') {
-            Some(start) => id.starts_with(start),
-            None => id == allowed,
-        }
-    }
-
-    fn is_usable(&self, id: &str) -> bool {
-        let now = std::time::SystemTime::now();
-        self.covers(id)
-            && std::time::SystemTime::from(self.expires) > now
-            && self.platforms.iter().any(|platform| platform == "iOS")
-    }
-
-    /// Whether it is for running on your own phones instead of uploading to the App Store.
-    fn is_for_development(&self) -> bool {
-        self.entitlements
-            .get("get-task-allow")
-            .and_then(Value::as_boolean)
-            .unwrap_or(false)
-    }
-
-    fn is_wildcard(&self) -> bool {
-        self.entitlements
-            .get("application-identifier")
-            .and_then(Value::as_string)
-            .is_some_and(|allowed| allowed.ends_with('*'))
-    }
-
-    /// The entitlements with the app's own id instead of a wildcard.
-    fn entitlements_for(&self, id: &str) -> Dictionary {
-        let mut entitlements = self.entitlements.clone();
-        let team = self
-            .entitlements
-            .get("application-identifier")
-            .and_then(Value::as_string)
-            .and_then(|full| full.split_once('.'))
-            .map(|(team, _)| team);
-        let Some(team) = team else {
-            return entitlements;
-        };
-        let full = Value::String(format!("{team}.{id}"));
-        entitlements.insert("application-identifier".into(), full.clone());
-        if let Some(Value::Array(groups)) = entitlements.get_mut("keychain-access-groups") {
-            for group in groups {
-                if *group == Value::String(format!("{team}.*")) {
-                    *group = full.clone();
-                }
-            }
-        }
-        entitlements
-    }
-}
-
-fn find_profile(project: &Project) -> Result<(PathBuf, Profile)> {
-    let id = &project.config.id;
-    if let Some(path) = &project.config.ios.profile {
-        let path = project.dir.join(path);
-        let profile = Profile::open(&path)?;
-        if !profile.is_usable(id) {
-            bail!(
-                "the profile `{}` has expired or isn't for `{id}`",
-                profile.name
-            );
-        }
-        return Ok((path, profile));
-    }
-    let home = env::home_dir().context("finding the home folder")?;
-    [
-        "Library/Developer/Xcode/UserData/Provisioning Profiles",
-        "Library/MobileDevice/Provisioning Profiles",
-    ]
-    .iter()
-    .flat_map(|folder| {
-        fs::read_dir(home.join(folder))
-            .into_iter()
-            .flatten()
-            .flatten()
-    })
-    .map(|entry| entry.path())
-    .filter(|path| {
-        path.extension()
-            .is_some_and(|kind| kind == "mobileprovision")
-    })
-    .filter_map(|path| Profile::open(&path).ok().map(|profile| (path, profile)))
-    .filter(|(_, profile)| profile.is_usable(id) && profile.is_for_development())
-    .max_by_key(|(_, profile)| !profile.is_wildcard())
-    .ok_or_else(|| {
-        anyhow!(
-            "no development profile fits `{id}`; make one in Xcode or on developer.apple.com, \
-             or set `profile` under [package.metadata.phone.ios]"
-        )
-    })
-}
-
-fn sign_for_device(project: &Project, bundle: &Path) -> Result<()> {
-    let (path, profile) = find_profile(project)?;
-    fs::copy(&path, bundle.join("embedded.mobileprovision"))?;
-    let entitlements = bundle.with_extension("entitlements");
-    Value::Dictionary(profile.entitlements_for(&project.config.id))
-        .to_file_xml(&entitlements)
-        .context("writing the entitlements")?;
-    let identity = project
-        .config
-        .ios
-        .identity
-        .as_deref()
-        .unwrap_or("Apple Development");
-    let mut sign = shell::command(
-        "codesign",
-        ["--force", "--sign", identity, "--entitlements"],
-    );
-    sign.arg(&entitlements).arg(bundle);
-    shell::run(&mut sign)
-}
-
-/// Build the app, open it and show what it prints until it closes.
 /// Build the app. The command that comes back opens it and shows what it prints.
 ///
 /// The simulator only comes to the front if the app wasn't opened before, so it doesn't cover the
@@ -558,6 +478,70 @@ pub(crate) fn print_devices(xcode: &Xcode) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn embeds_the_xcode_version_and_build_in_store_format() -> Result<()> {
+        assert_eq!(
+            xcode_fields("Xcode 27.2\nBuild version 27B52")?,
+            ("2720".into(), "27B52")
+        );
+        assert_eq!(
+            xcode_fields("Xcode 16.4.1\nBuild version 16F6")?,
+            ("1641".into(), "16F6")
+        );
+        assert!(xcode_fields("unknown").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn selects_entitlements_for_each_destination() -> Result<()> {
+        let project = Project {
+            package: "notes".into(),
+            version: "1.0.0".into(),
+            binary: "notes".into(),
+            dir: ".".into(),
+            target: "target".into(),
+            android_backend: None,
+            sources: Vec::new(),
+            config: serde_json::from_value(serde_json::json!({
+                "id": "com.example.notes",
+                "ios": {
+                    "entitlements": {
+                        "aps-environment": "auto",
+                        "com.apple.developer.applesignin": ["Default"]
+                    },
+                    "simulator-entitlements": {"test": true},
+                    "device-entitlements": {"test": false},
+                    "extensions": [{
+                        "name": "NotesWidget",
+                        "id": "com.example.notes.widget",
+                        "folder": "widget"
+                    }]
+                }
+            }))?,
+        };
+        let simulated = entitlements(&project, None, Mode::Simulator)?;
+        let development = entitlements(&project, None, Mode::Device)?;
+        let store = entitlements(&project, None, Mode::Store)?;
+        assert_eq!(simulated["test"].as_boolean(), Some(true));
+        assert_eq!(development["test"].as_boolean(), Some(false));
+        assert!(!store.contains_key("test"));
+        assert_eq!(
+            development["aps-environment"].as_string(),
+            Some("development")
+        );
+        assert_eq!(store["aps-environment"].as_string(), Some("production"));
+        assert_eq!(
+            store["com.apple.developer.applesignin"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        let ext = &project.config.ios.extensions[0];
+        assert!(!entitlements(&project, Some(ext), Mode::Store)?.contains_key("aps-environment"));
+        Ok(())
+    }
+
     fn simulator(name: &str, state: &str) -> Simulator {
         Simulator {
             name: name.to_owned(),
@@ -582,47 +566,5 @@ mod tests {
         assert_eq!(choose(stopped(), Some("iPhone 16"))?.name, "iPhone 16");
         assert!(choose(stopped(), Some("iPhone 4")).is_err());
         Ok(())
-    }
-
-    fn profile(allowed: &str) -> Profile {
-        let mut entitlements = Dictionary::new();
-        entitlements.insert(
-            "application-identifier".into(),
-            Value::String(format!("TEAM123.{allowed}")),
-        );
-        Profile {
-            name: "Test".into(),
-            expires: (std::time::SystemTime::now() + std::time::Duration::from_secs(60)).into(),
-            entitlements,
-            platforms: vec!["iOS".into()],
-        }
-    }
-
-    #[test]
-    fn profiles_cover_exact_ids_and_wildcards() {
-        assert!(profile("com.example.app").is_usable("com.example.app"));
-        assert!(!profile("com.example.app").is_usable("com.example.app2"));
-        assert!(profile("com.example.*").is_usable("com.example.app"));
-        assert!(!profile("com.example.*").is_usable("org.example.app"));
-        let mut wildcard = profile("*");
-        wildcard.entitlements.insert(
-            "keychain-access-groups".into(),
-            Value::Array(vec!["TEAM123.*".into(), "com.apple.token".into()]),
-        );
-        let entitlements = wildcard.entitlements_for("com.example.app");
-        assert_eq!(
-            entitlements.get("keychain-access-groups"),
-            Some(&Value::Array(vec![
-                "TEAM123.com.example.app".into(),
-                "com.apple.token".into()
-            ])),
-            "the app gets its own Keychain group instead of the whole team's"
-        );
-        assert_eq!(
-            entitlements
-                .get("application-identifier")
-                .and_then(Value::as_string),
-            Some("TEAM123.com.example.app")
-        );
     }
 }

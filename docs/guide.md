@@ -292,6 +292,44 @@ The key store's password comes from `PHONE_KEYSTORE_PASSWORD`, and the key's fro
 
 `cargo phone build android --release --bundle` makes the file Google Play wants. `cargo phone run ios --device --on <id>` runs on a real iPhone.
 
+## Shipping an iOS app
+
+Use [Journey](../examples/journey) as a starting point. `assets` is still for files beneath `assets/`. Each file or folder in `ios.resources` goes into the root of the app bundle under its own name. For example, `resources/da.lproj/InfoPlist.strings` becomes `da.lproj/InfoPlist.strings` when you include the `da.lproj` folder. Only include files you intend to ship. The CLI refuses symlinks and names reserved for the build.
+
+```toml
+[package.metadata.phone]
+id = "org.example.transit"
+icon = "icon.png"
+build = 12
+
+[package.metadata.phone.ios]
+resources = ["resources/PrivacyInfo.xcprivacy", "resources/en.lproj", "resources/da.lproj"]
+entitlements = { aps-environment = "auto", "com.apple.developer.applesignin" = ["Default"] }
+
+[[package.metadata.phone.ios.extensions]]
+name = "Timetable"
+id = "org.example.transit.timetable"
+folder = "widget"
+```
+
+The CLI compiles a square, opaque PNG (at least 1024 pixels) with Apple's asset catalog compiler. It derives the SDK, build and Xcode fields from the selected Xcode. Review your privacy manifest against the APIs and data **your** app uses. Permission explanations belong in `ios.info-plist` with overrides in each language's `InfoPlist.strings`.
+
+`entitlements` applies to every build. `simulator-entitlements`, `device-entitlements` and `store-entitlements` override individual values for that destination. `"auto"` for `aps-environment` selects `development` for the simulator and development devices and `production` for distribution. Configure the corresponding capabilities on your Apple App ID. Signing supplies the app and team identifiers.
+
+Each extension is a separate Swift module. Its folder contains Swift sources, including one entry point. The default extension point is WidgetKit; set the extension's `info-plist.NSExtension` for another type. Extensions can have their own `resources`, `entitlements`, `profile` and `store-profile`. IDs must start with the app ID followed by a dot. Each extension is built into `PlugIns/` and signed before the containing app.
+
+```sh
+cargo phone build ios -p journey --release
+cargo phone export ios -p journey --check
+cargo phone export ios -p journey
+```
+
+The first command builds a simulator app. `--check` builds the distribution layout for a real device without signing, creating an IPA or contacting Apple. The last command requires distribution signing and produces a local IPA. Replace the sample app and extension IDs with ones you own. Use a new build number for each upload.
+
+Install the distribution certificate with its private key in Keychain. Install an App Store profile for each ID in Xcode, or set `store-profile` to a path on the app and on each extension. Set `store-identity` on the app to choose a certificate by name or fingerprint. All nested bundles must match the app's team and certificate. The output is `target/phone/ios/app-store/<binary>.ipa`.
+
+`cargo phone submit ios path/to/app.ipa` sends the IPA to Apple for validation. Adding `--upload` validates first, then uploads to App Store Connect. Neither command publishes an app to the store. Set `APP_STORE_CONNECT_KEY_ID` and `APP_STORE_CONNECT_ISSUER_ID` in the environment and put the matching `AuthKey_<key ID>.p8` in `~/.appstoreconnect/private_keys/` or the directory named by `API_PRIVATE_KEYS_DIR`. Use Xcode 27's `altool`. Keep private keys and profiles outside the repository.
+
 ## Security
 
 - Both platforms refuse unencrypted `http://` requests.
@@ -302,7 +340,7 @@ The key store's password comes from `PHONE_KEYSTORE_PASSWORD`, and the key's fro
 
 ## Limits
 
-There is no location, push notification or video support yet, and no way to upload to the App Store: `cargo phone` signs iOS apps for development only. Rows can't be reordered by dragging. There is no help for translating an app, and the default OK and Cancel buttons are in English.
+There is no location, push notification or video support yet. Rows can't be reordered by dragging. There is no help for translating an app, and the default OK and Cancel buttons are in English.
 
 ## How it works
 

@@ -72,6 +72,14 @@ pub(crate) struct Ios {
     pub identity: Option<String>,
     /// Provisioning profile for real iPhones. Defaults to an installed one that fits.
     pub profile: Option<PathBuf>,
+    pub store_identity: Option<String>,
+    pub store_profile: Option<PathBuf>,
+    pub resources: Vec<PathBuf>,
+    pub entitlements: Plist,
+    pub simulator_entitlements: Plist,
+    pub device_entitlements: Plist,
+    pub store_entitlements: Plist,
+    pub extensions: Vec<Extension>,
 }
 
 impl Default for Ios {
@@ -81,8 +89,34 @@ impl Default for Ios {
             info_plist: serde_json::Map::new(),
             identity: None,
             profile: None,
+            store_identity: None,
+            store_profile: None,
+            resources: Vec::new(),
+            entitlements: Plist::new(),
+            simulator_entitlements: Plist::new(),
+            device_entitlements: Plist::new(),
+            store_entitlements: Plist::new(),
+            extensions: Vec::new(),
         }
     }
+}
+
+pub(crate) type Plist = serde_json::Map<String, serde_json::Value>;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub(crate) struct Extension {
+    pub name: String,
+    pub id: String,
+    pub folder: PathBuf,
+    pub profile: Option<PathBuf>,
+    pub store_profile: Option<PathBuf>,
+    #[serde(default)]
+    pub info_plist: Plist,
+    #[serde(default)]
+    pub entitlements: Plist,
+    #[serde(default)]
+    pub resources: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -148,6 +182,35 @@ impl Config {
         if let Some(accent) = &config.accent {
             accent.colors()?;
         }
+        let mut names = std::collections::HashSet::new();
+        let mut ids = std::collections::HashSet::new();
+        for extension in &config.ios.extensions {
+            if !extension
+                .name
+                .starts_with(|c: char| c.is_ascii_alphabetic())
+                || !extension
+                    .name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_')
+                || !names.insert(extension.name.to_ascii_lowercase())
+            {
+                bail!(
+                    "invalid or duplicate Swift extension name `{}`",
+                    extension.name
+                );
+            }
+            if !extension.id.starts_with(&format!("{}.", config.id))
+                || !extension.id.split('.').all(|part| {
+                    !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+                })
+                || !ids.insert(extension.id.to_ascii_lowercase())
+            {
+                bail!(
+                    "extension IDs must be unique and start with `{}.`",
+                    config.id
+                );
+            }
+        }
         Ok(config)
     }
 }
@@ -209,6 +272,24 @@ mod tests {
         assert!(problem(json!({"phone": {"id": "app"}})).contains("com.example.notes"));
         assert!(problem(json!({"phone": {"id": "a.b", "acent": "#fff"}})).contains("acent"));
         assert!(problem(json!({"phone": {"id": "a.b", "accent": "red"}})).contains("red"));
+    }
+
+    #[test]
+    fn extension_names_cannot_escape_plugins_or_share_an_identifier() {
+        let example = |name: &str, id: &str| json!({"name":name,"id":id,"folder":"widget"});
+        let parse = |extensions: serde_json::Value| {
+            Config::parse(
+                &json!({"phone":{
+                    "id":"org.example.demo", "ios":{"extensions":extensions}
+                }}),
+                "demo",
+            )
+        };
+        let valid = example("Widget", "org.example.demo.widgets");
+        assert!(parse(json!([valid])).is_ok());
+        assert!(parse(json!([valid, example("Other", "org.example.demo.widgets")])).is_err());
+        assert!(parse(json!([example("../Bad", "org.example.demo.bad")])).is_err());
+        assert!(parse(json!([example("Widget", "org.example.demolition.widgets")])).is_err());
     }
 
     #[test]

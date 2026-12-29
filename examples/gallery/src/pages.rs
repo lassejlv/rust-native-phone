@@ -64,6 +64,7 @@ pub fn app(s: &State, v: &mut View<Msg>) {
 
 fn content(page: Page, s: &State, v: &mut View<Msg>) {
     match page {
+        Page::Bundle => bundle(v),
         Page::Text => text(v),
         Page::Buttons => buttons(s, v),
         Page::Inputs => inputs(s, v),
@@ -77,6 +78,25 @@ fn content(page: Page, s: &State, v: &mut View<Msg>) {
         Page::Native => native_views(v),
         Page::LongList | Page::Search | Page::Photos => {}
     }
+}
+
+fn bundle(v: &mut View<Msg>) {
+    v.label("Privacy manifest").style(TextStyle::Headline);
+    ios! {
+        use rust_native_phone::ios::objc2_foundation::{NSBundle, NSString, ns_string};
+        let app = NSBundle::mainBundle();
+        let included = app.pathForResource_ofType(
+            Some(ns_string!("PrivacyInfo")), Some(ns_string!("xcprivacy"))
+        ).is_some();
+        v.label(if included { "Included in this app" } else { "Missing from this app" });
+        v.label("Camera permission").style(TextStyle::Headline);
+        if let Some(reason) = app.objectForInfoDictionaryKey(ns_string!("NSCameraUsageDescription"))
+            .and_then(|value| value.downcast::<NSString>().ok()) {
+            v.label(reason.to_string());
+        }
+    }
+    #[cfg(not(target_os = "ios"))]
+    v.label("On iOS the privacy manifest and translated permission texts ship in the app bundle.");
 }
 
 fn text(v: &mut View<Msg>) {
