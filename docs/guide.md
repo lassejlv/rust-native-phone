@@ -139,7 +139,15 @@ Keep the selected **index** in state (`Msg::Resize(index) => s.height = index`).
 
 For a modal page, `v.sheet(Msg::Close, body).detent(Detent::Height(260))` requests 260 points, capped to fit. `Detent::Medium` and `Detent::Large` use the platform's usual sizes. To cover the whole window without swipe dismissal, use `if s.open { v.full_screen_cover(body); }`. Put a button inside that sets `s.open` to `false`.
 
-`Tester` can inspect `layer("key")` and `sheet_detent()`, move a sheet with `drag_sheet("details", 1)` and try to dismiss a modal with `dismiss_sheet()`. A full-screen cover stays open.
+To open at 480 points and let the user drag up to full height:
+
+```rust,ignore
+v.sheet(Msg::Close, body).detents([Detent::Height(480), Detent::Large]);
+```
+
+Use two increasing point heights, or a point height or `Medium` followed by `Large`. `.detent(Detent::Medium)` also allows expansion to large. A single custom height stays fixed. The system manages dragging between the stops.
+
+`Tester` can inspect `layer("key")`, `sheet_detent()` (opening height) and `sheet_detents()` (all stops), move an in-page sheet with `drag_sheet("details", 1)` and try to dismiss a modal with `dismiss_sheet()`. A full-screen cover stays open.
 
 ### Following an in-page sheet
 
@@ -228,7 +236,31 @@ v.date_time_picker("Start", s.start, Msg::Start).min_date(first).max_date(last);
 
 `DateTime { date: first, time: Time { hour: 9, minute: 12 } }` means 09:12 on that day, without a time zone. The phone chooses a 12- or 24-hour clock. Both bounds are optional and include the entire day. A selection outside them displays the nearest allowed day without changing app state. The minimum must not exceed the maximum.
 
-iOS edits either part of the combined picker in place. Android asks for the day, then the time. Cancelling either dialog leaves the value alone. In tests use `pick_date`, `pick_time` or `pick_date_time` with the control's title and the new value.
+By default iOS edits either part of the combined picker in place. Android asks for the day, then the time. Cancelling either dialog leaves the value alone. In tests use `pick_date`, `pick_time` or `pick_date_time` with the control's title and the new value.
+
+#### Wheels and local minutes
+
+For a lower bound one hour ago, subtract the hour **before** converting to local time. On a spring clock change, an hour before 03:15 can be 01:15.
+
+```rust,ignore
+use std::time::{Duration, SystemTime};
+use rust_native_phone::{DatePickerStyle, DateTime};
+
+let zone = "Europe/Copenhagen";
+let now = SystemTime::now();
+let first = DateTime::from_system_time(now - Duration::from_secs(3600), zone).unwrap();
+let last = DateTime::from_system_time(now + Duration::from_secs(86400), zone).unwrap();
+v.date_time_picker("Local time", s.start, Msg::Start)
+    .style(DatePickerStyle::Wheels)
+    .locale("da-DK")
+    .time_zone(zone)
+    .min_date_time(first)
+    .max_date_time(last);
+```
+
+The bounds apply to the displayed value and to change messages, down to the minute, including both endpoints. Recompute them when the view updates, or store them when opening the sheet to keep them fixed. There's no automatic timer. Use `.min_time(first.time)` and `.max_time(last.time)` for a standalone clock range within one day.
+
+All three controls accept `.locale(…)` and `.style(DatePickerStyle::Wheels)` for inline native wheels. `Compact` is the default. The date and combined controls take an IANA `.time_zone(…)`. The fields and messages are still wall time in that zone. `value.to_system_time(zone)` resolves the start of that minute. The conversion helpers return `None` for unknown zones or invalid dates. Try [Gallery → Dates and times → Try the wheels](../examples/gallery/src/controls/wheels.rs).
 
 ### Scrolling and grids
 
@@ -1643,7 +1675,9 @@ Browser sign-in supports custom-scheme redirects with a query, not HTTPS redirec
 
 The phone may combine repeated response headers. Streaming is for UTF-8 text with lines up to 1 MiB. The app handles SSE fields, event boundaries and reconnection. A stream can time out when the server goes quiet or stop when the phone suspends the app.
 
-Grids create all their cells up front. Use lists for thousands of items. Calendar bounds are whole days, not times of day. Menus are flat lists of commands.
+Grids create all their cells up front. Use lists for thousands of items. Menus are flat lists of commands.
+
+`DateTime` doesn't distinguish the two occurrences of a repeated minute. Converting to an instant picks the earlier one. Skipped minutes move forward by the size of the gap. Use valid zone names and existing local minutes for explicit limits; invalid bounds panic. Android clocks don't disable individual minutes: Rust clamps edits on change or confirmation. Android shows separate date and time wheels, so allow scrolling in a short sheet. Modal sheets have at most two stops. `Tester` checks requested sizes, not the position during a drag.
 
 Window measurements describe the app window, not a sheet, pane or individual view. Safe area excludes the keyboard and app bars. Android reports the maximum window bounds as the screen size; the OS can restrict that area. Split views rebuild their native stacks when switching layouts. Keep selection and edits in Rust, not in native scroll position or focus.
 

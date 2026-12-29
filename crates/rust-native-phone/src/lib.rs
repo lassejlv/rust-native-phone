@@ -85,7 +85,7 @@ pub use rust_native_phone_core::{
 pub use rust_native_phone_core::{
     Coordinate, Map, MapBuilder, MapCamera, MapGestures, MapLine, MapStyle, MarkerAnchor,
 };
-pub use rust_native_phone_core::{DateTime, Time};
+pub use rust_native_phone_core::{DatePickerStyle, DateTime, Time};
 pub use rust_native_phone_core::{Document, DocumentError, DocumentExport, DocumentPicker};
 pub use rust_native_phone_core::{DragItem, Gesture, Reorder, SwipeDirection};
 #[cfg(feature = "background-jobs")]

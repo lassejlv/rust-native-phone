@@ -151,15 +151,18 @@ impl<B: Backend> Runtime<B> {
                 self.foreground.set(change == Lifecycle::Foreground);
                 self.sync_location(before);
             }
-            if let Event::Input {
-                node,
-                value: Value::Date(date) | Value::DateTime(crate::DateTime { date, .. }),
-                ..
-            } = &mut event
-                && let Some(Element::DatePicker(picker)) =
-                    self.renderer.tree().get(*node).map(|node| &node.element)
+            if let Event::Input { node, value, .. } = &mut event
+                && matches!(value, Value::Date(_) | Value::DateTime(_) | Value::Time(_))
+                && let Some(node) = self.renderer.tree().get(*node)
             {
-                *date = picker.clamp(*date);
+                match (&node.element, value) {
+                    (Element::DatePicker(picker), Value::Date(date)) => *date = picker.clamp(*date),
+                    (Element::DatePicker(picker), Value::DateTime(value)) => {
+                        *value = picker.clamp_date_time(*value)
+                    }
+                    (Element::TimePicker(picker), Value::Time(time)) => *time = picker.clamp(*time),
+                    _ => {}
+                }
             }
             let touched = match &event {
                 #[cfg(feature = "media")]

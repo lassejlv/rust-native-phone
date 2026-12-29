@@ -21,6 +21,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "time"], optional = true
 inventory = { version = "0.3", optional = true }
 base64 = "0.22"
 getrandom = "0.4"
+jiff = { version = "1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 sha2 = "0.10"
 url = "2"
 serde = { version = "1", features = ["derive"], optional = true }
