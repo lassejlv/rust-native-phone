@@ -296,6 +296,15 @@ pub struct Label {
     pub strikethrough: bool,
     /// A font file in the app's assets, or the platform font.
     pub font: Option<String>,
+    /// Point size before scaling, or the style's native size.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    pub font_size: Option<f32>,
+    /// Height of each line in points before scaling, or the font's own metrics.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    pub line_height: Option<f32>,
+    /// Scale explicit sizes with this text style, or leave them fixed.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    pub scale_with: Option<TextStyle>,
     /// Additional space between letters in points.
     pub letter_spacing: Option<f32>,
 }

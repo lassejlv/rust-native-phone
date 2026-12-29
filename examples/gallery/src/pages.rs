@@ -147,6 +147,7 @@ fn text(v: &mut View<Msg>) {
     v.label("Body with æ, ø and å");
     v.label("Callout").style(TextStyle::Callout);
     v.label("Caption").style(TextStyle::Caption);
+    crate::typography::samples(v);
     v.divider();
     v.label("Medium and centered")
         .weight(Weight::Medium)

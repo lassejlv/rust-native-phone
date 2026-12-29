@@ -12,21 +12,21 @@ use objc2_foundation::{
 };
 use objc2_quartz_core::kCACornerCurveContinuous;
 use objc2_ui_kit::{
-    NSFontAttributeName, NSLayoutConstraint, NSLineBreakMode, NSObjectUIAccessibility,
-    NSTextAlignment, UIAction, UIActivityIndicatorView, UIActivityIndicatorViewStyle,
-    UIBarButtonItem, UIBarButtonItemStyle, UIButton, UIButtonConfiguration,
-    UIButtonConfigurationSize, UIColor, UIContentSizeCategoryAdjusting, UIControl, UIControlEvents,
-    UIDatePicker, UIDatePickerStyle, UIFont, UIGestureRecognizer, UIGestureRecognizerState,
-    UIImageSymbolConfiguration, UIImageView, UIKeyboardType, UILabel, UILayoutConstraintAxis,
-    UILongPressGestureRecognizer, UIMenu, UIMenuElement, UIMenuElementState, UIProgressView,
-    UIReturnKeyType, UIScrollViewDelegate, UISegmentedControl, UISlider, UIStackView,
-    UIStackViewAlignment, UISwitch, UITapGestureRecognizer, UITextAutocapitalizationType,
-    UITextAutocorrectionType, UITextField, UITextFieldDelegate, UITextFieldViewMode,
-    UITextInputTraits, UITextView, UITextViewDelegate, UIView, UIViewContentMode,
+    NSFontAttributeName, NSLayoutConstraint, NSLineBreakMode, NSObjectUIAccessibility, UIAction,
+    UIActivityIndicatorView, UIActivityIndicatorViewStyle, UIBarButtonItem, UIBarButtonItemStyle,
+    UIButton, UIButtonConfiguration, UIButtonConfigurationSize, UIColor,
+    UIContentSizeCategoryAdjusting, UIControl, UIControlEvents, UIDatePicker, UIDatePickerStyle,
+    UIFont, UIGestureRecognizer, UIGestureRecognizerState, UIImageSymbolConfiguration, UIImageView,
+    UIKeyboardType, UILabel, UILayoutConstraintAxis, UILongPressGestureRecognizer, UIMenu,
+    UIMenuElement, UIMenuElementState, UIProgressView, UIReturnKeyType, UIScrollViewDelegate,
+    UISegmentedControl, UISlider, UIStackView, UIStackViewAlignment, UISwitch,
+    UITapGestureRecognizer, UITextAutocapitalizationType, UITextAutocorrectionType, UITextField,
+    UITextFieldDelegate, UITextFieldViewMode, UITextInputTraits, UITextView, UITextViewDelegate,
+    UIView, UIViewContentMode,
 };
 use rust_native_phone_core::{
     Button, ButtonStyle, Element, IconView, Keyboard, Label, Node, NodeId, Picker, PickerStyle,
-    Progress, Role, Slider, Slot, TextAlign, TextArea, TextField, TextStyle, Toggle, Tree, Value,
+    Progress, Role, Slider, Slot, TextArea, TextField, TextStyle, Toggle, Tree, Value,
 };
 
 use crate::{
@@ -47,7 +47,7 @@ const TEXT_AREA_HEIGHT: f64 = 112.0;
 pub(crate) enum Control {
     Spacer(Retained<UIView>),
     Divider(Retained<UIView>),
-    Label(Retained<UILabel>),
+    Label(Retained<typography::LabelView>),
     RichLabel(typography::RichLabelView),
     Drawing(Retained<PaintView>),
     Icon(Retained<UIImageView>),
@@ -124,7 +124,11 @@ impl Control {
     pub(crate) fn new(id: NodeId, node: &Node, tree: &Tree, mtm: MainThreadMarker) -> Self {
         let control = match &node.element {
             Element::Divider(_) => Self::Divider(new_divider(mtm)),
-            Element::Label(_) => Self::Label(new_label(mtm)),
+            Element::Label(_) => {
+                let label = typography::LabelView::make(mtm);
+                configure_label(&label);
+                Self::Label(label)
+            }
             Element::RichLabel(_) => Self::RichLabel(typography::RichLabelView::new(id, mtm)),
             Element::Drawing(_) => {
                 Self::Drawing(PaintView::make(Paint::Drawing(Default::default()), mtm))
@@ -221,7 +225,7 @@ impl Control {
     pub(crate) fn view(&self) -> Retained<UIView> {
         match self {
             Self::Spacer(view) | Self::Divider(view) | Self::Native(view) => view.clone(),
-            Self::Label(label) => Retained::into_super(label.clone()),
+            Self::Label(label) => Retained::into_super(Retained::into_super(label.clone())),
             Self::RichLabel(label) => label.view(),
             Self::Drawing(view) => Retained::into_super(view.clone()),
             Self::Icon(image) => Retained::into_super(image.clone()),
@@ -251,7 +255,10 @@ impl Control {
                     (factory.update)(view);
                 }
             }
-            (Self::Label(label), Element::Label(props)) => apply_label(label, props),
+            (Self::Label(label), Element::Label(props)) => {
+                label.apply(props);
+                label.setNumberOfLines(line_limit(label, props));
+            }
             (Self::RichLabel(label), Element::RichLabel(props)) => label.apply(props),
             (Self::Drawing(view), Element::Drawing(props)) => view.apply(props),
             (Self::Icon(view), Element::Icon(props)) => apply_icon(view, props),
@@ -449,11 +456,15 @@ fn new_divider(mtm: MainThreadMarker) -> Retained<UIView> {
 
 fn new_label(mtm: MainThreadMarker) -> Retained<UILabel> {
     let label = UILabel::new(mtm);
+    configure_label(&label);
+    label
+}
+
+fn configure_label(label: &UILabel) {
     label.setNumberOfLines(0);
     label.setAdjustsFontForContentSizeCategory(true);
     label
         .setContentCompressionResistancePriority_forAxis(740.0, UILayoutConstraintAxis::Horizontal);
-    label
 }
 
 fn new_image(mtm: MainThreadMarker) -> Retained<UIImageView> {
@@ -560,16 +571,6 @@ fn new_picker(id: NodeId, mtm: MainThreadMarker) -> Control {
         segments,
         _target: target,
     }
-}
-
-fn apply_label(label: &UILabel, props: &Label) {
-    typography::apply_label(label, props);
-    label.setNumberOfLines(line_limit(label, props));
-    label.setTextAlignment(match props.align {
-        TextAlign::Start => NSTextAlignment::Natural,
-        TextAlign::Center => NSTextAlignment::Center,
-        TextAlign::End => NSTextAlignment::Right,
-    });
 }
 
 pub(crate) fn font_attributes(

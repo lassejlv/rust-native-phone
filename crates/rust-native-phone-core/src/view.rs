@@ -244,6 +244,9 @@ impl<M: 'static> View<M> {
             align: TextAlign::Start,
             strikethrough: false,
             font: None,
+            font_size: None,
+            line_height: None,
+            scale_with: None,
             letter_spacing: None,
         }))
     }
@@ -735,7 +738,7 @@ impl<M: 'static> Handle<'_, M, Stack> {
 }
 
 impl<M> Handle<'_, M, Label> {
-    /// Set the size from the platform's type scale.
+    /// Choose a platform text style. An explicit `font_size` overrides its size.
     pub fn style(self, style: TextStyle) -> Self {
         self.set(|label| label.style = style)
     }

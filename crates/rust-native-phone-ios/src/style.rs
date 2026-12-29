@@ -10,7 +10,7 @@ use objc2_ui_kit::{
     UIFontWeightBold, UIFontWeightMedium, UIFontWeightRegular, UIFontWeightSemibold, UIImage,
     UITraitCollection, UIUserInterfaceStyle,
 };
-use rust_native_phone_core::{Color, Icon, TextStyle, Weight};
+use rust_native_phone_core::{Color, Icon, Label, TextStyle, Weight};
 
 /// Light and dark accents the build tool wrote to the app's `Info.plist`.
 #[derive(Debug, Clone, Copy)]
@@ -130,10 +130,46 @@ pub(crate) fn weighted_font(style: &UIFontTextStyle, weight: Weight) -> Retained
     UIFontMetrics::metricsForTextStyle(style).scaledFontForFont(&font)
 }
 
-pub(crate) fn asset_font(style: TextStyle, name: &NSString) -> Option<Retained<UIFont>> {
-    let style = text_style(style);
-    let font = UIFont::fontWithName_size(name, base_size(style))?;
-    Some(UIFontMetrics::metricsForTextStyle(style).scaledFontForFont(&font))
+pub(crate) fn label_metrics(
+    props: &Label,
+    name: Option<&NSString>,
+    traits: &UITraitCollection,
+) -> (Retained<UIFont>, Option<f64>) {
+    let metrics = props
+        .scale_with
+        .map(|style| UIFontMetrics::metricsForTextStyle(text_style(style)));
+    let height = props.line_height.map(|points| {
+        let value = f64::from(points);
+        metrics.as_ref().map_or(value, |metrics| {
+            metrics.scaledValueForValue_compatibleWithTraitCollection(value, Some(traits))
+        })
+    });
+    let style = text_style(props.style);
+    let size = props.font_size.map(f64::from);
+    let base = || size.unwrap_or_else(|| base_size(style));
+    let face = name.and_then(|name| UIFont::fontWithName_size(name, base()));
+    let font = if size.is_some() || props.weight.is_some() || face.is_some() {
+        let font = face.unwrap_or_else(|| {
+            UIFont::systemFontOfSize_weight(
+                base(),
+                font_weight(props.weight.unwrap_or(Weight::Regular)),
+            )
+        });
+        let scaling = if size.is_some() {
+            metrics
+        } else {
+            Some(UIFontMetrics::metricsForTextStyle(style))
+        };
+        match scaling {
+            Some(metrics) => {
+                metrics.scaledFontForFont_compatibleWithTraitCollection(&font, Some(traits))
+            }
+            None => font,
+        }
+    } else {
+        UIFont::preferredFontForTextStyle_compatibleWithTraitCollection(style, Some(traits))
+    };
+    (font, height)
 }
 
 fn base_size(style: &UIFontTextStyle) -> f64 {
@@ -154,4 +190,61 @@ fn base_size(style: &UIFontTextStyle) -> f64 {
 
 pub(crate) fn symbol(icon: Icon) -> Option<Retained<UIImage>> {
     UIImage::systemImageNamed(&NSString::from_str(icon.symbol()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use objc2_ui_kit::UIContentSizeCategoryAccessibilityLarge;
+    use rust_native_phone_core::{App, Element, Tester, View};
+
+    #[test]
+    fn dynamic_type_scales_only_requested_metrics_and_keeps_the_face() {
+        let app = Tester::new(App::new(
+            (),
+            |_, v: &mut View<()>| {
+                v.label("Ink")
+                    .key("sample")
+                    .style(TextStyle::Display)
+                    .font_size(19.5)
+                    .line_height(26.25);
+            },
+            |_, _, _| {},
+        ));
+        let node = app.node("sample").unwrap();
+        let Element::Label(mut label) = node.element.clone() else {
+            panic!("expected label")
+        };
+        let name = NSString::from_str("HelveticaNeue-Italic");
+        // SAFETY: UIKit defines both size category constants before launch.
+        let (normal, large) = unsafe {
+            (
+                UITraitCollection::traitCollectionWithPreferredContentSizeCategory(
+                    UIContentSizeCategoryLarge,
+                ),
+                UITraitCollection::traitCollectionWithPreferredContentSizeCategory(
+                    UIContentSizeCategoryAccessibilityLarge,
+                ),
+            )
+        };
+        let measure = |props: &Label, traits: &UITraitCollection| {
+            let (font, height) = label_metrics(props, Some(&name), traits);
+            // SAFETY: The returned UIFont has a name and a point size.
+            unsafe {
+                assert_eq!(font.fontName(), name);
+                (font.pointSize(), height.unwrap())
+            }
+        };
+        assert_eq!(measure(&label, &normal), (19.5, 26.25));
+        assert_eq!(measure(&label, &large), (19.5, 26.25));
+        label.scale_with = Some(TextStyle::Body);
+        let small = measure(&label, &normal);
+        let big = measure(&label, &large);
+        assert!(big.0 > small.0 && big.1 > small.1);
+        let body = UIFontMetrics::metricsForTextStyle(text_style(TextStyle::Body));
+        assert_eq!(
+            big.1,
+            body.scaledValueForValue_compatibleWithTraitCollection(26.25, Some(&large))
+        );
+    }
 }

@@ -119,9 +119,26 @@ impl<M> Handle<'_, M, Stack> {
 }
 
 impl<M> Handle<'_, M, Label> {
-    /// Use the face in a TTF or OTF asset, sized by the label's text style.
+    /// Use the face in a TTF or OTF asset without changing the size.
     pub fn font(self, asset: impl Into<String>) -> Self {
         self.set(|label| label.font = Some(asset.into()))
+    }
+
+    /// Set a fixed point size. Nonpositive or nonfinite values restore the style's size.
+    pub fn font_size(self, points: f32) -> Self {
+        self.set(|label| label.font_size = (finite(points) > 0.0).then_some(points))
+    }
+
+    /// Set the height of each line in points, not the height of the whole label.
+    /// Nonpositive or nonfinite values restore the font's line height.
+    pub fn line_height(self, points: f32) -> Self {
+        self.set(|label| label.line_height = (finite(points) > 0.0).then_some(points))
+    }
+
+    /// Scale explicit font sizes and line heights with the user's text size setting.
+    /// iOS uses this style's Dynamic Type curve. Android uses scalable pixels.
+    pub fn scale_with(self, style: TextStyle) -> Self {
+        self.set(|label| label.scale_with = Some(style))
     }
 
     /// Add space between letters in points. Negative values tighten the text.

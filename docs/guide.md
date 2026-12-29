@@ -636,6 +636,27 @@ The style sets the size, including the phone's text size setting. The file suppl
 
 Gallery and Journey include an original number face, Platform Digits, and a line mark made with it. Like Journey's sample strip, they're under the repo's MIT license.
 
+### Point size and line height
+
+`v.label` and `v.number` can override either metric. `line_height` sets the height of each line, not the whole view. Explicit values stay fixed unless you add `scale_with`:
+
+```rust,ignore
+v.label("08:45")
+    .font("platform-digits.ttf")
+    .font_size(28.0)
+    .line_height(36.5)
+    .letter_spacing(-0.5);
+
+v.label("Birch and beech\nBirk og bøg")
+    .font_size(19.5)
+    .line_height(26.25)
+    .scale_with(TextStyle::Body);
+```
+
+The second label follows the Body Dynamic Type curve on iOS and the phone's font scale on Android. Letter spacing stays in points. Omit `font_size` to keep the native style's scalable size. Omit `line_height` for the font's natural spacing. Nonpositive or nonfinite sizes restore those defaults.
+
+Open **Text and images** in Gallery and change the phone's text size to compare them. In `Tester`, inspect `font_size`, `line_height` and `scale_with` on `Element::Label` for the values before scaling.
+
 ### Mixed text and links
 
 ```rust,ignore
@@ -1535,7 +1556,9 @@ When the OS delivers a crossing before a window or activity exists, the framewor
 
 Maps don't provide routing or offline tile downloads. Push doesn't run Rust work in the background or send notifications from a server for you. Translations don't handle plural rules or change the language of system UI.
 
-Fonts take one face per asset, not a font collection. Stack corners shape the background, not a crop for child views. Gradients have two colors. Blur isn't a way to hide sensitive data. Android backdrop blur doesn't capture separate windows or `SurfaceView` content. Drawings have one accessibility label and no hit testing per shape. The headless tester checks properties and messages, not pixels.
+Fonts take one face per asset, not a font collection. Exact sizes apply to labels and numbers, not rich text spans or text fields. Tight line heights can clip glyphs, especially with a scalable font and fixed line height. Android rounds line heights to pixels and has no per-style Dynamic Type curves.
+
+Stack corners shape the background, not a crop for child views. Gradients have two colors. Blur isn't a way to hide sensitive data. Android backdrop blur doesn't capture separate windows or `SurfaceView` content. Drawings have one accessibility label and no hit testing per shape. The headless tester checks properties and messages, not pixels.
 
 ## How it works
 

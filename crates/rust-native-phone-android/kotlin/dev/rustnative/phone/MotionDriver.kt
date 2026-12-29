@@ -7,7 +7,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.animation.DecelerateInterpolator
-import android.widget.TextView
 import kotlin.math.exp
 import org.json.JSONObject
 
@@ -107,10 +106,10 @@ internal class MotionDriver(private val id: Int, private val view: View) :
         view.scaleX = values[2].toFloat()
         view.scaleY = values[3].toFloat()
         view.alpha = values[4].toFloat()
-        if (view is TextView && !values[5].isNaN()) {
+        if (view is LabelView && !values[5].isNaN()) {
             val number = values[5].toInt()
             if (number != drawnNumber) {
-                view.text = number.toString()
+                view.showText(number.toString())
                 drawnNumber = number
             }
         }
