@@ -29,6 +29,7 @@ pub struct Node {
 pub struct Tree {
     nodes: Vec<Node>,
     places: IdMap<usize>,
+    hidden_bars: IdSet,
 }
 
 /// A map from ids. Ids count up from one and never come from outside the app, so they don't
@@ -67,6 +68,7 @@ impl Hasher for IdHasher {
 #[derive(Debug)]
 pub(crate) struct Draft {
     pub element: Element,
+    pub navigation_bar_hidden: bool,
     pub common: Common,
     pub key: String,
     /// Positions of the children among the drafts, always after their parent. As wide as an
@@ -82,6 +84,12 @@ impl Tree {
     #[must_use]
     pub fn get(&self, id: NodeId) -> Option<&Node> {
         self.places.get(&id).map(|place| &self.nodes[*place])
+    }
+
+    /// Whether this screen suppresses the navigation stack's built-in bar.
+    #[must_use]
+    pub fn navigation_bar_hidden(&self, id: NodeId) -> bool {
+        self.hidden_bars.contains(&id)
     }
 
     /// Walk outwards from an element's parent to the root.
@@ -135,7 +143,11 @@ impl Tree {
         let mut parents = vec![Self::ROOT; drafts.len()];
         ids[0] = Self::ROOT;
         *last_id = (*last_id).max(Self::ROOT);
+        let mut hidden_bars = IdSet::default();
         for (index, draft) in drafts.iter().enumerate() {
+            if draft.navigation_bar_hidden {
+                hidden_bars.insert(ids[index]);
+            }
             if draft.children.is_empty() {
                 continue;
             }
@@ -153,6 +165,11 @@ impl Tree {
             .into_iter()
             .map(|mut draft| {
                 draft.resolve_actions();
+                if draft.navigation_bar_hidden
+                    && let Element::Screen(screen) = &mut draft.element
+                {
+                    screen.search = None;
+                }
                 draft
             })
             .zip(parents)
@@ -173,7 +190,14 @@ impl Tree {
             .enumerate()
             .map(|(place, id)| (*id, place))
             .collect();
-        (Self { nodes, places }, ids)
+        (
+            Self {
+                nodes,
+                places,
+                hidden_bars,
+            },
+            ids,
+        )
     }
 }
 

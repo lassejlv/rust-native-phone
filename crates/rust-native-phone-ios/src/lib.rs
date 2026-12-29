@@ -32,6 +32,7 @@ mod map;
 mod media;
 mod menus;
 mod native;
+mod navigation;
 mod network;
 mod notifications;
 mod page;

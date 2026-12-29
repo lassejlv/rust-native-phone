@@ -166,7 +166,9 @@ impl<B: Backend> Renderer<B> {
             return;
         };
         let force = touched == Some(id);
-        if force || before.element != node.element || before.common != node.common {
+        let bar_changed = matches!(node.element, Element::Screen(_))
+            && old.navigation_bar_hidden(id) != tree.navigation_bar_hidden(id);
+        if force || before.element != node.element || before.common != node.common || bar_changed {
             self.backend.update(id, node, tree);
         }
         for child in &node.children {

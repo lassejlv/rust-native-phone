@@ -24,6 +24,7 @@ mod location;
 mod media;
 mod native;
 mod output;
+mod props;
 mod socket;
 
 pub use backend::{

@@ -23,6 +23,10 @@ internal class ScreenElement(host: Host, id: Int) : Element(host, id) {
     private val page = PageView(host.context())
     private val root = object : CoordinatorLayout(host.context()) {
         override fun dispatchApplyWindowInsets(insets: WindowInsets): WindowInsets {
+            if (bar.parent == null) {
+                page.dispatchApplyWindowInsets(insets)
+                return insets
+            }
             val sides = WindowInsetsCompat.toWindowInsetsCompat(insets).getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
@@ -43,13 +47,23 @@ internal class ScreenElement(host: Host, id: Int) : Element(host, id) {
 
     init {
         bar.fitsSystemWindows = true
-        root.addView(bar, CoordinatorLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        val content = CoordinatorLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
-        content.behavior = AppBarLayout.ScrollingViewBehavior()
-        root.addView(page, content)
+        root.addView(page, CoordinatorLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
     }
 
     override fun view(): CoordinatorLayout = root
+
+    fun setBarHidden(hidden: Boolean) {
+        if (hidden == (bar.parent == null)) return
+        val content = CoordinatorLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
+        if (hidden) {
+            root.removeView(bar)
+        } else {
+            root.addView(bar, 0, CoordinatorLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            content.behavior = AppBarLayout.ScrollingViewBehavior()
+        }
+        page.layoutParams = content
+        root.requestApplyInsets()
+    }
 
     override fun apply(props: JSONObject) {
         title = props.getString("title")

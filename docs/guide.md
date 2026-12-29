@@ -383,6 +383,41 @@ Msg::Back => { s.router.back(); }
 
 `v.navigation(Msg::Back, |nav| …)` does the same without routes, for a couple of fixed screens.
 
+### Floating controls instead of a navigation bar
+
+Hide the bar on just one screen. Put the map behind the system bars and leave the buttons inside the safe area. Two separate rows keep the space between them open for panning.
+
+```rust,ignore
+nav.screen("Trees", |v| {
+    let style = platform! {
+        ios => ButtonStyle::Glass,
+        android => ButtonStyle::Tonal,
+    };
+    v.layers(|v| {
+        v.map(map_style, |_| {}).ignore_safe_area();
+        v.row(|v| {
+            v.button("", Msg::Back)
+                .icon(platform! {
+                    ios => Icon::Symbol("chevron.backward"),
+                    android => Icon::Drawable("rnp_arrow_back"),
+                })
+                .style(style).accessibility("Back")
+                .width(48.0).height(48.0);
+            v.image("mark.png").width(32.0).height(32.0);
+        }).padding(12.0).layer(Align::Start, Align::Start);
+        v.row(|v| {
+            v.menu_button("", [("Fit markers", Msg::Fit)])
+                .icon(Icon::More).style(style).accessibility("Map options")
+                .width(48.0).height(48.0);
+        }).padding(12.0).layer(Align::End, Align::Start);
+    });
+}).navigation_bar_hidden(true);
+```
+
+Use the same `Msg::Back` as the stack. The iOS edge swipe and Android system Back still work. Pass a state value instead of `true` to switch the bar on and off without replacing the screen. Give each icon button a spoken name and a square target of at least 48 points.
+
+Try [Floating map controls](../examples/gallery/src/floating_map.rs) in Gallery. In a test, `app.navigation_bar_hidden("Trees")` returns `Some(true)` by title or screen key. Use `app.choose_menu("Map options", "Fit markers")`, `app.tap("Back")` or `app.go_back()`.
+
 ### Links
 
 Set `scheme = "notes"` under `[package.metadata.phone]`, and links such as `notes://tasks/5` open the app:
@@ -1617,6 +1652,8 @@ Motion applies to individual stack children, not entire navigation, sheet or lis
 Screen readers decide whether to move focus or speak a hint, value or announcement. Focus a visible keyed element, not a container or an offscreen list row. Native controls with multiple internal accessibility elements may expose them separately. `Tester` checks requests and properties, not spoken output or the native traversal order.
 
 Pinned bars and draggable sheets are direct children of `v.layers`. Use one bar per edge. Drag the sheet by its handle, not by its scrolling content. `above_sheet()` follows the first sibling sheet on unpinned, vertically filling (no fixed height) or bottom-aligned layers. Without a sheet it has no effect. It resizes a filling map, so the map may reapply its camera target. It doesn't report numeric heights to Rust. `Tester` checks placement and events, not pixel positions or gesture physics.
+
+Hiding a navigation bar hides its title, search field, actions and Back button together. Provide a visible way back on pushed screens. Layered controls belong to the page, not the native bar. They don't collapse on scroll or reserve space for each other.
 
 Live Activities support one Swift attributes type per app and ActivityKit's 4 KB data limit. The app supplies the widget and any server for APNs updates. Android ongoing notifications don't start a background service.
 

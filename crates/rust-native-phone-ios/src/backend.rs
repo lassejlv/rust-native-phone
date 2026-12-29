@@ -35,6 +35,7 @@ use crate::{
     effects,
     layers::LayersView,
     list::{ListHost, RowHost},
+    navigation::NavigationBar,
     page::{Backdrop, Edge, Page},
     scrolling, style,
 };
@@ -624,7 +625,23 @@ impl Backend for Uikit {
         let Some(mounted) = self.get(id) else { return };
         self.accessibility.reset(id);
         match (&*mounted, &node.element) {
-            (Mounted::Page(page), _) => self.apply_page(page, node),
+            (Mounted::Page(page), _) => {
+                self.apply_page(page, node);
+                if matches!(node.element, Element::Screen(_))
+                    && page.bar_hidden() != tree.navigation_bar_hidden(id)
+                {
+                    page.set_bar_hidden(tree.navigation_bar_hidden(id));
+                    if let Some(Mounted::Navigation {
+                        controller,
+                        delegate,
+                    }) = self.get(node.parent).as_deref()
+                        && controller.topViewController().as_deref() == Some(page.as_ref())
+                        && !delegate.ivars().stack.transitioning.get()
+                    {
+                        delegate.ivars().bar.sync(controller);
+                    }
+                }
+            }
             (Mounted::DragSheet(panel), Element::DragSheet(props)) => panel.apply(props),
             (Mounted::Tabs { controller, .. }, Element::Tabs(tabs)) => {
                 let count = controller.viewControllers().map_or(0, |all| all.count());
@@ -698,7 +715,7 @@ impl Backend for Uikit {
                 delegate,
             } => {
                 let screens = self.controllers(node, tree);
-                delegate.ivars().screens.set(screens.len());
+                delegate.ivars().stack.screens.set(screens.len());
                 let screens = NSArray::from_retained_slice(&screens);
                 if !controller.viewControllers().isEqualToArray(&screens) {
                     let animated = controller.viewControllers().count() > 0
@@ -706,6 +723,9 @@ impl Backend for Uikit {
                             .view()
                             .is_some_and(|view| view.window().is_some());
                     controller.setViewControllers_animated(&screens, animated);
+                    if !animated {
+                        delegate.ivars().bar.sync(controller);
+                    }
                 }
             }
             Mounted::Tabs { controller, .. } => {
@@ -962,7 +982,8 @@ fn arrange(stack: &UIStackView, views: &[Retained<UIView>]) {
 
 pub(crate) struct WatcherState {
     id: NodeId,
-    screens: Cell<usize>,
+    stack: crate::navigation::Stack,
+    bar: NavigationBar,
 }
 
 define_class!(
@@ -978,6 +999,17 @@ define_class!(
 
     // SAFETY: The signature matches UIKit's.
     unsafe impl UINavigationControllerDelegate for Watcher {
+        #[unsafe(method(navigationController:willShowViewController:animated:))]
+        fn will_show(
+            &self,
+            controller: &UINavigationController,
+            shown: &UIViewController,
+            animated: bool,
+        ) {
+            self.ivars().stack.transitioning.set(animated);
+            NavigationBar::will_show(controller, shown, animated);
+        }
+
         #[unsafe(method(navigationController:didShowViewController:animated:))]
         fn did_show(
             &self,
@@ -986,16 +1018,11 @@ define_class!(
             _animated: bool,
         ) {
             let state = self.ivars();
-            loop {
-                let described = state.screens.get();
-                if controller.viewControllers().count() >= described {
-                    break;
-                }
-                send(state.id, Slot::Back, Value::None);
-                if state.screens.get() >= described {
-                    break;
-                }
-            }
+            state.bar.sync(controller);
+            state.stack.did_show(
+                || controller.viewControllers().count(),
+                || send(state.id, Slot::Back, Value::None),
+            );
         }
     }
 
@@ -1013,7 +1040,8 @@ impl Watcher {
     fn new(id: NodeId, mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(WatcherState {
             id,
-            screens: Cell::new(0),
+            stack: crate::navigation::Stack::default(),
+            bar: NavigationBar::default(),
         });
         // SAFETY: `init` is the designated initializer of `NSObject`.
         unsafe { msg_send![super(this), init] }
