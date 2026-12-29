@@ -28,11 +28,12 @@ pub enum Page {
     Search,
     Photos,
     Camera,
+    Layers,
     Native,
 }
 
 impl Page {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Text,
         Self::Buttons,
         Self::Inputs,
@@ -46,6 +47,7 @@ impl Page {
         Self::Search,
         Self::Photos,
         Self::Camera,
+        Self::Layers,
         Self::Native,
     ];
 
@@ -64,6 +66,7 @@ impl Page {
             Self::Search => "Data from a server",
             Self::Photos => "Pictures from the web",
             Self::Camera => "Photo library and camera",
+            Self::Layers => "Layers and draggable sheets",
             Self::Native => "Your own native views",
         }
     }
@@ -110,6 +113,7 @@ fn search(word: &str) -> Request {
 
 #[derive(Debug)]
 pub struct State {
+    pub layers: crate::layers::State,
     pub open: Option<Page>,
     pub log: String,
     pub presses: u32,
@@ -147,6 +151,7 @@ pub struct Measure {
 impl Default for State {
     fn default() -> Self {
         Self {
+            layers: crate::layers::State::default(),
             open: None,
             log: "Nothing yet".into(),
             presses: 0,
@@ -182,6 +187,7 @@ impl Default for State {
 
 #[derive(Debug)]
 pub enum Msg {
+    Layers(crate::layers::Message),
     Open(Page),
     Back,
     Press,
@@ -250,6 +256,7 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
             }
         }
         Msg::Back => s.open = None,
+        Msg::Layers(message) => s.layers.update(message),
         Msg::Press => s.presses += 1,
         Msg::Name(text) => s.name = text,
         Msg::Email(text) => s.email = text,

@@ -7,9 +7,12 @@
 mod application;
 mod backend;
 mod controls;
+mod drag_sheet;
 mod effects;
 mod images;
+mod layers;
 mod list;
+mod native;
 mod notifications;
 mod page;
 mod photos;
@@ -17,6 +20,6 @@ mod secrets;
 mod style;
 
 pub use application::run;
-pub use controls::native_view;
 pub use effects::{device, folder, storage_get, storage_remove, storage_set};
+pub use native::{NativeEvents, native_view, native_view_with_update};
 pub use secrets::{secret_get, secret_remove, secret_set};

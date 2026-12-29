@@ -160,7 +160,12 @@ impl<B: Backend> Renderer<B> {
                 self.mount_in(*child, tree);
             }
         }
-        if force || before.children != node.children {
+        let placement_changed = matches!(node.element, Element::Layers(_))
+            && node
+                .children
+                .iter()
+                .any(|id| old.get(*id).map(|n| &n.common) != tree.get(*id).map(|n| &n.common));
+        if force || before.children != node.children || placement_changed {
             self.backend.set_children(id, node, tree);
         }
     }

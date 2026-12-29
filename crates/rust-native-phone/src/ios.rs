@@ -21,4 +21,4 @@
 pub use objc2;
 pub use objc2_foundation;
 pub use objc2_ui_kit;
-pub use rust_native_phone_ios::native_view;
+pub use rust_native_phone_ios::{NativeEvents, native_view, native_view_with_update};

@@ -12,6 +12,7 @@ internal object Native {
     const val REFRESH = 5
     const val LONG_PRESS = 6
     const val SWIPE = 16
+    const val NATIVE_EVENT = 32
 
     const val NONE = 0
     const val TEXT = 1

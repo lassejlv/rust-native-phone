@@ -29,6 +29,7 @@ pub fn app(s: &State, v: &mut View<Msg>) {
         let Some(page) = s.open else { return };
         let screen = nav.screen(page.title(), |v| match page {
             Page::LongList => long_list(s, v),
+            Page::Layers => crate::layers::view(&s.layers, v),
             Page::Search => search(s, v),
             Page::Photos => photos(s, v),
             _ => {
@@ -75,7 +76,7 @@ fn content(page: Page, s: &State, v: &mut View<Msg>) {
         Page::Network => network(s, v),
         Page::Camera => camera(s, v),
         Page::Native => native_views(v),
-        Page::LongList | Page::Search | Page::Photos => {}
+        Page::LongList | Page::Search | Page::Photos | Page::Layers => {}
     }
 }
 
