@@ -1,6 +1,7 @@
 //! A journey planner with a sample timetable that works offline.
 
 mod alerts;
+mod departure_updates;
 mod route_details;
 mod route_map;
 mod tracking;
@@ -17,6 +18,7 @@ struct State {
     route_details: route_details::State,
     route_map: route_map::State,
     ticket: ticket::State,
+    departures: departure_updates::Departures,
 }
 
 #[derive(Clone, Copy)]
@@ -27,9 +29,11 @@ enum Page {
     RouteDetails,
     RouteMap,
     Ticket,
+    DepartureUpdates,
 }
 
 enum Msg {
+    Departures(departure_updates::Msg),
     Open(Page),
     Back,
     Alerts(alerts::Msg),
@@ -63,6 +67,11 @@ fn view(s: &State, v: &mut View<Msg>) {
             Some(Page::Ticket) => {
                 nav.screen("Sample ticket", |v| ticket::view(&s.ticket, v));
             }
+            Some(Page::DepartureUpdates) => {
+                nav.screen("Departure updates", |v| {
+                    departure_updates::view(&s.departures, v)
+                });
+            }
             None => {}
         }
     });
@@ -95,6 +104,7 @@ fn home(v: &mut View<Msg>) {
             })
             .chevron()
             .on_tap(Msg::Open(Page::RouteMap));
+            departure_updates::entry(rows);
         });
         list.section("Plan your trip", |rows| {
             rows.row("route-details", |v| {
@@ -150,6 +160,7 @@ fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
             route_map::open(&mut s.route_map, commands);
         }
         Msg::RouteMap(message) => route_map::update(&mut s.route_map, message, commands),
+        Msg::Departures(msg) => departure_updates::update(&mut s.departures, msg, commands),
         Msg::Open(page) => s.page = Some(page),
         Msg::Tracking(action) => tracking::update(&mut s.tracking, action, commands),
         Msg::Back => s.page = None,

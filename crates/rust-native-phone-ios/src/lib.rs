@@ -5,6 +5,7 @@
 #![cfg(target_os = "ios")]
 
 mod activity;
+mod animation;
 mod application;
 mod backend;
 mod controls;

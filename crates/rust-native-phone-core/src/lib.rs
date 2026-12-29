@@ -6,6 +6,7 @@
 
 #[cfg(not(target_os = "android"))]
 mod activity;
+mod animation;
 mod app;
 mod commands;
 mod device;
@@ -16,6 +17,8 @@ mod icon;
 mod location;
 mod notification;
 mod photo;
+#[doc(hidden)]
+pub mod playback;
 mod push;
 mod query;
 mod renderer;
@@ -32,6 +35,7 @@ mod view;
 
 #[cfg(not(target_os = "android"))]
 pub use activity::{ActivityContent, ActivityOperation, ActivityToken, LiveActivity};
+pub use animation::{Animation, Motion, Pressed};
 pub use app::{App, Config, Lifecycle, Program};
 pub use commands::{Commands, Confirm, Sender, Waker};
 pub use device::Device;

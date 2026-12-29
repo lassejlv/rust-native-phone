@@ -53,12 +53,14 @@ fn java_id(id: NodeId) -> JValue<'static> {
 impl Views {
     /// Repeat the settings for a new activity.
     pub(crate) fn reattach(&self) {
+        crate::animation::reset();
         self.configure(self.config.get());
     }
 }
 
 impl Backend for Views {
     fn create(&self, id: NodeId, node: &Node, tree: &Tree) {
+        crate::animation::set(id, node.common.motion.as_deref(), true);
         let props = props(node);
         let in_row = tree.in_list_row(id);
         call(|env, host| {
@@ -94,6 +96,7 @@ impl Backend for Views {
     }
 
     fn update(&self, id: NodeId, node: &Node, _: &Tree) {
+        crate::animation::set(id, node.common.motion.as_deref(), false);
         if matches!(node.element, Element::Section(_)) {
             self.changed_lists.borrow_mut().insert(node.parent);
         }
@@ -141,6 +144,7 @@ impl Backend for Views {
     }
 
     fn remove(&self, id: NodeId) {
+        crate::animation::set(id, None, false);
         call(|env, host| {
             env.call_method(host, jni_str!("remove"), jni_sig!("(I)V"), &[java_id(id)])?;
             Ok(())

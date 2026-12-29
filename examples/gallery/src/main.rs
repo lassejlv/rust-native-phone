@@ -3,6 +3,7 @@
 mod activities;
 mod layers;
 mod maps;
+mod motion;
 mod native;
 mod pages;
 mod push;

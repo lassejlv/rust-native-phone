@@ -88,6 +88,34 @@ v.native(pin_switch(s.pinned))
 `make` creates the native view and installs its listener. `update` gets the same control on mount and on each new description. Capture the current state there, and only send events for user actions. Change the key to replace the control instead.
 
 On iOS, `make(mtm, events)` can capture `events` in a UIKit action and call `events.send("click")`. On Android, `make(env, context, events)` gets a JNI object implementing `View.OnClickListener` that sends `"click"`. A custom listener can call `events.send(String)` on the main thread. `on_event` maps that text to the current app message. Tests use `NativeView::placeholder()` on the host and `app.native_event("pin-switch", "click")`. See [Gallery's switch](../examples/gallery/src/layers.rs) for both implementations.
+### Motion
+
+Changing the state normally changes the view at once. Add `.animate` to the view that should move, including a sibling that moves over when something disappears:
+
+```rust,ignore
+v.number(s.minutes)
+    .key("minutes")
+    .style(TextStyle::Title)
+    .animate(Animation::Spring);
+
+if s.loading {
+    v.placeholder().key("loading").transition(Animation::EaseOut);
+}
+
+v.button("Refresh", Msg::Refresh)
+    .key("refresh")
+    .pressed(Pressed::Scale)
+    .opacity(if s.loading { 0.6 } else { 1.0 })
+    .animate(Animation::Spring);
+```
+
+`.animate` follows changes in position and size within the parent, opacity (0 to 1), and the whole number in `v.number`. `Animation::Spring` keeps its speed if you change the target halfway through. `Animation::EaseOut` takes 200 ms. Neither delays an update or sends messages for individual frames.
+
+`.transition` fades a view in and out of a stack. Give changing siblings distinct keys so the framework knows which view left. `v.placeholder()` is a rounded bar that pulses until you remove it. Set its width, height, radius or background like a column.
+
+Use `.pressed(Pressed::Dim)` or `.pressed(Pressed::Scale)` on a button or a stack or list row with `.on_tap` or `.on_long_press`. Lifting or cancelling releases it. Opacity alone doesn't disable a control.
+
+With Reduce Motion on iOS or animations turned off on Android, updates are immediate, placeholders are still and presses dim instead of scaling. `Tester::motion("minutes")` returns the requested settings and target number without waiting. Call `.reduced()` on the settings to check the reduced variant. Try **Motion** in Gallery or **Departure updates** in Journey.
 
 ### Lists
 
@@ -653,6 +681,8 @@ Install the distribution certificate with its private key in Keychain. Install a
 - `open_url` opens whatever app handles the link. Check links that come from other people first.
 
 ## Limits
+
+Motion applies to individual stack children, not entire navigation, sheet or list transitions. Resizing scales the view’s contents while it moves. Animated numbers are signed 32-bit integers; use a separate label for units.
 
 Pinned bars and draggable sheets are direct children of `v.layers`. Use one bar per edge. Drag the sheet by its handle, not by its scrolling content. `Tester` checks placement and events, not pixel positions or gesture physics.
 

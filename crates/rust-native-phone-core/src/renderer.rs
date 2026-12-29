@@ -11,6 +11,9 @@ use crate::{Config, Effect, Element, Node, NodeId, Tree, tree::IdSet, view::Draf
 /// for rows in the middle of a change. Implementations use interior mutability and keep
 /// borrows short.
 pub trait Backend {
+    /// Capture existing native frames before reconciling a change, if needed for motion.
+    fn before_update(&self, _tree: &Tree) {}
+
     /// Make the native view for an element. Its children come later through
     /// [`set_children`](Self::set_children).
     fn create(&self, id: NodeId, node: &Node, tree: &Tree);
@@ -89,6 +92,7 @@ impl<B: Backend> Renderer<B> {
         let tree = self.tree.borrow();
 
         if self.is_mounted(Tree::ROOT) {
+            self.backend.before_update(&tree);
             self.sync(Tree::ROOT, &old, &tree, touched);
         } else {
             self.mount_in(Tree::ROOT, &tree);
