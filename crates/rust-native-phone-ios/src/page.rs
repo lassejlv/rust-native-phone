@@ -36,7 +36,7 @@ impl Edge {
     pub(crate) fn of(element: &Element) -> Self {
         match element {
             Element::List(_) => Self::Groups,
-            Element::Scroll(_) => Self::Scrolls,
+            Element::Scroll(_) | Element::Layers(_) => Self::Scrolls,
             Element::Navigation(_) | Element::Tabs(_) => Self::Fills,
             _ => Self::Plain,
         }

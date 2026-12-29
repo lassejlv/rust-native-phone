@@ -16,9 +16,10 @@ use objc2_ui_kit::{
     NSDirectionalEdgeInsets, NSLayoutConstraint, NSObjectUIAccessibility,
     UIAccessibilityTraitButton, UIAccessibilityTraitImage, UIBarButtonItem,
     UIFontTextStyleHeadline, UIFontTextStyleLargeTitle, UIGestureRecognizer,
-    UILayoutConstraintAxis, UINavigationController, UINavigationControllerDelegate,
-    UINavigationItemLargeTitleDisplayMode, UIScrollView, UIScrollViewKeyboardDismissMode,
-    UISheetPresentationControllerDetent, UIStackView, UIStackViewAlignment,
+    UILayoutConstraintAxis, UIModalPresentationStyle, UINavigationController,
+    UINavigationControllerDelegate, UINavigationItemLargeTitleDisplayMode, UIScrollView,
+    UIScrollViewKeyboardDismissMode, UISheetPresentationControllerDetent,
+    UISheetPresentationControllerDetentResolutionContext, UIStackView, UIStackViewAlignment,
     UIStackViewSpacingUseDefault, UITabBarController, UITabBarControllerDelegate, UITabBarItem,
     UIView, UIViewController,
 };
@@ -30,7 +31,9 @@ use rust_native_phone_core::{
 use crate::{
     application::{runtime, send},
     controls::{Control, Target, fit_in_row, new_spacer, share_evenly},
+    drag_sheet::Panel,
     effects,
+    layers::LayersView,
     list::{ListHost, RowHost},
     page::{Backdrop, Edge, Page},
     style,
@@ -44,6 +47,8 @@ const ROW_PRIORITY: f32 = 240.0;
 /// The native side of one element.
 pub(crate) enum Mounted {
     Page(Retained<Page>),
+    Layers(Retained<LayersView>),
+    DragSheet(Retained<Panel>),
     Navigation {
         controller: Retained<UINavigationController>,
         delegate: Retained<Watcher>,
@@ -88,6 +93,8 @@ impl Mounted {
             }
             Self::Stack { stack, .. } => Some(Retained::into_super(stack.clone())),
             Self::Scroll { scroll, .. } => Some(Retained::into_super(scroll.clone())),
+            Self::Layers(layers) => Some(Retained::into_super(layers.clone())),
+            Self::DragSheet(panel) => Some(panel.view()),
             Self::List(list) => Some(list.view()),
             Self::Control(control) => Some(control.view()),
             Self::Action { .. } | Self::Section | Self::Row(_) => None,
@@ -410,12 +417,30 @@ impl Uikit {
                 unsafe { page.setTabBarItem(Some(&item)) };
             }
             Element::Sheet(sheet) => {
+                if sheet.full_screen {
+                    return;
+                }
                 if let Some(presentation) = page.sheetPresentationController() {
                     let large = UISheetPresentationControllerDetent::largeDetent(self.mtm);
                     let medium = UISheetPresentationControllerDetent::mediumDetent(self.mtm);
                     let detents = match sheet.detent {
                         Detent::Medium => NSArray::from_retained_slice(&[medium, large]),
                         Detent::Large => NSArray::from_retained_slice(&[large]),
+                        Detent::Height(points) => {
+                            type Context = ProtocolObject<
+                                dyn UISheetPresentationControllerDetentResolutionContext,
+                            >;
+                            let resolver =
+                                RcBlock::new(move |context: std::ptr::NonNull<Context>| {
+                                    // SAFETY: UIKit provides a valid context for the duration of this call.
+                                    f64::from(points.max(1))
+                                        .min(unsafe { context.as_ref() }.maximumDetentValue())
+                                });
+                            let custom = UISheetPresentationControllerDetent::customDetentWithIdentifier_resolver(
+                                None, &resolver, self.mtm,
+                            );
+                            NSArray::from_retained_slice(&[custom])
+                        }
                     };
                     presentation.setDetents(&detents);
                     presentation.setPrefersGrabberVisible(sheet.detent == Detent::Medium);
@@ -509,6 +534,12 @@ impl Backend for Uikit {
             Element::Screen(_) | Element::Tab(_) => {
                 Mounted::Page(Page::new(id, Backdrop::Page, mtm))
             }
+            Element::Sheet(sheet) if sheet.full_screen => {
+                let page = Page::new(id, Backdrop::Page, mtm);
+                page.setModalPresentationStyle(UIModalPresentationStyle::FullScreen);
+                page.setModalInPresentation(true);
+                Mounted::Page(page)
+            }
             Element::Sheet(_) => {
                 let page = Page::new(id, Backdrop::Sheet, mtm);
                 if let Some(presentation) = page.presentationController() {
@@ -531,6 +562,8 @@ impl Backend for Uikit {
                 gestures: Gestures::default(),
             },
             Element::Scroll(_) => new_scroll(mtm),
+            Element::Layers(_) => Mounted::Layers(LayersView::new(mtm)),
+            Element::DragSheet(_) => Mounted::DragSheet(Panel::new(id, mtm)),
             Element::List(_) => Mounted::List(ListHost::new(mtm)),
             Element::Section(_) => Mounted::Section,
             Element::ListRow(_) => Mounted::Row(RowHost::new(mtm)),
@@ -544,6 +577,7 @@ impl Backend for Uikit {
         let Some(mounted) = self.get(id) else { return };
         match (&*mounted, &node.element) {
             (Mounted::Page(page), _) => self.apply_page(page, node),
+            (Mounted::DragSheet(panel), Element::DragSheet(props)) => panel.apply(props),
             (Mounted::Tabs { controller, .. }, Element::Tabs(tabs)) => {
                 let count = controller.viewControllers().map_or(0, |all| all.count());
                 if tabs.selected < count && controller.selectedIndex() != tabs.selected {
@@ -602,6 +636,15 @@ impl Backend for Uikit {
         let Some(mounted) = self.get(id) else { return };
         match &*mounted {
             Mounted::Page(page) => self.show_page(page, id, node, tree),
+            Mounted::Layers(layers) => {
+                self.adopt_controllers(id, node, tree);
+                layers.show(self, node, tree);
+            }
+            Mounted::DragSheet(panel) => {
+                if let Some(scroll) = self.stacked_views(node, tree).first() {
+                    panel.content(scroll);
+                }
+            }
             Mounted::Navigation {
                 controller,
                 delegate,
@@ -651,6 +694,9 @@ impl Backend for Uikit {
 
     fn remove(&self, id: NodeId) {
         let removed = self.mounted.borrow_mut().remove(&id);
+        if let Some(Mounted::DragSheet(panel)) = removed.as_deref() {
+            panel.stop();
+        }
         self.frames.borrow_mut().remove(&id);
         self.fillers.borrow_mut().remove(&id);
         self.changed_lists.borrow_mut().remove(&id);

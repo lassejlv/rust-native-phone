@@ -291,6 +291,7 @@ dependencies = [
 name = "gallery"
 version = "0.1.0"
 dependencies = [
+ "block2",
  "jni",
  "rust-native-phone",
  "serde",
@@ -407,6 +408,8 @@ dependencies = [
 name = "journey"
 version = "0.1.0"
 dependencies = [
+ "block2",
+ "jni",
  "rust-native-phone",
  "serde",
  "serde_json",

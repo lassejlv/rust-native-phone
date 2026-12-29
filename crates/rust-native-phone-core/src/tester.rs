@@ -154,18 +154,21 @@ impl<S: 'static, M: 'static> Tester<S, M> {
             .send(Event::input(tabs, Slot::Change, Value::Index(index)));
     }
 
-    /// Leave the top screen, as the back gesture does.
+    /// Leave the top screen, as the back gesture does. A full-screen cover blocks
+    /// the back gesture on the screen behind it.
     ///
     /// # Panics
     ///
     /// If only the first screen is showing.
     #[track_caller]
     pub fn go_back(&mut self) {
-        let navigation = self
-            .find(|node, tree, _| {
-                matches!(node.element, Element::Navigation(_)) && screens(node, tree) > 1
-            })
-            .expect("there is a screen to go back from");
+        let navigation = self.find(|node, tree, _| {
+            matches!(node.element, Element::Navigation(_)) && screens(node, tree) > 1
+        });
+        if navigation.is_none() && self.cover().is_some() {
+            return;
+        }
+        let navigation = navigation.expect("there is a screen to go back from");
         self.runtime
             .send(Event::input(navigation, Slot::Back, Value::None));
     }
@@ -180,18 +183,64 @@ impl<S: 'static, M: 'static> Tester<S, M> {
         self.runtime.send(Event::Link(link.to_owned()));
     }
 
-    /// Drag the sheet away.
+    /// Inspect how a keyed child is placed in its layers.
+    pub fn layer(&self, key: &str) -> Option<crate::Layer> {
+        let id = self.find(|node, tree, _| {
+            node.key == key
+                && tree
+                    .get(node.parent)
+                    .is_some_and(|parent| matches!(parent.element, Element::Layers(_)))
+        })?;
+        Some(self.runtime.renderer().tree().get(id)?.common.layer)
+    }
+
+    /// Move an in-page sheet to a height by index.
+    ///
+    /// # Panics
+    ///
+    /// If there is no such sheet or the index is outside its heights.
+    #[track_caller]
+    pub fn drag_sheet(&mut self, key: &str, index: usize) {
+        let id = self
+            .find(|node, _, _| {
+                node.key == key
+                    && matches!(&node.element, Element::DragSheet(s) if index < s.heights.len())
+            })
+            .expect("a draggable sheet has the requested height");
+        self.runtime
+            .send(Event::input(id, Slot::Change, Value::Index(index)));
+    }
+
+    /// Send an event from an app-provided native view.
+    ///
+    /// # Panics
+    ///
+    /// If there is no such native view listening for events.
+    #[track_caller]
+    pub fn native_event(&mut self, name: &str, value: &str) {
+        self.input(name, Slot::NativeEvent, Value::Text(value.to_owned()));
+    }
+
+    /// The opening height of the frontmost sheet, or `None` for a full-screen cover
+    /// or when nothing is presented.
+    pub fn sheet_detent(&self) -> Option<crate::Detent> {
+        let (_, sheet) = self.presentation()?;
+        (!sheet.full_screen).then_some(sheet.detent)
+    }
+
+    /// Drag the sheet away. A full-screen cover stays on screen.
     ///
     /// # Panics
     ///
     /// If no sheet is showing.
     #[track_caller]
     pub fn dismiss_sheet(&mut self) {
-        let sheet = self
-            .find(|node, _, _| matches!(node.element, Element::Sheet(_)))
-            .expect("a sheet is showing");
+        let (id, sheet) = self.presentation().expect("a sheet is showing");
+        if sheet.full_screen {
+            return;
+        }
         self.runtime
-            .send(Event::input(sheet, Slot::Dismiss, Value::None));
+            .send(Event::input(id, Slot::Dismiss, Value::None));
     }
 
     /// The key of the text field that last got the keyboard.
@@ -265,7 +314,30 @@ impl<S: 'static, M: 'static> Tester<S, M> {
         self.runtime.send(Event::input(id, slot, value));
     }
 
+    fn presentation(&self) -> Option<(NodeId, crate::Sheet)> {
+        let id = self.find_in(Tree::ROOT, |node, _, _| {
+            matches!(node.element, Element::Sheet(_))
+        })?;
+        match self.runtime.renderer().tree().get(id)?.element {
+            Element::Sheet(sheet) => Some((id, sheet)),
+            _ => None,
+        }
+    }
+
+    fn cover(&self) -> Option<NodeId> {
+        let (id, sheet) = self.presentation()?;
+        sheet.full_screen.then_some(id)
+    }
+
     fn find(&self, matches: impl Fn(&Node, &Tree, NodeId) -> bool) -> Option<NodeId> {
+        self.find_in(self.cover().unwrap_or(Tree::ROOT), matches)
+    }
+
+    fn find_in(
+        &self,
+        root: NodeId,
+        matches: impl Fn(&Node, &Tree, NodeId) -> bool,
+    ) -> Option<NodeId> {
         fn search(
             tree: &Tree,
             id: NodeId,
@@ -279,7 +351,7 @@ impl<S: 'static, M: 'static> Tester<S, M> {
                 .find_map(|child| search(tree, *child, matches));
             inside.or_else(|| matches(node, tree, id).then_some(id))
         }
-        search(&self.runtime.renderer().tree(), Tree::ROOT, &matches)
+        search(&self.runtime.renderer().tree(), root, &matches)
     }
 }
 
@@ -294,6 +366,7 @@ fn screens(node: &Node, tree: &Tree) -> usize {
 fn accepts(element: &Element, slot: Slot) -> bool {
     match (element, slot) {
         (Element::Button(button), Slot::Press) => button.enabled,
+        (Element::Native(view), Slot::NativeEvent) => view.listens,
         (Element::Action(action), Slot::Press) => action.enabled,
         (Element::ListRow(row), Slot::Press) => row.tappable,
         (Element::ListRow(row), Slot::LongPress) => row.holdable,

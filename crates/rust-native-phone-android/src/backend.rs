@@ -14,26 +14,13 @@ use jni::{
     objects::{JIntArray, JObject, JObjectArray, JString},
 };
 use rust_native_phone_core::{
-    Backend, Common, Config, Device, Effect, EffectKind, Element, Event, NativeView, Node, NodeId,
-    Reply, Request, SecretError, Tree, Weight,
+    Backend, Common, Config, Device, Effect, EffectKind, Element, Event, Node, NodeId, Reply,
+    Request, SecretError, Tree, Weight,
 };
 use serde::Serialize;
 
 use crate::host::{call, try_call};
-
-type NativeFactory =
-    Box<dyn for<'local> Fn(&mut Env<'local>, &JObject<'local>) -> Result<JObject<'local>>>;
-
-/// Show an Android view made through JNI in the app.
-///
-/// `make` gets the activity as its context and runs once each time the activity is made,
-/// which also happens when the user switches between light and dark mode.
-pub fn native_view(
-    make: impl for<'local> Fn(&mut Env<'local>, &JObject<'local>) -> Result<JObject<'local>> + 'static,
-) -> NativeView {
-    let factory: NativeFactory = Box::new(make);
-    NativeView::from_factory(factory)
-}
+use crate::native::NativeFactory;
 
 /// Sends the view tree to the Kotlin host as small JSON documents.
 #[derive(Debug, Default)]
@@ -83,7 +70,7 @@ impl Backend for Views {
                 &[java_id(id), JValue::Object(&props), JValue::Bool(in_row)],
             )?;
             if let Element::Native(native) = &node.element
-                && let Some(make) = native.factory::<NativeFactory>()
+                && let Some(factory) = native.factory::<NativeFactory>()
             {
                 let context = env
                     .call_method(
@@ -93,13 +80,14 @@ impl Backend for Views {
                         &[],
                     )?
                     .l()?;
-                let view = make(env, &context)?;
+                let view = factory.make(env, &context, id)?;
                 env.call_method(
                     host,
                     jni_str!("attach"),
                     jni_sig!("(ILandroid/view/View;)V"),
                     &[java_id(id), JValue::Object(&view)],
                 )?;
+                (factory.update)(env, &view)?;
             }
             Ok(())
         });
@@ -118,6 +106,21 @@ impl Backend for Views {
                 jni_sig!("(ILjava/lang/String;I)V"),
                 &[java_id(id), JValue::Object(&props), java_id(node.parent)],
             )?;
+            if let Element::Native(native) = &node.element
+                && let Some(factory) = native.factory::<NativeFactory>()
+            {
+                let view = env
+                    .call_method(
+                        host,
+                        jni_str!("nativeView"),
+                        jni_sig!("(I)Landroid/view/View;"),
+                        &[java_id(id)],
+                    )?
+                    .l()?;
+                if !view.is_null() {
+                    (factory.update)(env, &view)?;
+                }
+            }
             Ok(())
         });
     }

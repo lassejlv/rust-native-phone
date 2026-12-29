@@ -5,6 +5,7 @@
 | Call | What it shows |
 | --- | --- |
 | `v.column(\|v\| …)`, `v.row(\|v\| …)` | Children below or beside each other |
+| `v.layers(\|v\| …)` | Children on top of each other, back to front |
 | `v.scroll(\|v\| …)` | A column that scrolls |
 | `v.spacer()`, `v.divider()` | Spare space, a line |
 | `v.label("Hi")` | Text, sized from the platform's type scale |
@@ -21,6 +22,8 @@
 | `v.router(&s.router, Msg::Back, \|route, nav\| …)` | A stack of screens with a bar and a way back |
 | `v.tabs(s.tab, Msg::Tab, \|tabs\| …)` | Pages with a tab bar |
 | `v.sheet(Msg::Close, \|v\| …)` | A page that slides over the app |
+| `v.drag_sheet([120, 320], s.height, Msg::Resize, \|v\| …)` | A sheet inside a stack of layers, with the page still usable |
+| `v.full_screen_cover(\|v\| …)` | A page covering the window until the app closes it |
 | `v.native(view)` | A view you made with the platform's toolkit |
 
 Each call returns the element, so settings follow it: `v.label("Total").weight(Weight::Medium).color(Color::Secondary)`.
@@ -32,6 +35,56 @@ Events are messages too: `.on_tap(Msg::Open)` and `.on_long_press(Msg::Copy)` on
 A page without a list or scroll view gets padding and spacing by itself. With one, the list reaches the edges and the other elements need their own `.padding(16.0)`.
 
 In a row, spacers take the spare width, then fields and sliders, then the first text.
+
+### Layers and pinned bars
+
+Draw the background first. Children fill the safe area unless you place them with `.layer(horizontal, vertical)` or let them reach behind system bars with `.ignore_safe_area()`. Both settings go on the direct children of `v.layers`.
+
+```rust,ignore
+v.layers(|v| {
+    v.scroll(|v| items(s, v)).ignore_safe_area();
+    v.row(|v| {
+        v.label("Selection");
+        v.spacer();
+        v.label(s.count.to_string());
+    }).padding(16.0).background(Color::Surface).pin(Bar::Top);
+    v.button("Save", Msg::Save).pin(Bar::Bottom);
+    v.icon(Icon::Bookmark).layer(Align::End, Align::Center);
+});
+```
+
+Use `Align::Start`, `Center`, `End` or `Fill` on either axis. A bar stays put. A scroll view or list in the same layers can slide behind it, with enough space to reach the first and last items. Give `v.layers` a `.height(…)` inside a scroll view.
+
+### Three kinds of sheet
+
+For details that leave the page usable, put this after the content inside `v.layers`:
+
+```rust,ignore
+v.drag_sheet([140, 280, 420], s.height, Msg::Resize, |v| {
+    v.label("Selection");
+    v.button("Edit", Msg::Edit);
+}).key("details");
+```
+
+Keep the selected **index** in state (`Msg::Resize(index) => s.height = index`). Give heights in increasing order, starting at 44 points or more, including the handle. The body scrolls on its own. Drag the handle, catch it while it settles, or tap it to cycle heights. Only the selection goes through `update`, not each frame. The sheet fits between pinned bars.
+
+For a modal page, `v.sheet(Msg::Close, body).detent(Detent::Height(260))` requests 260 points, capped to fit. `Detent::Medium` and `Detent::Large` use the platform's usual sizes. To cover the whole window without swipe dismissal, use `if s.open { v.full_screen_cover(body); }`. Put a button inside that sets `s.open` to `false`.
+
+`Tester` can inspect `layer("key")` and `sheet_detent()`, move a sheet with `drag_sheet("details", 1)` and try to dismiss a modal with `dismiss_sheet()`. A full-screen cover stays open.
+
+### Updating your own native views
+
+`ios::native_view` and `android::native_view` make a control once per mount. For a control driven by state, build a new description in `view` with the platform's `native_view_with_update(make, update)`:
+
+```rust,ignore
+v.native(pin_switch(s.pinned))
+    .key("pin-switch")
+    .on_event(Msg::PinEvent);
+```
+
+`make` creates the native view and installs its listener. `update` gets the same control on mount and on each new description. Capture the current state there, and only send events for user actions. Change the key to replace the control instead.
+
+On iOS, `make(mtm, events)` can capture `events` in a UIKit action and call `events.send("click")`. On Android, `make(env, context, events)` gets a JNI object implementing `View.OnClickListener` that sends `"click"`. A custom listener can call `events.send(String)` on the main thread. `on_event` maps that text to the current app message. Tests use `NativeView::placeholder()` on the host and `app.native_event("pin-switch", "click")`. See [Gallery's switch](../examples/gallery/src/layers.rs) for both implementations.
 
 ### Lists
 
@@ -437,6 +490,8 @@ Install the distribution certificate with its private key in Keychain. Install a
 - `open_url` opens whatever app handles the link. Check links that come from other people first.
 
 ## Limits
+
+Pinned bars and draggable sheets are direct children of `v.layers`. Use one bar per edge. Drag the sheet by its handle, not by its scrolling content. `Tester` checks placement and events, not pixel positions or gesture physics.
 
 Live Activities support one Swift attributes type per app and ActivityKit's 4 KB data limit. The app supplies the widget and any server for APNs updates. Android ongoing notifications don't start a background service.
 

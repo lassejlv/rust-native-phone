@@ -16,13 +16,19 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDragHandleView
 import org.json.JSONObject
 
+internal abstract class Presentation(host: Host, id: Int) : Element(host, id) {
+    override fun view(): View? = null
+    abstract fun show()
+}
+
 /** A page in a Material bottom sheet. */
-internal class SheetElement(host: Host, id: Int) : Element(host, id) {
+internal class SheetElement(host: Host, id: Int) : Presentation(host, id) {
     private val dialog = BottomSheetDialog(host.context()).also {
         drawBehindBars(checkNotNull(it.window))
     }
     private val page = PageView(dialog.context)
     private var medium = false
+    private var custom: Int? = null
     private var keyboard = 0
     private var closed = false
     private val root = object : LinearLayout(dialog.context) {
@@ -56,7 +62,8 @@ internal class SheetElement(host: Host, id: Int) : Element(host, id) {
     private fun height(): Int {
         val screen = host.context().resources.displayMetrics.heightPixels
         val large = screen - Palette.dp(host.context(), 24)
-        return if (medium) minOf(large, screen / 2 + keyboard) else large
+        val requested = custom ?: if (medium) screen / 2 else large
+        return minOf(large, requested + keyboard)
     }
 
     private fun resize() {
@@ -69,17 +76,18 @@ internal class SheetElement(host: Host, id: Int) : Element(host, id) {
     }
 
     /** Open the sheet, or open it again if the app wants it to stay after the user closed it. */
-    fun show() {
+    override fun show() {
         if (!closed && !dialog.isShowing) {
             dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
             dialog.show()
         }
     }
 
-    override fun view(): View? = null
-
     override fun apply(props: JSONObject) {
-        medium = props.getString("detent") == "medium"
+        medium = props.optString("detent") == "medium"
+        custom = props.optJSONObject("detent")?.let {
+            Palette.dp(host.context(), it.getInt("height").coerceAtLeast(1))
+        }
         resize()
     }
 

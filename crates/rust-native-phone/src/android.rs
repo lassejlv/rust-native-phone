@@ -28,4 +28,4 @@
 //!
 //! [`with_activity`] reaches every other Android API.
 
-pub use rust_native_phone_android::{native_view, with_activity};
+pub use rust_native_phone_android::{native_view, native_view_with_update, with_activity};

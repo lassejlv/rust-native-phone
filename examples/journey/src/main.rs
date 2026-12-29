@@ -1,6 +1,7 @@
 //! A journey planner with a sample timetable that works offline.
 
 mod alerts;
+mod route_details;
 mod tracking;
 
 use rust_native_phone::{App, Color, Commands, Icon, TextStyle, View, Weight};
@@ -10,6 +11,7 @@ struct State {
     page: Option<Page>,
     alerts: alerts::Settings,
     tracking: tracking::State,
+    route_details: route_details::State,
 }
 
 #[derive(Clone, Copy)]
@@ -17,6 +19,7 @@ enum Page {
     Trip,
     Alerts,
     Tracking,
+    RouteDetails,
 }
 
 enum Msg {
@@ -24,6 +27,7 @@ enum Msg {
     Back,
     Alerts(alerts::Msg),
     Tracking(tracking::Action),
+    RouteDetails(route_details::Message),
 }
 
 fn view(s: &State, v: &mut View<Msg>) {
@@ -38,6 +42,11 @@ fn view(s: &State, v: &mut View<Msg>) {
             }
             Some(Page::Tracking) => {
                 nav.screen("Track trip", |v| tracking::view(&s.tracking, v));
+            }
+            Some(Page::RouteDetails) => {
+                nav.screen("Route details", |v| {
+                    route_details::view(&s.route_details, v)
+                });
             }
             None => {}
         }
@@ -67,6 +76,12 @@ fn home(v: &mut View<Msg>) {
             .on_tap(Msg::Open(Page::Tracking));
         });
         list.section("Plan your trip", |rows| {
+            rows.row("route-details", |v| {
+                v.icon(Icon::Location);
+                v.label("Route details");
+            })
+            .chevron()
+            .on_tap(Msg::Open(Page::RouteDetails));
             rows.row("schedule", |v| {
                 v.icon(Icon::Clock);
                 v.label("View timetable");
@@ -111,6 +126,7 @@ fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Open(page) => s.page = Some(page),
         Msg::Tracking(action) => tracking::update(&mut s.tracking, action, commands),
         Msg::Back => s.page = None,
+        Msg::RouteDetails(message) => s.route_details.update(message),
     }
 }
 
