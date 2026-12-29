@@ -168,7 +168,7 @@ fn package(project: &Project, args: &BuildArgs, bundle: bool, abis: &[Abi]) -> R
         let mut strip = shell::command(strip, ["--strip-debug", "-o"]);
         shell::read(strip.arg(folder.join("libapp.so")).arg(&library))?;
     }
-    write_project(project, &tools, &gradle)?;
+    write_project(project, &tools, &gradle, abis)?;
 
     let (task, folder, kind) = match (bundle, args.release) {
         (false, false) => ("assembleDebug", "apk/debug", "apk"),
@@ -249,7 +249,7 @@ fn write(path: &Path, content: impl AsRef<[u8]>) -> Result<()> {
     fs::write(path, content).with_context(|| format!("writing {}", path.display()))
 }
 
-fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<()> {
+fn write_project(project: &Project, tools: &Toolchain, gradle: &Path, abis: &[Abi]) -> Result<()> {
     let config = &project.config;
     let backend = project
         .android_backend
@@ -334,6 +334,7 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
         fs::remove_file(google_services)?;
     }
     let when_fcm = |text: &str| if fcm { text.to_owned() } else { String::new() };
+    let abi_filters: Vec<_> = abis.iter().map(|abi| quote(abi.android)).collect();
     write(
         &gradle.join("app/build.gradle"),
         fill(
@@ -344,6 +345,7 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
                 ("target_sdk", config.android.target_sdk.to_string()),
                 ("build", config.build.to_string()),
                 ("version", quote(&project.version)),
+                ("abi_filters", abi_filters.join(", ")),
                 ("java", quote_paths(&[backend.join("java")])),
                 ("kotlin", quote_paths(&kotlin)),
                 ("google_services", when_fcm(GOOGLE_SERVICES_PLUGIN)),
@@ -830,6 +832,50 @@ mod tests {
     use super::*;
 
     #[test]
+    fn gradle_filters_native_dependencies_to_the_current_rust_targets() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path();
+        let tools = Toolchain {
+            sdk: root.join("sdk"),
+            ndk: root.join("ndk"),
+            java: "java".into(),
+        };
+        let project = Project {
+            icons: Default::default(),
+            package: "example".into(),
+            version: "1.0".into(),
+            config: crate::config::Config::parse(
+                &serde_json::json!({"phone": {
+                    "id": "com.example.app",
+                    "android": {"dependencies": ["org.maplibre.gl:android-sdk:11.13.5"]}
+                }}),
+                "example",
+            )?,
+            dir: root.into(),
+            binary: "example".into(),
+            target: root.join("target"),
+            android_backend: Some(root.join("backend")),
+            sources: Vec::new(),
+        };
+        let gradle = root.join("gradle");
+        for (abis, expected) in [
+            (&ABIS[..2], "abiFilters 'arm64-v8a', 'x86_64'"),
+            (&ABIS[1..2], "abiFilters 'x86_64'"),
+            (&ABIS[2..3], "abiFilters 'armeabi-v7a'"),
+        ] {
+            write_project(&project, &tools, &gradle, abis)?;
+            let build = fs::read_to_string(gradle.join("app/build.gradle"))?;
+            let filters: Vec<_> = build
+                .lines()
+                .map(str::trim)
+                .filter(|line| line.starts_with("abiFilters"))
+                .collect();
+            assert_eq!(filters, [expected]);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn location_permissions_follow_the_individual_opt_ins() -> Result<()> {
         let folder = tempfile::tempdir()?;
         let root = folder.path();
@@ -859,7 +905,7 @@ mod tests {
         for (updates, regions) in [(false, false), (true, false), (false, true), (true, true)] {
             project.config.android.background_location = updates;
             project.config.android.geofencing = regions;
-            write_project(&project, &tools, &gradle)?;
+            write_project(&project, &tools, &gradle, &ABIS)?;
             let xml = fs::read_to_string(gradle.join("app/src/main/AndroidManifest.xml"))?;
             assert!(!xml.contains("{{"));
             assert_eq!(xml.matches("ACCESS_FINE_LOCATION").count(), 1);
@@ -903,7 +949,7 @@ mod tests {
         };
         let gradle = root.join("gradle");
         let manifest = gradle.join("app/src/main/AndroidManifest.xml");
-        write_project(&project, &tools, &gradle)?;
+        write_project(&project, &tools, &gradle, &ABIS)?;
         let xml = fs::read_to_string(&manifest)?;
         let verified: Vec<_> = xml
             .split("<intent-filter android:autoVerify=\"true\">")
@@ -925,7 +971,7 @@ mod tests {
         assert!(xml.contains("android:scheme=\"notes\""));
         assert!(!xml.contains("{{"));
         project.config.https_links.clear();
-        write_project(&project, &tools, &gradle)?;
+        write_project(&project, &tools, &gradle, &ABIS)?;
         let xml = fs::read_to_string(manifest)?;
         assert!(!xml.contains("autoVerify"));
         assert!(xml.contains("android:scheme=\"notes\""));
@@ -959,7 +1005,7 @@ mod tests {
                     "example",
                 )?,
             };
-            write_project(&project, &tools, &gradle)?;
+            write_project(&project, &tools, &gradle, &ABIS)?;
             let manifest = fs::read_to_string(gradle.join("app/src/main/AndroidManifest.xml"))?;
             assert_eq!(manifest.contains("phone.RefreshService"), jobs);
             assert_eq!(
@@ -1005,9 +1051,9 @@ mod tests {
         let client = gradle.join("app/google-services.json");
         let build = gradle.join("app/build.gradle");
         let manifest = gradle.join("app/src/main/AndroidManifest.xml");
-        assert!(write_project(&project, &tools, &gradle).is_err());
+        assert!(write_project(&project, &tools, &gradle, &ABIS).is_err());
         fs::write(root.join("client.json"), "{}")?;
-        write_project(&project, &tools, &gradle)?;
+        write_project(&project, &tools, &gradle, &ABIS)?;
         assert_eq!(fs::read_to_string(&client)?, "{}");
         let enabled = fs::read_to_string(&build)?;
         assert!(enabled.contains("com.google.gms.google-services"));
@@ -1021,7 +1067,7 @@ mod tests {
 
         project.config.android.google_services = None;
         project.config.notifications = true;
-        write_project(&project, &tools, &gradle)?;
+        write_project(&project, &tools, &gradle, &ABIS)?;
         assert!(!client.exists());
         let disabled = fs::read_to_string(build)?;
         assert!(!disabled.contains("firebase"));
@@ -1060,7 +1106,7 @@ mod tests {
         assert!(!project.config.purchases);
         for enabled in [false, true, false] {
             project.config.purchases = enabled;
-            write_project(&project, &tools, &gradle)?;
+            write_project(&project, &tools, &gradle, &ABIS)?;
             let build = fs::read_to_string(gradle.join("app/build.gradle"))?;
             assert_eq!(
                 build.contains("com.android.billingclient:billing:"),
@@ -1098,7 +1144,7 @@ mod tests {
         };
         let gradle = root.join("gradle");
         let manifest = gradle.join("app/src/main/AndroidManifest.xml");
-        write_project(&project, &tools, &gradle)?;
+        write_project(&project, &tools, &gradle, &ABIS)?;
         let disabled = fs::read_to_string(&manifest)?;
         assert!(disabled.contains("USE_BIOMETRIC\" tools:node=\"remove\""));
         assert!(disabled.contains("USE_FINGERPRINT\" tools:node=\"remove\""));
@@ -1108,7 +1154,7 @@ mod tests {
             .android
             .permissions
             .push("android.permission.USE_BIOMETRIC".into());
-        write_project(&project, &tools, &gradle)?;
+        write_project(&project, &tools, &gradle, &ABIS)?;
         let enabled = fs::read_to_string(&manifest)?;
         assert!(enabled.contains("android.permission.USE_BIOMETRIC\" />"));
         assert_eq!(enabled.matches("USE_BIOMETRIC").count(), 1);

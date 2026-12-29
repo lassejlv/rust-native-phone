@@ -12,6 +12,10 @@ android {
         targetSdk {{target_sdk}}
         versionCode {{build}}
         versionName {{version}}
+
+        ndk {
+            abiFilters {{abi_filters}}
+        }
     }
 {{signing}}
     buildTypes {
