@@ -93,7 +93,7 @@ internal class PageView(context: Context) : FrameLayout(context) {
         fun scrolls(element: Element?): Boolean = element is ListElement || element is ScrollElement
 
         private fun fills(element: Element?): Boolean =
-            element is NavigationElement || element is TabsElement
+            element is NavigationElement || element is TabsElement || element is LayersElement
 
         private fun insetScroll(element: Element?, top: Int, bottom: Int) {
             when (element) {

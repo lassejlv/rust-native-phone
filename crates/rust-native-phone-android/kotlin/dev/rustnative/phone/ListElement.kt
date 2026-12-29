@@ -37,6 +37,7 @@ internal class ListElement(host: Host, id: Int) : Element(host, id) {
     private val adapter = Adapter()
     private var items = emptyList<Item>()
     private var sections = IntArray(0)
+    private var refreshTop = -1
 
     init {
         growth = "page"
@@ -57,7 +58,10 @@ internal class ListElement(host: Host, id: Int) : Element(host, id) {
     fun inset(top: Int, bottom: Int) {
         val side = Palette.dp(host.context(), 16)
         recycler.setPadding(side, top, side, bottom + side)
-        root.setProgressViewOffset(false, top, top + 4 * side)
+        if (refreshTop != top) {
+            refreshTop = top
+            root.setProgressViewOffset(false, top, top + 4 * side)
+        }
     }
 
     /** Remember the described rows until [commit]. */

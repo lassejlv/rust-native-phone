@@ -56,6 +56,7 @@ pub use rust_native_phone_core::{
 };
 #[cfg(not(target_os = "android"))]
 pub use rust_native_phone_core::{ActivityContent, ActivityOperation, ActivityToken, LiveActivity};
+pub use rust_native_phone_core::{Bar, Layer};
 
 /// Keep code only in iOS builds.
 ///

@@ -199,8 +199,10 @@ impl<'tree> OldChildren<'tree> {
 
     fn take(&mut self, draft: &Draft) -> Option<NodeId> {
         let tree = self.tree;
-        let is_same_kind =
-            |node: &Node| mem::discriminant(&node.element) == mem::discriminant(&draft.element);
+        let is_same_kind = |node: &Node| match (&node.element, &draft.element) {
+            (Element::Sheet(old), Element::Sheet(new)) => old.full_screen == new.full_screen,
+            (old, new) => mem::discriminant(old) == mem::discriminant(new),
+        };
         if self.sorted.is_none()
             && let Some((next, rest)) = self.ahead.split_first()
             && tree

@@ -28,15 +28,16 @@ use objc2_ui_kit::{
     UITextInputTraits, UITextView, UITextViewDelegate, UIView, UIViewContentMode,
 };
 use rust_native_phone_core::{
-    Button, ButtonStyle, Date, DatePicker, Element, IconView, Keyboard, Label, NativeView, Node,
-    NodeId, Picker, PickerStyle, Progress, Role, Slider, Slot, TextAlign, TextArea, TextField,
-    TextStyle, Toggle, Tree, Value,
+    Button, ButtonStyle, Date, DatePicker, Element, IconView, Keyboard, Label, Node, NodeId,
+    Picker, PickerStyle, Progress, Role, Slider, Slot, TextAlign, TextArea, TextField, TextStyle,
+    Toggle, Tree, Value,
 };
 
 use crate::{
     application::{runtime, send},
     backend::Mounted,
     images::Picture,
+    native::NativeFactory,
     style,
 };
 
@@ -44,16 +45,6 @@ const FIELD_HEIGHT: f64 = 48.0;
 const FIELD_INSET: f64 = 14.0;
 const FIELD_RADIUS: f64 = 14.0;
 const TEXT_AREA_HEIGHT: f64 = 112.0;
-
-type NativeFactory = Box<dyn Fn(MainThreadMarker) -> Retained<UIView>>;
-
-/// Show a view made with UIKit, or any other Apple framework, in the app.
-///
-/// `make` runs once, when the view first shows.
-pub fn native_view(make: impl Fn(MainThreadMarker) -> Retained<UIView> + 'static) -> NativeView {
-    let factory: NativeFactory = Box::new(make);
-    NativeView::from_factory(factory)
-}
 
 /// A native control and the target that listens to it.
 pub(crate) enum Control {
@@ -201,7 +192,9 @@ impl Control {
                 }
             }
             Element::Native(native) => {
-                let made = native.factory::<NativeFactory>().map(|make| make(mtm));
+                let made = native
+                    .factory::<NativeFactory>()
+                    .map(|factory| factory.make(id, mtm));
                 Self::Native(made.unwrap_or_else(|| UIView::new(mtm)))
             }
             _ => Self::Spacer(new_spacer(mtm)),
@@ -237,6 +230,11 @@ impl Control {
 
     pub(crate) fn apply(&self, node: &Node) {
         match (self, &node.element) {
+            (Self::Native(view), Element::Native(native)) => {
+                if let Some(factory) = native.factory::<NativeFactory>() {
+                    (factory.update)(view);
+                }
+            }
             (Self::Label(label), Element::Label(props)) => apply_label(label, props),
             (Self::Icon(view), Element::Icon(props)) => apply_icon(view, props),
             (Self::Image(picture), Element::Image(props)) => picture.apply(props, &node.common),

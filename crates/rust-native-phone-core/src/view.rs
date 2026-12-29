@@ -1,5 +1,7 @@
 use std::{fmt, marker::PhantomData, ops::RangeInclusive};
 
+pub(crate) mod layers;
+
 use crate::{
     Action, ActionSide, Align, Button, ButtonStyle, Color, Common, Date, DatePicker, Detent,
     Divider, Element, Fit, Icon, IconView, Image, ImageSource, Insets, Keyboard, Label, List,
@@ -27,6 +29,8 @@ pub enum Slot {
     Back,
     /// A list was pulled down.
     Refresh,
+    /// An app-provided native view emitted a string.
+    NativeEvent,
     /// The action at this position behind a row was pressed.
     Swipe(u8),
 }

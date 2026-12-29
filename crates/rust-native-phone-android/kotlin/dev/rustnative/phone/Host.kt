@@ -40,7 +40,7 @@ internal class Host(private val activity: AppCompatActivity) {
 
     private val elements = SparseArray<Element>()
     private val changedLists = linkedSetOf<ListElement>()
-    private val sheets = linkedSetOf<SheetElement>()
+    private val sheets = linkedSetOf<Presentation>()
     private val dialogs = mutableListOf<AlertDialog>()
     private val back = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
@@ -89,6 +89,8 @@ internal class Host(private val activity: AppCompatActivity) {
             "root", "tab" -> PageElement(this, id)
             "column", "row" -> StackElement(this, id, kind == "row")
             "scroll" -> ScrollElement(this, id)
+            "layers" -> LayersElement(this, id)
+            "drag_sheet" -> DragSheetElement(this, id)
             "list" -> ListElement(this, id)
             "section" -> SectionElement(this, id)
             "list_row" -> RowElement(this, id)
@@ -96,7 +98,9 @@ internal class Host(private val activity: AppCompatActivity) {
             "screen" -> ScreenElement(this, id)
             "action" -> ActionElement(this, id)
             "tabs" -> TabsElement(this, id)
-            "sheet" -> SheetElement(this, id)
+            "sheet" -> if (node.getJSONObject("element").getBoolean("full_screen")) {
+                CoverElement(this, id)
+            } else SheetElement(this, id)
             else -> ControlElement.create(this, id, kind, inRow)
         }
         elements.put(id, element)
@@ -121,7 +125,7 @@ internal class Host(private val activity: AppCompatActivity) {
         when {
             element is PageElement && container is TabsElement -> container.show()
             element is SectionElement && container is ListElement -> changedLists.add(container)
-            element is SheetElement -> element.show()
+            element is Presentation -> element.show()
         }
     }
 
@@ -130,7 +134,7 @@ internal class Host(private val activity: AppCompatActivity) {
         val shown = ArrayList<Element>(ids.size)
         for (child in ids) {
             val found = elements[child] ?: continue
-            if (found is SheetElement) sheets.add(found) else shown.add(found)
+            if (found is Presentation) sheets.add(found) else shown.add(found)
         }
         element.setChildren(shown)
     }
@@ -145,13 +149,15 @@ internal class Host(private val activity: AppCompatActivity) {
         (elements[id] as? ControlElement.PlainControl)?.fill(view)
     }
 
+    fun nativeView(id: Int): View? = (elements[id]?.view() as? android.widget.FrameLayout)?.getChildAt(0)
+
     fun remove(id: Int) {
         val element = elements[id] ?: return
         elements.remove(id)
         element.close()
         when (element) {
             is ListElement -> changedLists.remove(element)
-            is SheetElement -> sheets.remove(element)
+            is Presentation -> sheets.remove(element)
         }
     }
 

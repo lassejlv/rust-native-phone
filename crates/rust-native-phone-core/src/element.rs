@@ -5,7 +5,7 @@ use std::{
     rc::Rc,
 };
 
-use crate::{Align, Color, Icon, Photo, TextAlign, TextStyle, Weight};
+use crate::{Align, Color, DragSheet, Icon, Layer, Layers, Photo, TextAlign, TextStyle, Weight};
 
 /// One native control or container and everything needed to draw it.
 #[derive(Debug, Clone, PartialEq)]
@@ -21,6 +21,10 @@ pub enum Element {
     Row(Stack),
     /// A column that scrolls.
     Scroll(Stack),
+    /// Children layered back to front.
+    Layers(Layers),
+    /// A draggable sheet inside the page.
+    DragSheet(DragSheet),
     /// Empty space that pushes siblings apart.
     Spacer(Spacer),
     /// A thin line.
@@ -89,6 +93,8 @@ pub trait Props: Sized {
 }
 
 element! {
+    Layers(Layers),
+    DragSheet(DragSheet),
     Spacer(Spacer),
     Divider(Divider),
     Label(Label),
@@ -126,12 +132,20 @@ impl Props for Stack {
 #[derive(Debug, Clone, Default, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Common {
+    /// Placement when the parent is a stack of layers.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "default_layer"))]
+    pub layer: Layer,
     /// What a screen reader says instead of the visible text.
     pub accessibility: Option<String>,
     /// A fixed width in points.
     pub width: Option<f32>,
     /// A fixed height in points.
     pub height: Option<f32>,
+}
+
+#[cfg(feature = "serde")]
+fn default_layer(layer: &Layer) -> bool {
+    *layer == Layer::default()
 }
 
 /// The app window has no settings of its own.
@@ -606,6 +620,8 @@ pub struct Tab {
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Detent {
+    /// A custom sheet height in points, capped to fit the window.
+    Height(u16),
     /// About half the screen, and it can be dragged to full height.
     Medium,
     /// Full height.
@@ -617,6 +633,8 @@ pub enum Detent {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Sheet {
+    /// Cover the entire window, without interactive dismissal.
+    pub full_screen: bool,
     /// How tall it opens.
     pub detent: Detent,
 }
@@ -625,6 +643,7 @@ pub struct Sheet {
 #[derive(Clone)]
 pub struct NativeView {
     factory: Rc<dyn Any>,
+    pub(crate) listens: bool,
 }
 
 impl NativeView {
@@ -635,6 +654,7 @@ impl NativeView {
     pub fn from_factory(factory: impl Any) -> Self {
         Self {
             factory: Rc::new(factory),
+            listens: false,
         }
     }
 
@@ -659,9 +679,8 @@ impl fmt::Debug for NativeView {
 }
 
 impl PartialEq for NativeView {
-    /// Native views are made once and then belong to app code, so they never differ.
-    fn eq(&self, _: &Self) -> bool {
-        true
+    fn eq(&self, other: &Self) -> bool {
+        self.listens == other.listens && Rc::ptr_eq(&self.factory, &other.factory)
     }
 }
 

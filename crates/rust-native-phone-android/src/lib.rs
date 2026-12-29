@@ -10,11 +10,12 @@
 mod backend;
 mod exports;
 mod host;
+mod native;
 mod output;
 
 pub use backend::{
-    device, folder, native_view, secret_get, secret_remove, secret_set, storage_get,
-    storage_remove, storage_set,
+    device, folder, secret_get, secret_remove, secret_set, storage_get, storage_remove, storage_set,
 };
 pub use exports::run;
 pub use host::with_activity;
+pub use native::{native_view, native_view_with_update};
