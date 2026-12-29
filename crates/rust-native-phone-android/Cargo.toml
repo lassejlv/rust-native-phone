@@ -9,6 +9,7 @@ repository.workspace = true
 
 [features]
 background-jobs = ["rust-native-phone-core/background-jobs"]
+media = ["rust-native-phone-core/media"]
 
 [target.'cfg(target_os = "android")'.dependencies]
 base64 = "0.22"

@@ -11,6 +11,7 @@ mod devtools;
 mod gestures;
 mod layers;
 mod maps;
+mod media;
 mod motion;
 mod native;
 mod pages;

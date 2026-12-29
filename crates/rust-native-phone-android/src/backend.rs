@@ -269,6 +269,8 @@ fn send_text(
 fn perform(env: &mut Env<'_>, host: &JObject<'_>, effect: &Effect) -> Result<()> {
     let token = effect.token.cast_signed();
     match &effect.kind {
+        #[cfg(feature = "media")]
+        EffectKind::Media(key, command) => crate::media::control(env, host, key, *command)?,
         EffectKind::Dialog(dialog) => {
             let props = env.new_string(json(dialog))?;
             env.call_method(

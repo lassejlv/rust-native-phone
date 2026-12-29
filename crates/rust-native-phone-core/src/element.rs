@@ -45,6 +45,9 @@ pub enum Element {
     Icon(IconView),
     /// A picture from the app's assets.
     Image(Image),
+    /// An audio player or an inline video.
+    #[cfg(feature = "media")]
+    Media(crate::Media),
     /// A native map whose children are marker views.
     Map(Box<crate::Map>),
     /// A push button.
@@ -139,6 +142,9 @@ element! {
 
 #[cfg(not(target_os = "android"))]
 element!(AppleSignInButton(AppleSignInButton));
+
+#[cfg(feature = "media")]
+element!(Media(crate::Media));
 
 /// The system draws and localizes this button.
 #[cfg(not(target_os = "android"))]

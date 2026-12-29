@@ -100,6 +100,7 @@ fn content(page: Page, s: &State, v: &mut View<Msg>) {
         Page::Work => s.work.view(v),
         Page::WebSocket => s.web_socket.view(v),
         Page::Camera => camera(s, v),
+        Page::Media => s.media.view(v),
         Page::Native => native_views(v),
         Page::Maps => crate::maps::view(&s.maps, v),
         Page::LongList

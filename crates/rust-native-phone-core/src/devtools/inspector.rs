@@ -70,6 +70,8 @@ fn kind(element: &Element) -> &'static str {
         Element::Drawing(_) => "Drawing",
         Element::Icon(_) => "Icon",
         Element::Image(_) => "Image",
+        #[cfg(feature = "media")]
+        Element::Media(_) => "Media",
         Element::Map(_) => "Map",
         Element::Button(_) => "Button",
         #[cfg(not(target_os = "android"))]

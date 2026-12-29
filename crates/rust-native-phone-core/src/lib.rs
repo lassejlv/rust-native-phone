@@ -22,6 +22,8 @@ mod effect;
 mod element;
 mod icon;
 mod location;
+#[cfg(feature = "media")]
+mod media;
 mod network;
 mod notification;
 mod photo;
@@ -69,6 +71,10 @@ pub use element::{
 };
 pub use icon::Icon;
 pub use location::{LocationError, LocationPermission};
+#[cfg(feature = "media")]
+pub use media::{
+    Media, MediaCommand, MediaError, MediaEvent, MediaSource, MediaSourceKind, MediaState,
+};
 pub use network::{RequestId, StreamEvent};
 pub use notification::Notification;
 pub use photo::{Photo, PhotoError};

@@ -123,10 +123,12 @@ impl Overrides {
         if let Some(root) = &hidden {
             root.setAccessibilityElementsHidden(true, mtm);
         }
-        let image = matches!(
-            node.element,
-            Element::Icon(_) | Element::Image(_) | Element::Drawing(_)
-        );
+        let image = match node.element {
+            Element::Icon(_) | Element::Image(_) | Element::Drawing(_) => true,
+            #[cfg(feature = "media")]
+            Element::Media(_) => true,
+            _ => false,
+        };
         let button = matches!(&node.element,
             Element::Column(stack) | Element::Row(stack) | Element::Scroll(stack)
             | Element::HorizontalScroll(stack) if stack.tappable && !container);

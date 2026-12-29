@@ -25,6 +25,8 @@ mod layers;
 mod list;
 mod location;
 mod map;
+#[cfg(feature = "media")]
+mod media;
 mod menus;
 mod native;
 mod network;
