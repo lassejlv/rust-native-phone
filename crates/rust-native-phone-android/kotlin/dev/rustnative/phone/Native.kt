@@ -49,6 +49,10 @@ internal object Native {
     @JvmStatic external fun response(token: Int, status: Int, headers: Array<String>, body: ByteArray, error: String?)
     @JvmStatic external fun chunk(token: Int, bytes: ByteArray)
     @JvmStatic external fun lifecycle(foreground: Boolean)
+    @JvmStatic external fun window(
+        screenWidth: Float, screenHeight: Float, width: Float, height: Float,
+        top: Float, start: Float, bottom: Float, end: Float,
+    )
     @JvmStatic external fun position(token: Int, watch: Boolean, status: Int, latitude: Double, longitude: Double)
     @JvmStatic external fun link(link: String)
     @JvmStatic external fun notificationPermission(token: Int, status: String)

@@ -32,6 +32,8 @@ pub enum Event {
     Lifecycle(Lifecycle),
     /// The phone's preferred language may have changed.
     DeviceLanguage(String),
+    /// Native layout measured a new window, safe area or size class.
+    Window(crate::WindowMetrics),
     /// A link opened the app.
     Link(String),
     /// A push registration, delivery or tap.

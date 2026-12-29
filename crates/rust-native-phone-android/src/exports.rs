@@ -76,6 +76,7 @@ fn keep_exports() {
         Java_dev_rustnative_phone_Native_response as *const (),
         Java_dev_rustnative_phone_Native_chunk as *const (),
         Java_dev_rustnative_phone_Native_lifecycle as *const (),
+        crate::adaptive::Java_dev_rustnative_phone_Native_window as *const (),
         Java_dev_rustnative_phone_Native_position as *const (),
         Java_dev_rustnative_phone_Native_link as *const (),
         Java_dev_rustnative_phone_Native_notificationPermission as *const (),

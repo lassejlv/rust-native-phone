@@ -1,5 +1,6 @@
 use std::{fmt, marker::PhantomData, ops::RangeInclusive};
 
+pub(crate) mod adaptive;
 mod calendar;
 pub(crate) mod layers;
 pub(crate) mod map;
@@ -85,6 +86,8 @@ pub struct Drafts(pub(crate) Vec<Draft>);
 /// change how that element looks and behaves.
 pub struct View<M> {
     pub(crate) strings: Strings,
+    pub(crate) window: Option<crate::WindowMetrics>,
+    pub(crate) window_read: std::cell::Cell<bool>,
     drafts: Vec<Draft>,
     parent: usize,
     handlers: Handlers<M>,
@@ -117,6 +120,8 @@ impl<M: 'static> View<M> {
     pub(crate) fn new() -> Self {
         Self {
             strings: Strings::default(),
+            window: None,
+            window_read: std::cell::Cell::new(false),
             drafts: vec![draft(Element::Root(Root {}))],
             parent: 0,
             handlers: Vec::new(),
