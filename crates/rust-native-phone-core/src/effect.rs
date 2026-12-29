@@ -59,6 +59,10 @@ pub enum EffectKind {
     PickPhoto,
     /// Let the user take a photo. Replies with [`Reply::Photo`].
     TakePhoto,
+    /// Check foreground location permission without prompting.
+    LocationPermission,
+    /// Request a single position with a timeout.
+    Location(Duration),
     /// Show a short message at the bottom of the screen. Doesn't exist in iOS builds.
     #[cfg(not(target_os = "ios"))]
     Toast(String),
@@ -80,6 +84,8 @@ impl EffectKind {
             | Self::Notify(_)
             | Self::NotificationPermission
             | Self::RequestNotificationPermission
+            | Self::LocationPermission
+            | Self::Location(_)
             | Self::PickPhoto
             | Self::TakePhoto => true,
             Self::Haptic(_)
@@ -122,6 +128,10 @@ pub enum Reply {
     /// Current Android ongoing notification progress, if it is still visible.
     #[cfg(not(target_os = "ios"))]
     OngoingProgress(Option<u8>),
+    /// Current foreground permission.
+    LocationPermission(crate::LocationPermission),
+    /// A single position or why it couldn't be obtained.
+    Location(Result<crate::Coordinate, crate::LocationError>),
 }
 
 /// A button in a dialog.

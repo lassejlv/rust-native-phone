@@ -145,7 +145,7 @@ pub trait Program {
     /// Describe the current screen.
     fn view(&mut self) -> Drafts;
     /// Connect the described elements' handlers to their ids.
-    fn bind(&mut self, ids: Vec<NodeId>);
+    fn bind(&mut self, ids: Vec<NodeId>, tree: &crate::Tree) -> Option<NodeId>;
     /// Turn an event into state changes. Returns `None` if nothing listens for it.
     fn handle(&mut self, event: Event) -> Option<Outcome>;
 }
@@ -295,8 +295,12 @@ impl<S: 'static, M: 'static> Program for Running<S, M> {
         drafts
     }
 
-    fn bind(&mut self, ids: Vec<NodeId>) {
+    fn bind(&mut self, ids: Vec<NodeId>, tree: &crate::Tree) -> Option<NodeId> {
         self.ids = ids;
+        self.handlers.iter().rev().find_map(|(index, slot, _)| {
+            let id = self.ids[*index];
+            (*slot == Slot::Location && crate::location::visible(tree, id)).then_some(id)
+        })
     }
 
     fn handle(&mut self, event: Event) -> Option<Outcome> {
@@ -319,8 +323,8 @@ impl<P: Program> Program for std::rc::Rc<std::cell::RefCell<P>> {
         self.borrow_mut().view()
     }
 
-    fn bind(&mut self, ids: Vec<NodeId>) {
-        self.borrow_mut().bind(ids);
+    fn bind(&mut self, ids: Vec<NodeId>, tree: &crate::Tree) -> Option<NodeId> {
+        self.borrow_mut().bind(ids, tree)
     }
 
     fn handle(&mut self, event: Event) -> Option<Outcome> {

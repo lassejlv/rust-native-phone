@@ -11,6 +11,7 @@ id = "dev.rustnative.journey"
 name = "Journey"
 scheme = "journey"
 icon = "icon.png"
+assets = "assets"
 notifications = true
 accent = { light = "#171717", dark = "#ededed" }
 [package.metadata.phone.ios.live-activity]
@@ -18,7 +19,8 @@ attributes = "LineStatus"
 sources = ["widget/LineStatus.swift"]
 
 [package.metadata.phone.android]
-permissions = ["android.permission.POST_PROMOTED_NOTIFICATIONS"]
+dependencies = ["org.maplibre.gl:android-sdk:11.13.5"]
+permissions = ["android.permission.POST_PROMOTED_NOTIFICATIONS", "android.permission.ACCESS_COARSE_LOCATION", "android.permission.ACCESS_FINE_LOCATION"]
 
 [package.metadata.phone.ios]
 resources = ["resources/PrivacyInfo.xcprivacy", "resources/en.lproj", "resources/da.lproj"]

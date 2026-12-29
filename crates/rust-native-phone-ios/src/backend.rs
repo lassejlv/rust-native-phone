@@ -71,6 +71,7 @@ pub(crate) enum Mounted {
         gestures: Gestures,
     },
     List(ListHost),
+    Map(Retained<crate::map::MapHost>),
     Section,
     Row(RowHost),
     Control(Control),
@@ -96,6 +97,7 @@ impl Mounted {
             Self::Layers(layers) => Some(Retained::into_super(layers.clone())),
             Self::DragSheet(panel) => Some(panel.view()),
             Self::List(list) => Some(list.view()),
+            Self::Map(map) => Some(Retained::into_super(map.clone())),
             Self::Control(control) => Some(control.view()),
             Self::Action { .. } | Self::Section | Self::Row(_) => None,
         }
@@ -565,6 +567,7 @@ impl Backend for Uikit {
             Element::Layers(_) => Mounted::Layers(LayersView::new(mtm)),
             Element::DragSheet(_) => Mounted::DragSheet(Panel::new(id, mtm)),
             Element::List(_) => Mounted::List(ListHost::new(mtm)),
+            Element::Map(_) => Mounted::Map(crate::map::MapHost::new(mtm)),
             Element::Section(_) => Mounted::Section,
             Element::ListRow(_) => Mounted::Row(RowHost::new(mtm)),
             _ => Mounted::Control(Control::new(id, node, tree, mtm)),
@@ -603,6 +606,7 @@ impl Backend for Uikit {
                 gestures.set(id, scroll, props.tappable, props.holdable);
             }
             (Mounted::List(list), Element::List(props)) => list.apply(id, props, self.mtm),
+            (Mounted::Map(map), Element::Map(props)) => map.apply(props),
             (Mounted::Section, _) => self.mark_list(node.parent),
             (Mounted::Row(row), Element::ListRow(props)) => row.apply(id, props),
             (Mounted::Control(control), _) => control.apply(node),
@@ -674,7 +678,7 @@ impl Backend for Uikit {
                 self.adopt_controllers(id, node, tree);
                 let hugged = matches!(
                     tree.get(node.parent).map(|parent| &parent.element),
-                    Some(Element::Row(_) | Element::ListRow(_))
+                    Some(Element::Row(_) | Element::ListRow(_) | Element::Map(_))
                 );
                 if matches!(node.element, Element::Row(_)) {
                     self.show_row(stack, id, node, tree, !hugged);
@@ -687,6 +691,7 @@ impl Backend for Uikit {
                 self.show_row(row.stack(), id, node, tree, true);
             }
             Mounted::List(_) => self.mark_list(id),
+            Mounted::Map(map) => map.markers(self.stacked_views(node, tree)),
             Mounted::Section => self.mark_list(node.parent),
             Mounted::Action { .. } | Mounted::Control(_) => {}
         }
@@ -749,6 +754,10 @@ impl Backend for Uikit {
 
     fn configure(&self, config: Config) {
         self.config.set(config);
+    }
+
+    fn watch_location(&self, enabled: bool) {
+        crate::location::watch(enabled, self.mtm);
     }
 }
 

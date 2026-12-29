@@ -50,6 +50,7 @@ class PhoneActivity : AppCompatActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         Notifications.decided(this, requestCode, grantResults.isNotEmpty())
+        host.locationDecided(requestCode)
     }
 
     override fun onStart() {

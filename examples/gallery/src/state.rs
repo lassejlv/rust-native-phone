@@ -33,10 +33,11 @@ pub enum Page {
     Camera,
     Layers,
     Native,
+    Maps,
 }
 
 impl Page {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Bundle,
         Self::Text,
         Self::Buttons,
@@ -55,6 +56,7 @@ impl Page {
         Self::Camera,
         Self::Layers,
         Self::Native,
+        Self::Maps,
     ];
 
     pub fn title(self) -> &'static str {
@@ -80,6 +82,7 @@ impl Page {
             Self::Camera => "Photo library and camera",
             Self::Layers => "Layers and draggable sheets",
             Self::Native => "Your own native views",
+            Self::Maps => "Maps and location",
         }
     }
 }
@@ -153,6 +156,7 @@ pub struct State {
     pub photo: Option<Photo>,
     pub push: crate::push::State,
     pub activities: crate::activities::State,
+    pub maps: crate::maps::State,
 }
 
 /// A speed test that is under way.
@@ -197,6 +201,7 @@ impl Default for State {
             photo: None,
             push: crate::push::State::default(),
             activities: crate::activities::State::default(),
+            maps: crate::maps::State::default(),
         }
     }
 }
@@ -204,6 +209,7 @@ impl Default for State {
 #[derive(Debug)]
 pub enum Msg {
     Layers(crate::layers::Message),
+    Maps(crate::maps::Msg),
     Open(Page),
     Back,
     Press,
@@ -263,8 +269,12 @@ pub enum Msg {
 
 pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
     match msg {
+        Msg::Maps(msg) => crate::maps::update(&mut s.maps, msg, commands),
         Msg::Open(page) => {
             s.open = Some(page);
+            if page == Page::Maps {
+                s.maps = crate::maps::State::default();
+            }
             s.log = "Nothing yet".into();
             if page == Page::Push {
                 crate::push::update(&mut s.push, crate::push::Msg::ReadPermission, commands);

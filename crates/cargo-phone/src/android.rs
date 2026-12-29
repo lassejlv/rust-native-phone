@@ -305,7 +305,7 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
                 let _ = writeln!(lines, "    implementation {}", quote(dependency));
                 lines
             });
-    let mut kotlin = vec![backend.join("kotlin")];
+    let mut kotlin = kotlin_sources(backend, &config.android.dependencies);
     let google_services = gradle.join("app/google-services.json");
     let fcm = config.android.google_services.is_some();
     if let Some(path) = &config.android.google_services {
@@ -632,6 +632,16 @@ fn quote(text: &str) -> String {
     format!("'{}'", text.replace('\\', "\\\\").replace('\'', "\\'"))
 }
 
+fn kotlin_sources(backend: &Path, dependencies: &[String]) -> Vec<PathBuf> {
+    let maps = dependencies
+        .iter()
+        .any(|name| name.starts_with("org.maplibre.gl:android-sdk:"));
+    vec![
+        backend.join("kotlin"),
+        backend.join(if maps { "maps" } else { "without-maps" }),
+    ]
+}
+
 fn quote_paths(paths: &[PathBuf]) -> String {
     let quoted: Vec<_> = paths
         .iter()
@@ -776,6 +786,19 @@ mod tests {
         assert!(!xml.contains("Fcm"));
         assert!(xml.contains("phone.Notifications"));
         Ok(())
+    }
+
+    #[test]
+    fn maplibre_sources_are_opt_in() {
+        let backend = Path::new("backend");
+        assert_eq!(
+            kotlin_sources(backend, &[]),
+            [backend.join("kotlin"), backend.join("without-maps")]
+        );
+        assert_eq!(
+            kotlin_sources(backend, &["org.maplibre.gl:android-sdk:11.13.5".into()]),
+            [backend.join("kotlin"), backend.join("maps")]
+        );
     }
 
     #[test]

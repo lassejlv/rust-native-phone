@@ -39,6 +39,8 @@ internal class Host(private val activity: AppCompatActivity) {
     }
 
     private val elements = SparseArray<Element>()
+    private val locationService = lazy { Locations(activity) }
+    private val locations by locationService
     private val changedLists = linkedSetOf<ListElement>()
     private val sheets = linkedSetOf<Presentation>()
     private val dialogs = mutableListOf<AlertDialog>()
@@ -91,6 +93,7 @@ internal class Host(private val activity: AppCompatActivity) {
             "scroll" -> ScrollElement(this, id)
             "layers" -> LayersElement(this, id)
             "drag_sheet" -> DragSheetElement(this, id)
+            "map" -> mapElement(this, id)
             "list" -> ListElement(this, id)
             "section" -> SectionElement(this, id)
             "list_row" -> RowElement(this, id)
@@ -176,6 +179,7 @@ internal class Host(private val activity: AppCompatActivity) {
 
     /** The activity is going away. The app's state lives on in Rust. */
     fun close() {
+        if (locationService.isInitialized()) locations.close()
         sheets.forEach { it.close() }
         for (dialog in dialogs.toList()) {
             dialog.setOnCancelListener(null)
@@ -286,6 +290,13 @@ internal class Host(private val activity: AppCompatActivity) {
 
     fun takePhoto(token: Int) {
         Photos.take(activity, token)
+    }
+
+    fun locationPermission(token: Int) = locations.permission(token)
+    fun location(token: Int, timeout: Long) = locations.once(token, timeout)
+    fun watchLocation(enabled: Boolean) = locations.watch(enabled)
+    fun locationDecided(request: Int) {
+        if (locationService.isInitialized()) locations.decided(request)
     }
 
     fun folder(): String = activity.filesDir.path
