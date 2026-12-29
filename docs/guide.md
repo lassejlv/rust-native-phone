@@ -593,7 +593,7 @@ v.list(|list| {
 
 Load the first time with `App::on_start(Msg::Load)` or when the screen opens. `list.query` shows a spinner until there is data, or a row to try again. `v.query` does the same for a page without a list. The old data stays while newer data loads and when a refresh fails, which `s.posts.error()` tells you.
 
-Only the answer to the latest request counts, so a slow answer can't replace a newer one. Add `serde` with its `derive` feature to your app for the types.
+A new fetch cancels that query's previous request, so a slow answer can't replace a newer one. Call `s.posts.cancel(commands)` to stop a refresh and keep the old data. Add `serde` with its `derive` feature to your app for the types.
 
 Requests can carry more:
 
@@ -608,6 +608,64 @@ For a single answer that isn't kept, such as after saving a form, use `commands.
 
 Answers and cookies aren't saved on the phone. To show something before the first answer arrives, save it with `storage` and start with `Query::with_data`. Apps that don't need JSON can leave it out with `default-features = false`.
 
+### Headers and cancellation
+
+`commands.fetch` returns a `RequestId`. Keep it in the state if the user can stop the request. `fetch_json` and `stream_lines` return one too.
+
+```rust,ignore
+Msg::Load => {
+    s.loading = Some(commands.fetch(Request::get(URL), Msg::Loaded));
+}
+Msg::Loaded(answer) => {
+    s.loading = None;
+    if let Ok(response) = answer {
+        s.etag = response.header("ETag").map(str::to_owned);
+    }
+}
+Msg::Stop => {
+    if let Some(id) = s.loading.take() {
+        commands.cancel_request(id);
+    }
+}
+```
+
+`header` finds the first value without caring about case. `response.headers` holds all the name and value pairs the phone reports, including those on a 404. A cancellation stops the native task and drops queued replies. It sends no message and can't undo work the server has already done.
+
+### Server-sent events
+
+`stream_lines` sends messages while the connection is still open. For a feed with one `data:` field per event:
+
+```rust,ignore
+Msg::Listen => {
+    let request = Request::get(URL).header("Accept", "text/event-stream");
+    s.feed = Some(commands.stream_lines(request, Msg::Feed));
+}
+Msg::Feed(StreamEvent::Opened(response)) => {
+    if !response.is_success() {
+        if let Some(id) = s.feed.take() {
+            commands.cancel_request(id);
+        }
+    }
+}
+Msg::Feed(StreamEvent::Line(line)) => {
+    if let Some(data) = line.strip_prefix("data:") {
+        s.pending = Some(data.strip_prefix(' ').unwrap_or(data).to_owned());
+    } else if line.is_empty() {
+        if let Some(data) = s.pending.take() {
+            s.latest = Some(data);
+        }
+    }
+}
+Msg::Feed(StreamEvent::Finished | StreamEvent::Failed(_)) => {
+    s.feed = None;
+    s.pending = None;
+}
+```
+
+`Opened` has the status, headers and an empty body. Lines keep their spaces and lose just the line ending (CR, LF or CRLF). One leading UTF-8 byte order mark is ignored. Split characters stay intact and invalid bytes become `�`. A clean end sends any last unterminated line, then `Finished`. A connection error sends `Failed` instead and drops the partial line.
+
+In `Tester`, answer the same stream with `Reply::Response(Ok(Response { status: 200, headers: vec![], body: vec![] }))`, then `Reply::Chunk(b"data: hello\n\n".to_vec())` and `Reply::Done`. Use `take_requests` and `answer` to interleave requests or simulate a late reply after cancellation. [Journey](../examples/journey/src/live_updates.rs) shows how to stop a feed when leaving its screen.
+
 ## Commands
 
 `update` asks for effects through `commands`. Answers come back as messages.
@@ -616,6 +674,8 @@ Answers and cookies aren't saved on the phone. To show something before the firs
 | --- | --- |
 | `alert`, `confirm` | Tell or ask the user |
 | `fetch(request, Msg::Loaded)`, `fetch_json(…)` | Send an HTTPS request with the platform's networking |
+| `stream_lines(request, Msg::Feed)` | Get the status and headers, then one message per line |
+| `cancel_request(id)` | Stop a fetch or stream without another message |
 | `run(move \|\| Msg::Done(work()))` | Do slow work on another thread |
 | `sender()` | Get a handle for sending messages from any thread, for sockets and sync loops |
 | `after(delay, Msg::Tick)` | Wait |
@@ -730,10 +790,12 @@ Install the distribution certificate with its private key in Keychain. Install a
 - Both platforms refuse unencrypted `http://` requests.
 - Requests use the phone's own certificate checks, so security updates arrive with the system.
 - Release builds for Android are shrunk, and Gradle's download is checked against a known checksum.
-- Requests leave header values and bodies out of `{:?}`, so tokens don't end up in logs.
+- Requests and responses leave header values and bodies out of `{:?}`, so tokens don't end up in logs.
 - `open_url` opens whatever app handles the link. Check links that come from other people first.
 
 ## Limits
+
+The phone may combine repeated response headers. Streaming is for UTF-8 text with lines up to 1 MiB. The app handles SSE fields, event boundaries and reconnection. A stream can time out when the server goes quiet or stop when the phone suspends the app.
 
 Grids create all their cells up front. Use lists for thousands of items. Calendar bounds are whole days, not times of day. Menus are flat lists of commands.
 

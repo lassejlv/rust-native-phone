@@ -50,9 +50,9 @@ pub use rust_native_phone_core::{
     Action, Align, Answer, App, ButtonStyle, Color, Commands, Confirm, Date, Detent, Device,
     EffectKind, FetchError, Fit, Haptic, Icon, ImageSource, Insets, Keyboard, Lifecycle,
     ListBuilder, Method, NativeView, NavigationBuilder, Notification, NotificationPermission,
-    Photo, PhotoError, PushError, PushEvent, PushService, Query, Reply, Request, Response, Role,
-    Route, Router, Rows, SecretError, Sender, TabsBuilder, Tester, TextAlign, TextStyle, View,
-    Weight,
+    Photo, PhotoError, PushError, PushEvent, PushService, Query, Reply, Request, RequestId,
+    Response, Role, Route, Router, Rows, SecretError, Sender, StreamEvent, TabsBuilder, Tester,
+    TextAlign, TextStyle, View, Weight,
 };
 #[cfg(not(target_os = "android"))]
 pub use rust_native_phone_core::{ActivityContent, ActivityOperation, ActivityToken, LiveActivity};

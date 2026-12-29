@@ -1,8 +1,8 @@
 use std::{collections::HashMap, fmt, sync::mpsc};
 
 use crate::{
-    Commands, Effect, EffectKind, Event, NodeId, PushEvent, Sender, Slot, Token, Value, View,
-    Waker, Weight,
+    Commands, Effect, EffectKind, Event, NodeId, PushEvent, Sender, Slot, StreamEvent, Token,
+    Value, View, Waker, Weight,
     commands::{Callback, Pending},
     view::{Drafts, Handler, Handlers},
 };
@@ -165,7 +165,6 @@ pub(crate) struct Running<S, M> {
     /// The id of each described element, by its position.
     ids: Vec<NodeId>,
     replies: HashMap<Token, Callback<M>>,
-    last_token: Token,
     inbox: mpsc::Receiver<M>,
     sender: Sender<M>,
 }
@@ -178,7 +177,6 @@ impl<S: 'static, M: 'static> Running<S, M> {
             handlers: Vec::new(),
             ids: Vec::new(),
             replies: HashMap::new(),
-            last_token: 0,
             inbox,
             sender: Sender::new(messages, wake),
         }
@@ -194,19 +192,26 @@ impl<S: 'static, M: 'static> Running<S, M> {
         Some(self.handlers.swap_remove(place).2)
     }
 
-    fn messages(&mut self, event: Event) -> Vec<M> {
-        match event {
+    pub(crate) fn awaiting(&self, token: Token) -> bool {
+        self.replies.contains_key(&token)
+    }
+
+    fn process(&mut self, event: Event) -> Option<Outcome> {
+        let messages: Vec<M> = match event {
             Event::Input { node, slot, value } => self
                 .take_handler(node, slot)
                 .and_then(|handler| handler(value))
                 .into_iter()
                 .collect(),
-            Event::Reply { token, reply } => self
-                .replies
-                .remove(&token)
-                .and_then(|handler| handler(reply))
-                .into_iter()
-                .collect(),
+            Event::Reply { token, reply } => match self.replies.remove(&token)? {
+                Callback::Once(handler) => handler(reply).into_iter().collect(),
+                Callback::Stream(mut stream) => {
+                    let reading = matches!(reply, crate::Reply::Chunk(_));
+                    let events = stream.receive(reply);
+                    self.replies.insert(token, Callback::Stream(stream));
+                    return self.stream_events(token, events, reading);
+                }
+            },
             Event::Lifecycle(change) => self
                 .app
                 .lifecycle
@@ -235,36 +240,72 @@ impl<S: 'static, M: 'static> Running<S, M> {
                 .into_iter()
                 .collect(),
             Event::Wake => self.inbox.try_iter().collect(),
-        }
+        };
+        (!messages.is_empty()).then(|| self.update(messages))
     }
 
     fn update(&mut self, messages: impl IntoIterator<Item = M>) -> Outcome {
         let mut outcome = Outcome::default();
         for message in messages {
-            let mut commands = Commands::new(self.sender.clone());
-            (self.app.update)(&mut self.app.state, message, &mut commands);
-            self.collect(commands, &mut outcome);
+            self.update_one(message, &mut outcome);
         }
         outcome
     }
 
-    fn collect(&mut self, commands: Commands<M>, outcome: &mut Outcome) {
+    fn update_one(&mut self, message: M, outcome: &mut Outcome) {
+        let mut commands = Commands::new(self.sender.clone());
+        (self.app.update)(&mut self.app.state, message, &mut commands);
         if commands.focus.is_some() {
             outcome.focus = commands.focus;
         }
         if commands.scroll.is_some() {
             outcome.scroll = commands.scroll;
         }
-        for Pending { kind, reply } in commands.pending {
-            self.last_token = self.last_token.wrapping_add(1);
-            if let Some(reply) = reply {
-                self.replies.insert(self.last_token, reply);
+        for Pending { effect, reply } in commands.pending {
+            if let EffectKind::CancelRequest(token) = effect.kind {
+                if self.replies.remove(&token).is_none() {
+                    continue;
+                }
+                if let Some(index) = outcome.effects.iter().position(|e| e.token == token) {
+                    outcome.effects.remove(index);
+                    continue;
+                }
             }
-            outcome.effects.push(Effect {
-                token: self.last_token,
-                kind,
-            });
+            if let Some(reply) = reply {
+                self.replies.insert(effect.token, reply);
+            }
+            outcome.effects.push(effect);
         }
+    }
+
+    fn stream_events(
+        &mut self,
+        token: Token,
+        events: Vec<StreamEvent>,
+        reading: bool,
+    ) -> Option<Outcome> {
+        if events.is_empty() {
+            return None;
+        }
+        let mut outcome = Outcome::default();
+        for event in events {
+            let Some(Callback::Stream(stream)) = self.replies.get_mut(&token) else {
+                break;
+            };
+            let ended = matches!(event, StreamEvent::Finished | StreamEvent::Failed(_));
+            let message = (stream.message)(event);
+            if ended {
+                self.replies.remove(&token);
+            }
+            if ended && reading {
+                outcome.effects.push(Effect {
+                    token: crate::effect::next_token(),
+                    kind: EffectKind::CancelRequest(token),
+                });
+            }
+            self.update_one(message, &mut outcome);
+        }
+        Some(outcome)
     }
 }
 
@@ -282,9 +323,8 @@ impl<S: 'static, M: 'static> Program for Running<S, M> {
                 .iter()
                 .any(|effect| matches!(effect.kind, EffectKind::RegisterPush { .. }))
         {
-            self.last_token = self.last_token.wrapping_add(1);
             outcome.effects.push(Effect {
-                token: self.last_token,
+                token: crate::effect::next_token(),
                 kind: EffectKind::RegisterPush { at_launch: true },
             });
         }
@@ -308,8 +348,7 @@ impl<S: 'static, M: 'static> Program for Running<S, M> {
     }
 
     fn handle(&mut self, event: Event) -> Option<Outcome> {
-        let messages = self.messages(event);
-        (!messages.is_empty()).then(|| self.update(messages))
+        self.process(event)
     }
 }
 

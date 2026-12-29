@@ -83,6 +83,7 @@ fn content(page: Page, s: &State, v: &mut View<Msg>) {
         Page::Activities => crate::activities::view(&s.activities, v),
         Page::Haptics => haptics(s, v),
         Page::Network => network(s, v),
+        Page::Streaming => s.streaming.view(v),
         Page::Camera => camera(s, v),
         Page::Native => native_views(v),
         Page::Maps => crate::maps::view(&s.maps, v),

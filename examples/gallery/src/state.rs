@@ -33,6 +33,7 @@ pub enum Page {
     Activities,
     Haptics,
     Network,
+    Streaming,
     Search,
     Photos,
     Camera,
@@ -42,7 +43,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::Bundle,
         Self::Text,
         Self::Styling,
@@ -61,6 +62,7 @@ impl Page {
         Self::Activities,
         Self::Haptics,
         Self::Network,
+        Self::Streaming,
         Self::Search,
         Self::Photos,
         Self::Camera,
@@ -92,6 +94,7 @@ impl Page {
             },
             Self::Haptics => "Haptics",
             Self::Network => "Network and threads",
+            Self::Streaming => "Streaming and cancellation",
             Self::Search => "Data from a server",
             Self::Photos => "Pictures from the web",
             Self::Camera => "Photo library and camera",
@@ -171,6 +174,7 @@ pub struct State {
     pub measuring: Option<Measure>,
     pub word: String,
     pub found: Query<Crates>,
+    pub streaming: crate::streaming::State,
     pub photos: Query<Vec<WebPhoto>>,
     pub photo: Option<Photo>,
     pub push: crate::push::State,
@@ -220,6 +224,7 @@ impl Default for State {
             measuring: None,
             word: "serde".into(),
             found: Query::new(),
+            streaming: crate::streaming::State::default(),
             photos: Query::new(),
             photo: None,
             push: crate::push::State::default(),
@@ -281,6 +286,7 @@ pub enum Msg {
     Opened(bool),
     Fetch(&'static str),
     Fetched(Result<Response, FetchError>),
+    Streaming(crate::streaming::Msg),
     Word(String),
     Search,
     Found(Answer<Crates>),
@@ -316,11 +322,16 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
                 s.photos.fetch(Request::get(PHOTOS), commands, Msg::Photos);
             }
         }
-        Msg::Back => s.open = None,
         Msg::Push(message) => crate::push::update(&mut s.push, message, commands),
         Msg::Layers(message) => s.layers.update(message),
         Msg::Motion(msg) => s.motion.update(msg),
         Msg::Controls(edit) => crate::controls::update(&mut s.controls, edit, commands),
+        Msg::Back => match s.open.take() {
+            Some(Page::Streaming) => s.streaming.cancel(commands),
+            Some(Page::Search) => s.found.cancel(commands),
+            _ => {}
+        },
+        Msg::Streaming(msg) => s.streaming.update(msg, commands),
         Msg::Press => s.presses += 1,
         Msg::Name(text) => s.name = text,
         Msg::Email(text) => s.email = text,

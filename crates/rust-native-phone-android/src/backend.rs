@@ -295,7 +295,6 @@ fn perform(env: &mut Env<'_>, host: &JObject<'_>, effect: &Effect) -> Result<()>
                 .z()?;
             reply(effect, Reply::Flag(opened));
         }
-        EffectKind::Fetch(request) => fetch(env, host, token, request)?,
         EffectKind::LocationPermission => {
             env.call_method(
                 host,
@@ -311,6 +310,16 @@ fn perform(env: &mut Env<'_>, host: &JObject<'_>, effect: &Effect) -> Result<()>
                 jni_str!("location"),
                 jni_sig!("(IJ)V"),
                 &[JValue::Int(token), JValue::Long(millis)],
+            )?;
+        }
+        EffectKind::Fetch(request) => fetch(env, host, token, request, false)?,
+        EffectKind::StreamLines(request) => fetch(env, host, token, request, true)?,
+        EffectKind::CancelRequest(id) => {
+            env.call_method(
+                host,
+                jni_str!("cancelRequest"),
+                jni_sig!("(I)V"),
+                &[JValue::Int(id.cast_signed())],
             )?;
         }
         EffectKind::After(delay) => {
@@ -391,7 +400,13 @@ fn reply(effect: &Effect, reply: Reply) {
     });
 }
 
-fn fetch(env: &mut Env<'_>, host: &JObject<'_>, token: i32, request: &Request) -> Result<()> {
+fn fetch(
+    env: &mut Env<'_>,
+    host: &JObject<'_>,
+    token: i32,
+    request: &Request,
+    stream: bool,
+) -> Result<()> {
     let method = env.new_string(request.method.to_string())?;
     let url = env.new_string(&request.url)?;
     let empty = env.new_string("")?;
@@ -412,7 +427,7 @@ fn fetch(env: &mut Env<'_>, host: &JObject<'_>, token: i32, request: &Request) -
     env.call_method(
         host,
         jni_str!("fetch"),
-        jni_sig!("(ILjava/lang/String;Ljava/lang/String;[Ljava/lang/String;[BI)V"),
+        jni_sig!("(ILjava/lang/String;Ljava/lang/String;[Ljava/lang/String;[BIZ)V"),
         &[
             JValue::Int(token),
             JValue::Object(&method),
@@ -420,6 +435,7 @@ fn fetch(env: &mut Env<'_>, host: &JObject<'_>, token: i32, request: &Request) -
             JValue::Object(&headers),
             JValue::Object(&body),
             JValue::Int(timeout),
+            JValue::Bool(stream),
         ],
     )?;
     Ok(())

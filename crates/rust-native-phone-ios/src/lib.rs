@@ -20,6 +20,7 @@ mod location;
 mod map;
 mod menus;
 mod native;
+mod network;
 mod notifications;
 mod page;
 mod photos;

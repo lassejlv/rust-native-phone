@@ -21,10 +21,7 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import java.io.IOException
 import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.Locale
 import java.util.concurrent.Executors
 import org.json.JSONObject
@@ -347,39 +344,10 @@ internal class Host(private val activity: AppCompatActivity) {
         headers: Array<String>,
         body: ByteArray,
         timeout: Int,
-    ) {
-        NETWORK.execute {
-            fun failed(error: Exception) {
-                val reason = error.message ?: error.toString()
-                main.post { Native.response(token, 0, byteArrayOf(), reason) }
-            }
-            try {
-                val connection = URL(url).openConnection() as HttpURLConnection
-                try {
-                    connection.connectTimeout = timeout
-                    connection.readTimeout = timeout
-                    connection.requestMethod = method
-                    for (i in 0 until headers.lastIndex step 2) {
-                        connection.setRequestProperty(headers[i], headers[i + 1])
-                    }
-                    if (body.isNotEmpty()) {
-                        connection.doOutput = true
-                        connection.outputStream.use { it.write(body) }
-                    }
-                    val status = connection.responseCode
-                    val input = if (status >= 400) connection.errorStream else connection.inputStream
-                    val answer = input?.let(::read) ?: byteArrayOf()
-                    main.post { Native.response(token, status, answer, null) }
-                } finally {
-                    connection.disconnect()
-                }
-            } catch (failure: IOException) {
-                failed(failure)
-            } catch (failure: RuntimeException) {
-                failed(failure)
-            }
-        }
-    }
+        stream: Boolean,
+    ) = Network.fetch(token, method, url, headers, body, timeout, stream)
+
+    fun cancelRequest(token: Int) = Network.cancel(token)
 
     private fun preferences() = activity.getSharedPreferences("app", Context.MODE_PRIVATE)
 

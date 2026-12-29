@@ -15,6 +15,7 @@ mod effect;
 mod element;
 mod icon;
 mod location;
+mod network;
 mod notification;
 mod photo;
 #[doc(hidden)]
@@ -51,6 +52,7 @@ pub use element::{
 };
 pub use icon::Icon;
 pub use location::{LocationError, LocationPermission};
+pub use network::{RequestId, StreamEvent};
 pub use notification::Notification;
 pub use photo::{Photo, PhotoError};
 pub use push::{NotificationPermission, PushError, PushEvent, PushService};

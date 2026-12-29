@@ -44,7 +44,8 @@ internal object Native {
         layout: Boolean, values: DoubleArray,
     ): Boolean
     @JvmStatic external fun reply(token: Int, kind: Int, index: Int, text: String?)
-    @JvmStatic external fun response(token: Int, status: Int, body: ByteArray, error: String?)
+    @JvmStatic external fun response(token: Int, status: Int, headers: Array<String>, body: ByteArray, error: String?)
+    @JvmStatic external fun chunk(token: Int, bytes: ByteArray)
     @JvmStatic external fun lifecycle(foreground: Boolean)
     @JvmStatic external fun position(token: Int, watch: Boolean, status: Int, latitude: Double, longitude: Double)
     @JvmStatic external fun link(link: String)

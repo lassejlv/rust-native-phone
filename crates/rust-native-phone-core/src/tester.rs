@@ -415,23 +415,29 @@ impl<S: 'static, M: 'static> Tester<S, M> {
             .collect()
     }
 
-    /// Answer the oldest requested effect.
+    /// Answer the oldest outstanding effect. A stream accepts a [`Reply::Response`] with
+    /// empty body, any number of [`Reply::Chunk`]s, then [`Reply::Done`] or an error response.
     ///
     /// # Panics
     ///
     /// If nothing was requested.
     #[track_caller]
     pub fn reply(&mut self, reply: Reply) {
-        let token = self.next_token().expect("an effect was requested");
+        let token = self.next_token(&reply).expect("an effect was requested");
         self.runtime.send(Event::Reply { token, reply });
     }
 
-    /// Take the requests sent since the last call, to answer them in any order with
-    /// [`answer`](Self::answer). Leaves other effects alone.
+    /// Take requests (including line streams) sent since the last call, to answer them in
+    /// any order with [`answer`](Self::answer). Leaves other effects alone.
     pub fn take_requests(&mut self) -> Vec<Effect> {
         let mut effects = self.runtime.backend().effects.borrow_mut();
         effects
-            .extract_if(.., |effect| matches!(effect.kind, EffectKind::Fetch(_)))
+            .extract_if(.., |effect| {
+                matches!(
+                    effect.kind,
+                    EffectKind::Fetch(_) | EffectKind::StreamLines(_)
+                )
+            })
             .collect()
     }
 
@@ -446,9 +452,16 @@ impl<S: 'static, M: 'static> Tester<S, M> {
         self.runtime.send(Event::Wake);
     }
 
-    fn next_token(&self) -> Option<Token> {
+    fn next_token(&self, reply: &Reply) -> Option<Token> {
         let mut effects = self.runtime.backend().effects.borrow_mut();
-        let next = effects.iter().position(|effect| effect.kind.has_reply())?;
+        let next = effects.iter().position(|effect| {
+            effect.kind.has_reply() && self.app.borrow().awaiting(effect.token)
+        })?;
+        if matches!(effects[next].kind, EffectKind::StreamLines(_))
+            && matches!(reply, Reply::Response(Ok(_)) | Reply::Chunk(_))
+        {
+            return Some(effects[next].token);
+        }
         Some(effects.remove(next).token)
     }
 
