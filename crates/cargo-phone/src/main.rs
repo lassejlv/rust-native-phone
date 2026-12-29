@@ -10,6 +10,7 @@ mod devtools;
 mod doctor;
 mod icon;
 mod ios;
+mod links;
 mod project;
 mod shell;
 mod watch;

@@ -10,6 +10,7 @@ publish = false
 id = "dev.rustnative.gallery"
 name = "Gallery"
 scheme = "gallery"
+https-links = ["https://gallery.example/items/*"]
 assets = "assets"
 notifications = true
 background-jobs = true

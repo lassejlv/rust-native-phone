@@ -222,6 +222,12 @@ define_class!(
             if let Some(links) = links {
                 open_links(&links);
             }
+            crate::links::connect(options);
+        }
+
+        #[unsafe(method(scene:continueUserActivity:))]
+        fn continue_activity(&self, _scene: &UIScene, activity: &objc2_foundation::NSUserActivity) {
+            crate::links::open(activity);
         }
 
         #[unsafe(method(scene:openURLContexts:))]

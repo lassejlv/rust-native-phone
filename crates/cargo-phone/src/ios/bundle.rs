@@ -31,6 +31,7 @@ pub(super) fn entitlements(
             Mode::Store => &ios.store_entitlements,
         };
         merge(&mut grants, overrides)?;
+        project.config.associate_domains(&mut grants)?;
     }
     for reserved in [
         "application-identifier",

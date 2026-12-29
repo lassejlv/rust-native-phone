@@ -22,6 +22,7 @@ mod drawing;
 mod effect;
 mod element;
 mod icon;
+mod links;
 mod location;
 #[cfg(feature = "media")]
 mod media;
@@ -74,6 +75,7 @@ pub use element::{
     SwipeAction, Tab, Tabs, TextArea, TextField, Toggle,
 };
 pub use icon::Icon;
+pub use links::HttpsLink;
 pub use location::{LocationError, LocationPermission};
 #[cfg(feature = "media")]
 pub use media::{
