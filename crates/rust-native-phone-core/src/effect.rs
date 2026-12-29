@@ -105,6 +105,10 @@ pub enum EffectKind {
     PickPhoto,
     /// Let the user take a photo. Replies with [`Reply::Photo`].
     TakePhoto,
+    /// Import selected files. Replies with [`Reply::Documents`].
+    PickDocuments(crate::DocumentPicker),
+    /// Save a copy. Replies with [`Reply::DocumentExported`].
+    ExportDocument(crate::DocumentExport),
     /// Check foreground location permission without prompting.
     LocationPermission,
     /// Request a single position with a timeout.
@@ -144,6 +148,8 @@ impl EffectKind {
             | Self::LocationPermission
             | Self::Location(_)
             | Self::PickPhoto
+            | Self::PickDocuments(_)
+            | Self::ExportDocument(_)
             | Self::TakePhoto => true,
             Self::Haptic(_)
             | Self::Announce(_)
@@ -191,6 +197,10 @@ pub enum Reply {
     WebSocket(crate::SocketEvent),
     /// The photo the user picked or took.
     Photo(Result<Photo, PhotoError>),
+    /// Private copies of the selected files, in picker order.
+    Documents(Result<Vec<crate::Document>, crate::DocumentError>),
+    /// Whether the system saved a copy.
+    DocumentExported(Result<(), crate::DocumentError>),
     /// The id of the activity started, updated or ended.
     #[cfg(not(target_os = "android"))]
     Activity(Result<String, String>),

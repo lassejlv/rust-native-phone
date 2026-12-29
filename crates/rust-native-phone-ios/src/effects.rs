@@ -88,6 +88,8 @@ pub(crate) fn perform(backend: &Uikit, effect: Effect, mtm: MainThreadMarker) {
         EffectKind::RegisterPush { at_launch } => push::register(at_launch),
         EffectKind::PickPhoto => photos::pick(token, mtm),
         EffectKind::TakePhoto => photos::take(token, mtm),
+        EffectKind::PickDocuments(request) => crate::documents::pick(token, &request, mtm),
+        EffectKind::ExportDocument(export) => crate::documents::export(token, export, mtm),
         EffectKind::LocationPermission => crate::location::permission(token, mtm),
         EffectKind::Location(timeout) => crate::location::once(token, timeout, mtm),
         EffectKind::After(delay) => {

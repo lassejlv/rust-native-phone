@@ -8,6 +8,7 @@ mod biometrics;
 mod controls;
 #[cfg(debug_assertions)]
 mod devtools;
+mod documents;
 mod gestures;
 mod layers;
 mod maps;

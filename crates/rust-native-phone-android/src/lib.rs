@@ -14,6 +14,7 @@ mod backend;
 #[cfg(feature = "background-jobs")]
 mod background;
 mod biometrics;
+mod documents;
 mod exports;
 mod gestures;
 mod host;

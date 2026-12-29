@@ -53,6 +53,7 @@ class PhoneActivity : AppCompatActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         Photos.result(this, requestCode, resultCode, data)
+        Documents.result(this, requestCode, resultCode, data)
     }
 
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")

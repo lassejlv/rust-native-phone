@@ -343,6 +343,14 @@ internal class Host(private val activity: AppCompatActivity) {
 
     fun ongoingProgress(id: String): Int = Ongoing.progress(activity, id)
 
+    fun pickDocuments(token: Int, types: Array<String>, multiple: Boolean) {
+        Documents.pick(activity, token, types, multiple)
+    }
+
+    fun exportDocument(token: Int, name: String, mime: String, bytes: ByteArray) {
+        Documents.export(activity, token, name, mime, bytes)
+    }
+
     fun pickPhoto(token: Int) {
         Photos.pick(activity, token)
     }
