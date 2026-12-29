@@ -51,6 +51,48 @@ fn a_failed_request_says_why() {
 }
 
 #[test]
+fn streaming_shows_headers_and_lines_until_cancelled() {
+    let mut app = launch();
+    app.tap(Page::Streaming.title());
+    app.tap("Stream events");
+    app.reply(Reply::Response(Ok(Response {
+        status: 200,
+        headers: vec![
+            ("content-type".into(), "text/event-stream".into()),
+            ("date".into(), "today".into()),
+        ],
+        body: vec![],
+    })));
+    assert!(app.shows("HTTP 200 · text/event-stream · 2 headers"));
+    app.reply(Reply::Chunk(b"data: ready\r\n\r\n".to_vec()));
+    assert!(app.shows("data: ready"));
+    app.tap("Cancel request");
+    assert!(app.shows("Cancelled"));
+    app.tap("Fetch headers");
+    app.go_back();
+    assert_eq!(
+        app.take_effects()
+            .iter()
+            .filter(|kind| matches!(kind, EffectKind::CancelRequest(_)))
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn leaving_search_stops_the_query() {
+    let mut app = launch();
+    app.tap(Page::Search.title());
+    let request = app.take_requests().remove(0);
+    app.go_back();
+    assert_eq!(
+        app.take_effects(),
+        [EffectKind::CancelRequest(request.token)]
+    );
+    assert!(!app.state().found.is_loading());
+}
+
+#[test]
 fn copying_puts_text_on_the_clipboard() {
     let mut app = launch();
     app.tap(Page::Phone.title());
@@ -81,6 +123,7 @@ fn search_shows_what_the_server_found() {
     app.tap("Try again");
     app.reply(Reply::Response(Ok(Response {
         status: 200,
+        headers: Vec::new(),
         body: r#"{"crates": [{"name": "serde", "description": null, "downloads": 5, "id": "x"}]}"#
             .into(),
     })));

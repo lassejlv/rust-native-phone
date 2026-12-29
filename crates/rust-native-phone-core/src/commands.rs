@@ -6,17 +6,20 @@ use std::{
 };
 
 use crate::{
-    Choice, Dialog, EffectKind, FetchError, Haptic, Notification, Photo, PhotoError, Reply,
-    Request, Response, Role,
+    Choice, Dialog, Effect, EffectKind, FetchError, Haptic, Notification, Photo, PhotoError, Reply,
+    Request, RequestId, Response, Role, StreamEvent, effect::next_token, network::Stream,
 };
 
 /// Wakes the UI thread so it picks up messages sent from other threads.
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
 
-pub(crate) type Callback<M> = Box<dyn FnOnce(Reply) -> Option<M>>;
+pub(crate) enum Callback<M> {
+    Once(Box<dyn FnOnce(Reply) -> Option<M>>),
+    Stream(Stream<M>),
+}
 
 pub(crate) struct Pending<M> {
-    pub kind: EffectKind,
+    pub effect: Effect,
     pub reply: Option<Callback<M>>,
 }
 
@@ -30,7 +33,7 @@ pub struct Commands<M> {
 impl<M> fmt::Debug for Commands<M> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_list()
-            .entries(self.pending.iter().map(|pending| &pending.kind))
+            .entries(self.pending.iter().map(|pending| &pending.effect.kind))
             .finish()
     }
 }
@@ -45,13 +48,22 @@ impl<M: 'static> Commands<M> {
     }
 
     fn push(&mut self, kind: EffectKind) {
-        self.pending.push(Pending { kind, reply: None });
+        self.pending.push(Pending {
+            effect: Effect {
+                token: next_token(),
+                kind,
+            },
+            reply: None,
+        });
     }
 
     fn ask(&mut self, kind: EffectKind, reply: impl FnOnce(Reply) -> Option<M> + 'static) {
         self.pending.push(Pending {
-            kind,
-            reply: Some(Box::new(reply)),
+            effect: Effect {
+                token: next_token(),
+                kind,
+            },
+            reply: Some(Callback::Once(Box::new(reply))),
         });
     }
 
@@ -120,16 +132,59 @@ impl<M: 'static> Commands<M> {
         self.push(EffectKind::Share(text.into()));
     }
 
-    /// Send an HTTP request with the platform's own networking.
+    /// Send an HTTP request with the platform's own networking. Keep the id to
+    /// [cancel it](Self::cancel_request) before the answer arrives.
     pub fn fetch(
         &mut self,
         request: Request,
         message: impl FnOnce(Result<Response, FetchError>) -> M + 'static,
+    ) -> RequestId {
+        let id = RequestId(next_token());
+        self.fetch_request(id, request, message);
+        id
+    }
+
+    pub(crate) fn fetch_request(
+        &mut self,
+        id: RequestId,
+        request: Request,
+        message: impl FnOnce(Result<Response, FetchError>) -> M + 'static,
     ) {
-        self.ask(EffectKind::Fetch(request), |reply| match reply {
-            Reply::Response(response) => Some(message(response)),
-            _ => None,
+        self.pending.push(Pending {
+            effect: Effect {
+                token: id.0,
+                kind: EffectKind::Fetch(request),
+            },
+            reply: Some(Callback::Once(Box::new(|reply| match reply {
+                Reply::Response(response) => Some(message(response)),
+                _ => None,
+            }))),
         });
+    }
+
+    /// Read an HTTPS response a line at a time, including empty lines. For server-sent
+    /// events set `Accept` to `text/event-stream` and handle the fields in `message`.
+    /// Lines over 1 MiB fail the stream. See [`StreamEvent`] for the sequence.
+    pub fn stream_lines(
+        &mut self,
+        request: Request,
+        message: impl FnMut(StreamEvent) -> M + 'static,
+    ) -> RequestId {
+        let token = next_token();
+        self.pending.push(Pending {
+            effect: Effect {
+                token,
+                kind: EffectKind::StreamLines(request),
+            },
+            reply: Some(Callback::Stream(Stream::new(message))),
+        });
+        RequestId(token)
+    }
+
+    /// Stop a fetch, JSON fetch or line stream. No more messages will arrive for it,
+    /// even if a reply is already on its way. Cancelling a finished request does nothing.
+    pub fn cancel_request(&mut self, request: RequestId) {
+        self.push(EffectKind::CancelRequest(request.0));
     }
 
     /// Send an HTTP request and read the answer as JSON. An error status is an error.
@@ -140,7 +195,7 @@ impl<M: 'static> Commands<M> {
         &mut self,
         request: Request,
         message: impl FnOnce(Result<T, FetchError>) -> M + 'static,
-    ) {
+    ) -> RequestId {
         let request = request.header("Accept", "application/json");
         self.fetch(request, |answer| {
             message(
@@ -148,7 +203,7 @@ impl<M: 'static> Commands<M> {
                     .and_then(Response::ok)
                     .and_then(|response| response.json()),
             )
-        });
+        })
     }
 
     /// Show a notification, now or later. The message says whether the user allows them.

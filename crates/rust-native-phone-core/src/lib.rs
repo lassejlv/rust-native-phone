@@ -10,6 +10,7 @@ mod device;
 mod effect;
 mod element;
 mod icon;
+mod network;
 mod notification;
 mod photo;
 mod query;
@@ -37,6 +38,7 @@ pub use element::{
     SwipeAction, Tab, Tabs, TextArea, TextField, Toggle,
 };
 pub use icon::Icon;
+pub use network::{RequestId, StreamEvent};
 pub use notification::Notification;
 pub use photo::{Photo, PhotoError};
 pub use query::{Answer, Query};

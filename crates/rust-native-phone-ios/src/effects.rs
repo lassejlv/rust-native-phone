@@ -5,9 +5,8 @@ use dispatch2::{DispatchQueue, DispatchTime};
 use objc2::{MainThreadMarker, MainThreadOnly, rc::Retained, runtime::AnyObject};
 use objc2_core_haptics::{CHHapticDeviceCapability, CHHapticEngine};
 use objc2_foundation::{
-    NSArray, NSData, NSDictionary, NSError, NSFileManager, NSHTTPURLResponse, NSLocale,
-    NSMutableURLRequest, NSSearchPathDirectory, NSSearchPathDomainMask, NSString, NSURL,
-    NSURLResponse, NSURLSession, NSURLSessionConfiguration, NSUserDefaults,
+    NSArray, NSDictionary, NSFileManager, NSLocale, NSSearchPathDirectory, NSSearchPathDomainMask,
+    NSString, NSURL, NSURLSession, NSURLSessionConfiguration, NSUserDefaults,
 };
 use objc2_ui_kit::{
     UIActivityViewController, UIAlertAction, UIAlertActionStyle, UIAlertController,
@@ -16,11 +15,10 @@ use objc2_ui_kit::{
     UIPasteboard, UISelectionFeedbackGenerator,
 };
 use rust_native_phone_core::{
-    Device, Dialog, Effect, EffectKind, Event, FetchError, Haptic, Reply, Request, Response, Role,
-    Token,
+    Device, Dialog, Effect, EffectKind, Event, Haptic, Reply, Role, Token,
 };
 
-use crate::{application::runtime, backend::Uikit, notifications, photos};
+use crate::{application::runtime, backend::Uikit, network, notifications, photos};
 
 pub(crate) fn reply(token: Token, reply: Reply) {
     runtime().send(Event::Reply { token, reply });
@@ -48,7 +46,9 @@ pub(crate) fn perform(backend: &Uikit, effect: Effect, mtm: MainThreadMarker) {
         }
         EffectKind::OpenUrl(url) => open_url(token, &url, mtm),
         EffectKind::Share(text) => share(backend, &text, mtm),
-        EffectKind::Fetch(request) => fetch(token, &request),
+        EffectKind::Fetch(request) => network::fetch(token, &request, false),
+        EffectKind::StreamLines(request) => network::fetch(token, &request, true),
+        EffectKind::CancelRequest(id) => network::cancel(id),
         EffectKind::Notify(notification) => notifications::show(token, notification),
         EffectKind::CancelNotification(id) => notifications::cancel(&id),
         EffectKind::PickPhoto => photos::pick(token, mtm),
@@ -163,50 +163,6 @@ pub(crate) fn session() -> &'static NSURLSession {
         settings.setHTTPCookieStorage(None);
         NSURLSession::sessionWithConfiguration(&settings)
     })
-}
-
-fn fetch(token: Token, request: &Request) {
-    let fail = |message: &str| {
-        reply_from_any_thread(token, Reply::Response(Err(FetchError::new(message))));
-    };
-    let Some(url) = NSURL::URLWithString(&NSString::from_str(&request.url)) else {
-        fail("the address isn't valid");
-        return;
-    };
-    let native = NSMutableURLRequest::requestWithURL(&url);
-    native.setHTTPMethod(&NSString::from_str(&request.method.to_string()));
-    for (name, value) in &request.headers {
-        native.setValue_forHTTPHeaderField(
-            Some(&NSString::from_str(value)),
-            &NSString::from_str(name),
-        );
-    }
-    native.setTimeoutInterval(request.timeout.as_secs_f64());
-    if !request.body.is_empty() {
-        native.setHTTPBody(Some(&NSData::with_bytes(&request.body)));
-    }
-    let finished = RcBlock::new(
-        move |data: *mut NSData, response: *mut NSURLResponse, error: *mut NSError| {
-            // SAFETY: Foundation passes valid or null pointers for the duration of the call.
-            let (data, response, error) =
-                unsafe { (data.as_ref(), response.as_ref(), error.as_ref()) };
-            let answer =
-                match response.and_then(|response| response.downcast_ref::<NSHTTPURLResponse>()) {
-                    Some(http) => Ok(Response {
-                        status: u16::try_from(http.statusCode()).unwrap_or(0),
-                        body: data.map(NSData::to_vec).unwrap_or_default(),
-                    }),
-                    None => Err(FetchError::new(error.map_or_else(
-                        || "the server didn't answer".to_owned(),
-                        |error| error.localizedDescription().to_string(),
-                    ))),
-                };
-            reply_from_any_thread(token, Reply::Response(answer));
-        },
-    );
-    // SAFETY: The block only uses values that may move to another thread.
-    let task = unsafe { session().dataTaskWithRequest_completionHandler(&native, &finished) };
-    task.resume();
 }
 
 /// The app's own folder, which stays when the app closes and is part of backups.

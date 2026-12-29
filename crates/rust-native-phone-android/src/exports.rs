@@ -10,7 +10,7 @@ use jni::{
     EnvUnowned,
     errors::{Result, ThrowRuntimeExAndDefault},
     jni_sig, jni_str,
-    objects::{JByteArray, JClass, JObject, JString},
+    objects::{JByteArray, JClass, JObject, JObjectArray, JString},
     sys::{jboolean, jdouble, jint},
 };
 use rust_native_phone_core::{
@@ -73,6 +73,7 @@ fn keep_exports() {
         Java_dev_rustnative_phone_Native_mount as *const (),
         Java_dev_rustnative_phone_Native_reply as *const (),
         Java_dev_rustnative_phone_Native_response as *const (),
+        Java_dev_rustnative_phone_Native_chunk as *const (),
         Java_dev_rustnative_phone_Native_lifecycle as *const (),
         Java_dev_rustnative_phone_Native_link as *const (),
         Java_dev_rustnative_phone_Native_wake as *const (),
@@ -229,20 +230,48 @@ extern "system" fn Java_dev_rustnative_phone_Native_response<'local>(
     _class: JClass<'local>,
     token: jint,
     status: jint,
+    headers: JObjectArray<'local, JString<'local>>,
     body: JByteArray<'local>,
     error: JString<'local>,
 ) {
     env.with_env(|env| -> Result<()> {
         let answer = match text(env, &error)? {
             Some(message) => Err(FetchError::new(message)),
-            None => Ok(Response {
-                status: u16::try_from(status).unwrap_or(0),
-                body: env.convert_byte_array(&body)?,
-            }),
+            None => {
+                let count = headers.len(env)? / 2;
+                let mut fields = Vec::with_capacity(count);
+                for i in 0..count {
+                    let name = headers.get_element(env, i * 2)?;
+                    let value = headers.get_element(env, i * 2 + 1)?;
+                    fields.push((name.try_to_string(env)?, value.try_to_string(env)?));
+                }
+                Ok(Response {
+                    status: u16::try_from(status).unwrap_or(0),
+                    headers: fields,
+                    body: env.convert_byte_array(&body)?,
+                })
+            }
         };
         send(Event::Reply {
             token: token.cast_unsigned(),
             reply: Reply::Response(answer),
+        });
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_rustnative_phone_Native_chunk<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    token: jint,
+    bytes: JByteArray<'local>,
+) {
+    env.with_env(|env| -> Result<()> {
+        send(Event::Reply {
+            token: token.cast_unsigned(),
+            reply: Reply::Chunk(env.convert_byte_array(&bytes)?),
         });
         Ok(())
     })

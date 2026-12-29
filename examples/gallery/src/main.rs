@@ -3,6 +3,7 @@
 mod native;
 mod pages;
 mod state;
+mod streaming;
 #[cfg(test)]
 mod tests;
 

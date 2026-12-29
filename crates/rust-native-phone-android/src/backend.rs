@@ -260,7 +260,16 @@ fn perform(env: &mut Env<'_>, host: &JObject<'_>, effect: &Effect) -> Result<()>
                 .z()?;
             reply(effect, Reply::Flag(opened));
         }
-        EffectKind::Fetch(request) => fetch(env, host, token, request)?,
+        EffectKind::Fetch(request) => fetch(env, host, token, request, false)?,
+        EffectKind::StreamLines(request) => fetch(env, host, token, request, true)?,
+        EffectKind::CancelRequest(id) => {
+            env.call_method(
+                host,
+                jni_str!("cancelRequest"),
+                jni_sig!("(I)V"),
+                &[JValue::Int(id.cast_signed())],
+            )?;
+        }
         EffectKind::After(delay) => {
             let delay = i64::try_from(delay.as_millis()).unwrap_or(i64::MAX);
             env.call_method(
@@ -310,7 +319,13 @@ fn reply(effect: &Effect, reply: Reply) {
     });
 }
 
-fn fetch(env: &mut Env<'_>, host: &JObject<'_>, token: i32, request: &Request) -> Result<()> {
+fn fetch(
+    env: &mut Env<'_>,
+    host: &JObject<'_>,
+    token: i32,
+    request: &Request,
+    stream: bool,
+) -> Result<()> {
     let method = env.new_string(request.method.to_string())?;
     let url = env.new_string(&request.url)?;
     let empty = env.new_string("")?;
@@ -331,7 +346,7 @@ fn fetch(env: &mut Env<'_>, host: &JObject<'_>, token: i32, request: &Request) -
     env.call_method(
         host,
         jni_str!("fetch"),
-        jni_sig!("(ILjava/lang/String;Ljava/lang/String;[Ljava/lang/String;[BI)V"),
+        jni_sig!("(ILjava/lang/String;Ljava/lang/String;[Ljava/lang/String;[BIZ)V"),
         &[
             JValue::Int(token),
             JValue::Object(&method),
@@ -339,6 +354,7 @@ fn fetch(env: &mut Env<'_>, host: &JObject<'_>, token: i32, request: &Request) -
             JValue::Object(&headers),
             JValue::Object(&body),
             JValue::Int(timeout),
+            JValue::Bool(stream),
         ],
     )?;
     Ok(())
