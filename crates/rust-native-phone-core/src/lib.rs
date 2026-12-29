@@ -113,5 +113,5 @@ pub use view::adaptive::{Size, SizeClass, SplitPane, WindowMetrics};
 pub use view::gestures::{DragItem, Gesture, Gestures, Reorder, SwipeDirection};
 pub use view::layers::{Bar, DragSheet, Layer, Layers};
 pub use view::map::{Coordinate, Map, MapBuilder, MapCamera, MapLine, MapStyle};
-pub use view::{DateTime, Grid, Search, Time, TimePicker};
+pub use view::{CalendarOptions, DatePickerStyle, DateTime, Grid, Search, Time, TimePicker};
 pub use view::{Handle, ListBuilder, NavigationBuilder, Rows, Slot, TabsBuilder, Value, View};

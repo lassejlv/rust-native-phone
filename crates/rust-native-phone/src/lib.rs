@@ -83,7 +83,7 @@ pub use rust_native_phone_core::{
     BrowserLink, OAuth, OAuthCallback, Preference, SignInError, SignInRequest, sign_in_nonce,
 };
 pub use rust_native_phone_core::{Coordinate, Map, MapBuilder, MapCamera, MapLine, MapStyle};
-pub use rust_native_phone_core::{DateTime, Time};
+pub use rust_native_phone_core::{DatePickerStyle, DateTime, Time};
 pub use rust_native_phone_core::{Document, DocumentError, DocumentExport, DocumentPicker};
 pub use rust_native_phone_core::{DragItem, Gesture, Reorder, SwipeDirection};
 #[cfg(feature = "background-jobs")]

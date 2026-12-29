@@ -7,6 +7,8 @@ use crate::state::{
     Page,
 };
 
+mod wheels;
+
 const FIRST: Date = Date {
     year: 2027,
     month: 5,
@@ -18,6 +20,7 @@ const COLORS: [&str; 6] = ["Amber", "Blue", "Coral", "Green", "Indigo", "Red"];
 #[derive(Debug)]
 pub struct Demo {
     when: DateTime,
+    wheels: wheels::Demo,
     number: u8,
     query: String,
     color: &'static str,
@@ -34,6 +37,7 @@ impl Default for Demo {
                 },
             },
             number: 1,
+            wheels: wheels::Demo::default(),
             query: String::new(),
             color: "Blue",
         }
@@ -42,6 +46,7 @@ impl Default for Demo {
 
 #[derive(Debug)]
 pub enum Edit {
+    Wheels(wheels::Edit),
     Day(Date),
     Time(Time),
     Both(DateTime),
@@ -55,6 +60,7 @@ pub fn screen(page: Page, s: &Demo, nav: &mut NavigationBuilder<'_, Msg>) {
     let screen = nav.screen(page.title(), |v| match page {
         Page::Calendar => {
             v.scroll(|v| calendar(s, v)).spacing(16.0).padding(16.0);
+            s.wheels.sheet(v);
         }
         Page::Scrolling => {
             v.scroll(|v| scrolling(s, v)).spacing(16.0).padding(16.0);
@@ -80,6 +86,7 @@ fn calendar(s: &Demo, v: &mut View<Msg>) {
         .min_date(FIRST)
         .max_date(LAST);
     v.label(s.when.to_string()).style(TextStyle::Headline);
+    s.wheels.button(v);
 }
 
 fn scrolling(s: &Demo, v: &mut View<Msg>) {
@@ -160,6 +167,7 @@ fn menus(s: &Demo, v: &mut View<Msg>) {
 
 pub fn update(s: &mut Demo, edit: Edit, commands: &mut Commands<Msg>) {
     match edit {
+        Edit::Wheels(edit) => s.wheels.update(edit),
         Edit::Day(date) => s.when.date = date,
         Edit::Time(time) => s.when.time = time,
         Edit::Both(value) => s.when = value,

@@ -1,27 +1,31 @@
 use objc2::{AnyThread, rc::Retained};
 use objc2_foundation::{
-    NSCalendar, NSCalendarIdentifierGregorian, NSCalendarUnit, NSDate, NSDateComponents, NSTimeZone,
+    NSCalendar, NSCalendarIdentifierGregorian, NSCalendarUnit, NSDate, NSDateComponents, NSLocale,
+    NSString, NSTimeZone,
 };
-use objc2_ui_kit::{UIDatePicker, UIDatePickerMode};
-use rust_native_phone_core::{Date, DateTime, Time, Value};
+use objc2_ui_kit::{UIDatePicker, UIDatePickerMode, UIDatePickerStyle};
+use rust_native_phone_core::{Date, DatePickerStyle, DateTime, Time, Value};
 
-fn gregorian() -> Retained<NSCalendar> {
+mod settings;
+pub(crate) use settings::Settings;
+
+fn gregorian(zone: &NSTimeZone) -> Retained<NSCalendar> {
     // SAFETY: Foundation initializes this identifier before launch.
     let identifier = unsafe { NSCalendarIdentifierGregorian };
     let calendar = NSCalendar::initWithCalendarIdentifier(NSCalendar::alloc(), identifier)
         .expect("Foundation always has the Gregorian calendar");
-    calendar.setTimeZone(&NSTimeZone::timeZoneForSecondsFromGMT(0));
+    calendar.setTimeZone(zone);
     calendar
 }
 
-fn native(date: Date, time: Time) -> Option<Retained<NSDate>> {
+fn native(calendar: &NSCalendar, DateTime { date, time }: DateTime) -> Option<Retained<NSDate>> {
     let parts = NSDateComponents::new();
     parts.setYear(isize::try_from(date.year).ok()?);
     parts.setMonth(isize::from(date.month));
     parts.setDay(isize::from(date.day));
     parts.setHour(isize::from(time.hour));
     parts.setMinute(isize::from(time.minute));
-    gregorian().dateFromComponents(&parts)
+    calendar.dateFromComponents(&parts)
 }
 
 pub(crate) fn value(picker: &UIDatePicker) -> Option<Value> {
@@ -30,7 +34,10 @@ pub(crate) fn value(picker: &UIDatePicker) -> Option<Value> {
         | NSCalendarUnit::Day
         | NSCalendarUnit::Hour
         | NSCalendarUnit::Minute;
-    let parts = gregorian().components_fromDate(units, &picker.date());
+    let zone = picker
+        .timeZone()
+        .unwrap_or_else(|| picker.calendar().timeZone());
+    let parts = gregorian(&zone).components_fromDate(units, &picker.date());
     let date = Date {
         year: i32::try_from(parts.year()).ok()?,
         month: u8::try_from(parts.month()).ok()?,
@@ -47,14 +54,8 @@ pub(crate) fn value(picker: &UIDatePicker) -> Option<Value> {
     })
 }
 
-pub(crate) fn apply(
-    picker: &UIDatePicker,
-    date: Option<Date>,
-    time: Option<Time>,
-    min: Option<Date>,
-    max: Option<Date>,
-) {
-    let mode = match (date, time) {
+pub(crate) fn apply(picker: &UIDatePicker, settings: Settings<'_>) {
+    let mode = match (settings.date, settings.time) {
         (None, _) => UIDatePickerMode::Time,
         (_, None) => UIDatePickerMode::Date,
         _ => UIDatePickerMode::DateAndTime,
@@ -62,34 +63,43 @@ pub(crate) fn apply(
     if picker.datePickerMode() != mode {
         picker.setDatePickerMode(mode);
     }
-    let min = min.and_then(|day| native(day, Time::default()));
-    let max = max.and_then(|day| {
-        native(
-            day,
-            Time {
-                hour: 23,
-                minute: 59,
-            },
-        )
-    });
+    let style = match settings.options.style {
+        DatePickerStyle::Compact => UIDatePickerStyle::Compact,
+        DatePickerStyle::Wheels => UIDatePickerStyle::Wheels,
+    };
+    if picker.preferredDatePickerStyle() != style {
+        picker.setPreferredDatePickerStyle(style);
+    }
+    let locale = settings
+        .options
+        .locale
+        .as_ref()
+        .map(|name| NSLocale::localeWithLocaleIdentifier(&NSString::from_str(name)))
+        .unwrap_or_else(NSLocale::currentLocale);
+    let zone = settings
+        .zone
+        .and_then(|name| NSTimeZone::timeZoneWithName(&NSString::from_str(name)))
+        .unwrap_or_else(|| NSTimeZone::timeZoneForSecondsFromGMT(0));
+    let calendar = gregorian(&zone);
+    if picker.locale().as_deref() != Some(&locale)
+        || picker.timeZone().as_deref() != Some(&zone)
+        || picker.calendar().calendarIdentifier() != calendar.calendarIdentifier()
+    {
+        picker.setLocale(Some(&locale));
+        calendar.setLocale(Some(&locale));
+        picker.setCalendar(Some(&calendar));
+        picker.setTimeZone(Some(&zone));
+    }
+    let min = settings.minimum.and_then(|value| native(&calendar, value));
+    let max = settings.maximum.and_then(|value| native(&calendar, value));
     if picker.minimumDate() != min || picker.maximumDate() != max {
         picker.setMinimumDate(None);
         picker.setMaximumDate(max.as_deref());
         picker.setMinimumDate(min.as_deref());
     }
-    let day = date.unwrap_or(Date {
-        year: 2000,
-        month: 1,
-        day: 1,
-    });
-    if let Some(current) = native(day, time.unwrap_or_default())
+    if let Some(current) = native(&calendar, settings.selection())
         && picker.date() != current
     {
         picker.setDate(&current);
     }
-}
-
-pub(crate) fn configure(picker: &UIDatePicker) {
-    picker.setCalendar(Some(&gregorian()));
-    picker.setTimeZone(Some(&NSTimeZone::timeZoneForSecondsFromGMT(0)));
 }

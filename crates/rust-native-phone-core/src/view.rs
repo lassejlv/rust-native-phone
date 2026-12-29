@@ -8,7 +8,7 @@ pub(crate) mod layers;
 pub(crate) mod map;
 mod menus;
 mod scrolling;
-pub use calendar::{DateTime, Time, TimePicker};
+pub use calendar::{CalendarOptions, DatePickerStyle, DateTime, Time, TimePicker};
 pub use menus::Search;
 pub use scrolling::Grid;
 
@@ -411,6 +411,8 @@ impl<M: 'static> View<M> {
             time: None,
             min_date: None,
             max_date: None,
+            options: CalendarOptions::default(),
+            time_zone: None,
         }))
         .handle(Slot::Change, move |value| match value {
             Value::Date(date) => Some(change(date)),
@@ -987,7 +989,27 @@ impl<M> Handle<'_, M, Tab> {
 impl<M> Handle<'_, M, Sheet> {
     /// Set how tall the sheet opens.
     pub fn detent(self, detent: Detent) -> Self {
-        self.set(|sheet| sheet.detent = detent)
+        self.set(|sheet| {
+            sheet.detent = detent;
+            sheet.expanded = (detent == Detent::Medium).then_some(Detent::Large);
+        })
+    }
+
+    /// Open at the first stop and allow dragging up to the second.
+    ///
+    /// # Panics
+    /// Use two increasing point heights, or a point height or medium followed by large.
+    pub fn detents(self, [first, second]: [Detent; 2]) -> Self {
+        use Detent::{Height, Large, Medium};
+        assert!(
+            matches!((first, second), (Height(1..) | Medium, Large))
+                || matches!((first, second), (Height(a), Height(b)) if a > 0 && a < b),
+            "expected two increasing sheet detents, got {first:?}, {second:?}"
+        );
+        self.set(|sheet| {
+            sheet.detent = first;
+            sheet.expanded = Some(second);
+        })
     }
 }
 

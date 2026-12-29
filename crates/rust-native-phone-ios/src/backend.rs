@@ -456,11 +456,11 @@ impl Uikit {
                     return;
                 }
                 if let Some(presentation) = page.sheetPresentationController() {
-                    let large = UISheetPresentationControllerDetent::largeDetent(self.mtm);
-                    let medium = UISheetPresentationControllerDetent::mediumDetent(self.mtm);
-                    let detents = match sheet.detent {
-                        Detent::Medium => NSArray::from_retained_slice(&[medium, large]),
-                        Detent::Large => NSArray::from_retained_slice(&[large]),
+                    let detent = |stop| match stop {
+                        Detent::Medium => {
+                            UISheetPresentationControllerDetent::mediumDetent(self.mtm)
+                        }
+                        Detent::Large => UISheetPresentationControllerDetent::largeDetent(self.mtm),
                         Detent::Height(points) => {
                             type Context = ProtocolObject<
                                 dyn UISheetPresentationControllerDetentResolutionContext,
@@ -471,14 +471,21 @@ impl Uikit {
                                     f64::from(points.max(1))
                                         .min(unsafe { context.as_ref() }.maximumDetentValue())
                                 });
-                            let custom = UISheetPresentationControllerDetent::customDetentWithIdentifier_resolver(
-                                None, &resolver, self.mtm,
-                            );
-                            NSArray::from_retained_slice(&[custom])
+                            let name = NSString::from_str(&format!("height-{points}"));
+                            UISheetPresentationControllerDetent::customDetentWithIdentifier_resolver(
+                                Some(&name),
+                                &resolver,
+                                self.mtm,
+                            )
                         }
                     };
-                    presentation.setDetents(&detents);
-                    presentation.setPrefersGrabberVisible(sheet.detent == Detent::Medium);
+                    let first = detent(sheet.detent);
+                    let opening = first.identifier();
+                    let mut stops = vec![first];
+                    stops.extend(sheet.expanded.map(detent));
+                    presentation.setDetents(&NSArray::from_retained_slice(&stops));
+                    presentation.setSelectedDetentIdentifier(Some(&opening));
+                    presentation.setPrefersGrabberVisible(sheet.expanded.is_some());
                 }
             }
             _ => {}

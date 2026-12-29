@@ -16,7 +16,7 @@ use objc2_ui_kit::{
     NSTextAlignment, UIAction, UIActivityIndicatorView, UIActivityIndicatorViewStyle,
     UIBarButtonItem, UIBarButtonItemStyle, UIButton, UIButtonConfiguration,
     UIButtonConfigurationSize, UIColor, UIContentSizeCategoryAdjusting, UIControl, UIControlEvents,
-    UIDatePicker, UIDatePickerStyle, UIFont, UIGestureRecognizer, UIGestureRecognizerState,
+    UIDatePicker, UIFont, UIGestureRecognizer, UIGestureRecognizerState,
     UIImageSymbolConfiguration, UIImageView, UIKeyboardType, UILabel, UILayoutConstraintAxis,
     UILongPressGestureRecognizer, UIMenu, UIMenuElement, UIMenuElementState, UIProgressView,
     UIReturnKeyType, UIScrollViewDelegate, UISegmentedControl, UISlider, UIStackView,
@@ -176,11 +176,8 @@ impl Control {
             Element::DatePicker(_) | Element::TimePicker(_) => {
                 let row = Titled::new(mtm);
                 let picker = UIDatePicker::new(mtm);
-                crate::calendar::configure(&picker);
-                picker.setPreferredDatePickerStyle(UIDatePickerStyle::Compact);
                 let target = Target::new(id, mtm);
                 target.listen(&picker, sel!(change:), UIControlEvents::ValueChanged);
-                hug(&picker, 1000.0);
                 row.stack.addArrangedSubview(&picker);
                 Self::DatePicker {
                     row,
@@ -287,19 +284,25 @@ impl Control {
                 },
                 Element::Picker(props),
             ) => apply_picker(*id, row, menu, segments, props),
-            (Self::DatePicker { row, picker, .. }, Element::DatePicker(props)) => {
-                row.set_title(&props.title);
-                crate::calendar::apply(
-                    picker,
-                    Some(props.date),
-                    props.time,
-                    props.min_date,
-                    props.max_date,
-                );
-            }
-            (Self::DatePicker { row, picker, .. }, Element::TimePicker(props)) => {
-                row.set_title(&props.title);
-                crate::calendar::apply(picker, None, Some(props.time), None, None);
+            (Self::DatePicker { row, picker, .. }, element) => {
+                let Some(settings) = crate::calendar::Settings::new(element) else {
+                    return;
+                };
+                row.set_title(settings.title);
+                let wheels =
+                    settings.options.style == rust_native_phone_core::DatePickerStyle::Wheels;
+                row.stack.setAxis(if wheels {
+                    UILayoutConstraintAxis::Vertical
+                } else {
+                    UILayoutConstraintAxis::Horizontal
+                });
+                row.stack.setAlignment(if wheels {
+                    UIStackViewAlignment::Fill
+                } else {
+                    UIStackViewAlignment::Center
+                });
+                hug(picker, if wheels { 250.0 } else { 1000.0 });
+                crate::calendar::apply(picker, settings);
             }
             (Self::Progress { bar, spinner, .. }, Element::Progress(props)) => {
                 apply_progress(bar, spinner, *props);

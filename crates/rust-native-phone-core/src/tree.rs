@@ -153,6 +153,9 @@ impl Tree {
             .into_iter()
             .map(|mut draft| {
                 draft.resolve_actions();
+                if let Element::DatePicker(picker) = &mut draft.element {
+                    picker.resolve();
+                }
                 draft
             })
             .zip(parents)
