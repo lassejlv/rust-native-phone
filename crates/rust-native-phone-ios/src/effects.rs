@@ -33,6 +33,7 @@ pub(crate) fn perform(backend: &Uikit, effect: Effect, mtm: MainThreadMarker) {
     match effect.kind {
         EffectKind::Dialog(dialog) => show_dialog(backend, token, &dialog, mtm),
         EffectKind::Haptic(haptic) => play(haptic, mtm),
+        EffectKind::Announce(text) => crate::accessibility::announce(&text),
         EffectKind::Appearance(mode) => {
             use objc2_ui_kit::UIUserInterfaceStyle;
             use rust_native_phone_core::Appearance;

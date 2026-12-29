@@ -1,5 +1,6 @@
 //! Every control and phone API on its own screen.
 
+mod accessibility;
 mod account;
 mod activities;
 mod controls;

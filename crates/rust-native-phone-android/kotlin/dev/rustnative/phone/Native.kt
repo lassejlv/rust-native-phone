@@ -15,6 +15,7 @@ internal object Native {
     const val NATIVE_EVENT = 32
     const val TEXT_LINK = 48
     const val MENU = 56
+    const val ACCESSIBILITY_ACTION = 100
 
     const val NONE = 0
     const val TEXT = 1

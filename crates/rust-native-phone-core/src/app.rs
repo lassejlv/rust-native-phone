@@ -173,6 +173,7 @@ pub trait Program {
 pub struct Outcome {
     pub effects: Vec<Effect>,
     pub focus: Option<String>,
+    pub accessibility_focus: Option<String>,
     pub scroll: Option<String>,
 }
 
@@ -285,6 +286,9 @@ impl<S: 'static, M: 'static> Running<S, M> {
         self.app.translations = commands.translations;
         if commands.focus.is_some() {
             outcome.focus = commands.focus;
+        }
+        if commands.accessibility_focus.is_some() {
+            outcome.accessibility_focus = commands.accessibility_focus;
         }
         if commands.scroll.is_some() {
             outcome.scroll = commands.scroll;

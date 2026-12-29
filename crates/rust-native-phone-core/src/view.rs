@@ -1,5 +1,6 @@
 use std::{fmt, marker::PhantomData, ops::RangeInclusive};
 
+pub(crate) mod accessibility;
 mod calendar;
 pub(crate) mod layers;
 pub(crate) mod map;
@@ -47,6 +48,8 @@ pub enum Slot {
     Location,
     /// A link in a rich label; the value is its index among the links.
     TextLink,
+    /// A custom screen reader action; the value is its title.
+    AccessibilityAction,
 }
 
 /// The new value that came with an event.

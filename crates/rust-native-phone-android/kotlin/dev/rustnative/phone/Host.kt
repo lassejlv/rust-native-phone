@@ -125,8 +125,10 @@ internal class Host(private val activity: AppCompatActivity) {
     }
 
     private fun applyNode(element: Element, node: JSONObject) {
+        element.accessibility?.reset()
         element.applyCommon(node.getJSONObject("common"))
         element.apply(node.getJSONObject("element"))
+        element.accessibility = Accessibility.apply(element, node.getJSONObject("common"))
         element.applyMotion(node.getJSONObject("common").optJSONObject("motion"))
     }
 
@@ -185,6 +187,18 @@ internal class Host(private val activity: AppCompatActivity) {
     fun focus(id: Int) {
         val element = elements[id] ?: return
         element.view()?.post(element::focus)
+    }
+
+    fun accessibilityFocus(id: Int) {
+        val element = elements[id] ?: return
+        main.post {
+            if (elements[id] === element) Accessibility.focus(element)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    fun announce(text: String) {
+        activity.window.decorView.announceForAccessibility(text)
     }
 
     fun scrollTo(container: Int, child: Int) {
