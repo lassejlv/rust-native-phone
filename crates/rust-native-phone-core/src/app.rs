@@ -261,6 +261,15 @@ impl<S: 'static, M: 'static> Running<S, M> {
                     }
                     vec![message]
                 }
+                Callback::Bluetooth(handler) => match reply {
+                    crate::Reply::Radio(Ok(crate::RadioReply::Bluetooth(event))) => {
+                        let message = handler(Ok(event));
+                        self.replies.insert(token, Callback::Bluetooth(handler));
+                        vec![message]
+                    }
+                    crate::Reply::Radio(Err(error)) => vec![handler(Err(error))],
+                    _ => vec![handler(Err(crate::RadioError::Failed))],
+                },
                 Callback::Stream(mut stream) => {
                     let reading = matches!(reply, crate::Reply::Chunk(_));
                     let events = stream.receive(reply);

@@ -433,6 +433,70 @@ The last watch on an open screen or selected tab receives updates. Omit the call
 
 In `Tester`, use `app.reply(Reply::LocationPermission(…))` and `app.reply(Reply::Location(…))` for commands, `app.location(Ok(point))` for a live update, `app.is_watching_location()` to check cleanup, `app.tap("end")` for a marker and `app.map("route")` for the current map.
 
+## Bluetooth accessories and NFC tags
+
+Both are foreground commands. Start them from a button, not `on_start` or `view`. Opening the [Gallery pages](../examples/gallery/src/radios.rs) doesn't prompt or scan. **Bluetooth accessories** uses the standard Battery Service. **NFC tags** reads text and asks before replacing a sample tag's contents.
+
+### Opt in
+
+Enable only what you use. Add `features = ["bluetooth", "nfc"]` to the existing `rust-native-phone` dependency to include the iOS frameworks. Add the matching metadata under the app package, merging with existing sections:
+
+```toml
+[package.metadata.phone.android]
+bluetooth = true
+nfc = true
+
+[package.metadata.phone.ios.info-plist]
+NSBluetoothAlwaysUsageDescription = "Find your accessory and show its battery level."
+NFCReaderUsageDescription = "Read or replace a message on your sample tag."
+
+[package.metadata.phone.ios.device-entitlements]
+"com.apple.developer.nfc.readersession.formats" = ["TAG"]
+
+[package.metadata.phone.ios.store-entitlements]
+"com.apple.developer.nfc.readersession.formats" = ["TAG"]
+```
+
+For Bluetooth alone, omit the NFC feature, flag, description and both `TAG` entries. For NFC alone omit the Bluetooth feature, flag and description. NFC device builds need the Near Field Communication Tag Reading capability on the App ID and a profile allowing `TAG`. Don't put this entitlement in simulator settings. No Swift bridge, background mode or NFC launch filter is needed.
+
+`cargo-phone` marks hardware optional. Android 12+ asks for Nearby devices (`BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT`) on the first scan. The scan declares `neverForLocation`: don't use it to derive location; Android may filter some beacons. Older Android versions need Bluetooth, Bluetooth admin, fine location and location services enabled. The generated legacy permissions stop at API 30 unless you separately declare them. Leave radio permissions out of the manual `permissions` list. Android NFC uses the normal `NFC` permission, with no runtime prompt or system scanning sheet. Keep a visible cancel action on screen.
+
+### Bluetooth Low Energy
+
+```rust,ignore
+Msg::Find => commands.ble_scan("180f", Msg::Found),
+Msg::Found(Ok(devices)) => s.devices = devices,
+Msg::Select(index) => commands.ble_connect(&s.devices[index], Msg::Link),
+Msg::Link(Ok(BleEvent::Connected(services))) => s.services = services,
+Msg::Read(attribute) => commands.ble_read(attribute, Msg::Value),
+Msg::Write(attribute, bytes) => commands.ble_write(attribute, bytes, Msg::Written),
+Msg::Watch(attribute) => commands.ble_subscribe(attribute, Msg::Watching),
+Msg::Link(Ok(BleEvent::Notification(attribute, value))) => s.changed(attribute, value.0),
+Msg::StopWatching(attribute) => commands.ble_unsubscribe(attribute, Msg::Stopped),
+Msg::Leave => commands.ble_close(),
+```
+
+Pass a 16-, 32- or canonical 128-bit service UUID. Scans last five seconds and return up to 64 distinct `BleDevice`s, not persistent addresses. Ask the user to choose a device; its name isn't proof of identity. A new scan, connection, close or background transition invalidates the previous results.
+
+`ble_connect` delivers `Result<BleEvent, RadioError>` repeatedly. `Connected` includes `BleService`s and their `BleCharacteristic`s. Compare canonical UUIDs with `ble_uuid("2a19")` and use the characteristic's `attribute` handle, not its UUID, for operations. Check `readable`, `writable` and `notifiable`. Reads return `Vec<u8>`; writes and subscription changes return `()`, all wrapped in `Result`. Wait for the previous operation to finish. Unsubscribe before reading a subscribed characteristic. The connection's first error is terminal; discard its handles. `ble_close` cancels pending work, ends subscriptions and disconnects.
+
+### NFC Data Exchange Format
+
+```rust,ignore
+Msg::Read => commands.read_ndef(Msg::Records),
+Msg::Records(Ok(records)) => {
+    s.text = records.iter().find_map(NdefRecord::as_text).map(str::to_owned);
+}
+Msg::ConfirmedReplace => commands.write_ndef(vec![NdefRecord::text("Hello")], Msg::Written),
+Msg::Cancel => commands.cancel_ndef(),
+```
+
+Use one already formatted NDEF tag you own. Read returns the records of one message; `as_text` recognizes UTF-8 Text RTD. For other records use `tnf`, `kind`, `id` and `payload`. Treat all inputs as untrusted; don't log payloads or open links automatically. Writing **replaces the entire message**. Confirm first. `Ok(())` means the platform acknowledged the write. Cancellation or a lost connection cannot undo a write already sent.
+
+Handle `RadioError` in each reply: for example, `Unavailable` for missing hardware, iOS simulator or absent configuration, `Disabled` for a radio that's off, `Denied` for access restrictions, `Busy`, `Timeout` or `Cancelled`. Stop both services on leaving the relevant page. Backgrounding cancels active work; Android also ends reader mode on pause. Nothing restarts automatically.
+
+In `Tester`, use `app.take_radio_requests()` to inspect `EffectKind::Radio` and `app.answer(&effect, Reply::Radio(…))` for synthetic results. Reuse the connect effect for `RadioReply::Bluetooth` notifications and a final `Err(RadioError::Disconnected)`. See the [headless tests](../crates/rust-native-phone-core/tests/radios.rs).
+
 ## Styling and drawing
 
 ### Fonts and custom icons
@@ -1025,6 +1089,8 @@ Wait for `Opened` before sending text or `SocketMessage::Binary(bytes)`. `comman
 | `pick_photo(Msg::Photo)`, `take_photo(Msg::Photo)` | Get a photo from the user's library or camera |
 | `pick_documents(picker, Msg::Opened)`, `export_document(file, Msg::Saved)` | Import selected files or save a copy |
 | `location_permission(Msg::Permission)`, `location(timeout, Msg::Position)` | Check permission or get one position |
+| `ble_scan`, `ble_connect`, `ble_read`, `ble_write`, `ble_subscribe`, `ble_unsubscribe`, `ble_close` | Discover and use a foreground Bluetooth LE accessory |
+| `read_ndef`, `write_ndef`, `cancel_ndef` | Read or replace one NFC tag's NDEF message |
 | `copy`, `paste`, `share`, `open_url` | Work with other apps |
 | `open_web_page`, `sign_in_with_browser` | Show a page or start an OAuth authorization code flow |
 | `sign_in_with_apple`, `apple_credential_state`, `sign_in_with_google` | Use Apple on iOS or Google Credential Manager on Android |
@@ -1261,6 +1327,8 @@ Developer tools require debug assertions and a debug `run`; `--release` rejects 
 Local authentication doesn't identify an app account, sign in to a server or protect a key or saved secret. Success only means the phone accepted the requested policy. Android requires API 28 or newer, and API 30 for device credential fallback. On older supported versions AndroidX can return `Indeterminate` for a check; the prompt can still be attempted. Lockout may only be reported when prompting.
 
 One document picker at a time. Imports are all or nothing, up to 32 files and 64 MiB total. Exports take up to 8 MiB in memory. No folders, editing in place or resuming after process death. iOS needs a known file type. Providers can refuse access or leave a partial file after a failed save.
+
+Bluetooth is foreground LE central only: one filtered scan or connection and one outstanding GATT operation. Writes require a response and are limited to 512 bytes or the platform's lower limit. No classic Bluetooth, advertising, background restoration or automatic reconnect. NFC supports one foreground NDEF session, not tag formatting, locking, card emulation or raw card protocols. The tag must be writable and have enough space. Physical hardware and system permissions are required. `Tester` exercises messages, not radio behavior.
 
 Browser sign-in supports custom-scheme redirects with a query, not HTTPS redirects or a fragment. Restart sign-in if the system kills the app. Android needs a browser with Custom Tabs and a Google credential provider for Google sign-in. The framework doesn't exchange authorization codes or validate tokens for your server.
 

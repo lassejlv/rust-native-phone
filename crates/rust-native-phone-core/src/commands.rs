@@ -18,6 +18,7 @@ pub(crate) enum Callback<M> {
     Once(Box<dyn FnOnce(Reply) -> Option<M>>),
     Stream(Stream<M>),
     Socket(Box<dyn FnMut(crate::SocketEvent) -> M>),
+    Bluetooth(Box<dyn Fn(Result<crate::BleEvent, crate::RadioError>) -> M>),
 }
 
 pub(crate) struct Pending<M> {

@@ -352,6 +352,19 @@ fn perform(env: &mut Env<'_>, host: &JObject<'_>, effect: &Effect) -> Result<()>
                 &[JValue::Int(token)],
             )?;
         }
+        EffectKind::Radio(request) => {
+            if let Err(error) = request.validate() {
+                reply(effect, Reply::Radio(Err(error)));
+                return Ok(());
+            }
+            let props = env.new_string(json(request))?;
+            env.call_method(
+                host,
+                jni_str!("radio"),
+                jni_sig!("(ILjava/lang/String;)V"),
+                &[JValue::Int(token), JValue::Object(&props)],
+            )?;
+        }
         EffectKind::Location(timeout) => {
             let millis = i64::try_from(timeout.as_millis()).unwrap_or(i64::MAX);
             env.call_method(

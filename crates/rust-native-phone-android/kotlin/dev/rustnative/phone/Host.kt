@@ -41,6 +41,7 @@ internal class Host(private val activity: AppCompatActivity) {
     private val locationService = lazy { Locations(activity) }
     private val locations by locationService
     private val biometricService = lazy { Biometrics(activity) }
+    val radios = Radios(activity)
     private val changedLists = linkedSetOf<ListElement>()
     private val sheets = linkedSetOf<Presentation>()
     private val dialogs = mutableListOf<AlertDialog>()
@@ -224,6 +225,7 @@ internal class Host(private val activity: AppCompatActivity) {
         WorkDelivery.detach(this)
         sockets.stop()
         if (biometricService.isInitialized()) biometricService.value.close()
+        radios.stop()
         if (locationService.isInitialized()) locations.close()
         for (i in 0 until elements.size()) elements.valueAt(i).stopMotion()
         sheets.forEach { it.close() }
@@ -365,6 +367,7 @@ internal class Host(private val activity: AppCompatActivity) {
     fun cancelAuthentication(token: Int) = biometricService.value.cancel(token)
 
     fun locationPermission(token: Int) = locations.permission(token)
+    fun radio(token: Int, request: String) = radios.perform(token, JSONObject(request))
     fun location(token: Int, timeout: Long) = locations.once(token, timeout)
     fun watchLocation(enabled: Boolean) = locations.watch(enabled)
     fun locationDecided(request: Int) {

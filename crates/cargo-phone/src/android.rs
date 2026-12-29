@@ -1,3 +1,5 @@
+mod radios;
+
 use std::{
     collections::BTreeMap,
     env,
@@ -381,6 +383,7 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
                     "biometrics_permissions",
                     biometric_permissions(&config.android),
                 ),
+                ("radio_permissions", radios::manifest(&config.android)),
                 ("application", when_fcm(FCM_APPLICATION)),
                 ("push", when_fcm(FCM_SERVICE)),
                 (

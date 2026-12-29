@@ -113,6 +113,8 @@ pub enum EffectKind {
     LocationPermission,
     /// Request a single position with a timeout.
     Location(Duration),
+    /// A foreground Bluetooth or NFC operation.
+    Radio(crate::RadioRequest),
     /// Show a short message at the bottom of the screen. Doesn't exist in iOS builds.
     #[cfg(not(target_os = "ios"))]
     Toast(String),
@@ -128,6 +130,10 @@ impl EffectKind {
             Self::ScheduleJob(_) | Self::CancelJob => true,
             #[cfg(feature = "media")]
             Self::Media(..) => false,
+            Self::Radio(request) => !matches!(
+                request,
+                crate::RadioRequest::CloseBle | crate::RadioRequest::CancelNdef
+            ),
             #[cfg(not(target_os = "android"))]
             Self::Activity(_) => true,
             #[cfg(not(target_os = "ios"))]
@@ -214,6 +220,8 @@ pub enum Reply {
     LocationPermission(crate::LocationPermission),
     /// A single position or why it couldn't be obtained.
     Location(Result<crate::Coordinate, crate::LocationError>),
+    /// A Bluetooth or NFC answer. Connection events share the original token.
+    Radio(Result<crate::RadioReply, crate::RadioError>),
     /// Raw browser callback, checked by the sign-in command before delivery.
     BrowserSignIn(Result<crate::BrowserLink, crate::SignInError>),
     /// Credential from Apple's authorization controller.

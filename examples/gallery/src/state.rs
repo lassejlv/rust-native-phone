@@ -51,10 +51,12 @@ pub enum Page {
     Layers,
     Native,
     Maps,
+    Bluetooth,
+    Nfc,
 }
 
 impl Page {
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 38] = [
         Self::Bundle,
         Self::Text,
         Self::Styling,
@@ -91,6 +93,8 @@ impl Page {
         Self::Layers,
         Self::Native,
         Self::Maps,
+        Self::Bluetooth,
+        Self::Nfc,
     ];
 
     pub fn title(self) -> &'static str {
@@ -134,6 +138,8 @@ impl Page {
             Self::Layers => "Layers and draggable sheets",
             Self::Native => "Your own native views",
             Self::Maps => "Maps and location",
+            Self::Bluetooth => "Bluetooth accessories",
+            Self::Nfc => "NFC tags",
         }
     }
 }
@@ -223,6 +229,7 @@ pub struct State {
     pub push: crate::push::State,
     pub activities: crate::activities::State,
     pub maps: crate::maps::State,
+    pub radios: crate::radios::State,
 }
 
 /// A speed test that is under way.
@@ -283,6 +290,7 @@ impl Default for State {
             push: crate::push::State::default(),
             activities: crate::activities::State::default(),
             maps: crate::maps::State::default(),
+            radios: crate::radios::State::default(),
         }
     }
 }
@@ -291,6 +299,7 @@ impl Default for State {
 pub enum Msg {
     Layers(crate::layers::Message),
     Maps(crate::maps::Msg),
+    Radio(crate::radios::Msg),
     Account(crate::account::Action),
     Biometrics(crate::biometrics::Msg),
     Open(Page),
@@ -369,6 +378,7 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
     match msg {
         Msg::Maps(msg) => crate::maps::update(&mut s.maps, msg, commands),
         Msg::Documents(msg) => crate::documents::update(&mut s.documents, msg, commands),
+        Msg::Radio(msg) => s.radios.update(s.open, msg, commands),
         Msg::Account(action) => crate::account::update(&mut s.account, action, commands),
         Msg::Biometrics(msg) => s.biometrics.update(msg, commands),
         Msg::Open(page) => {
@@ -406,6 +416,7 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
             Some(Page::WebSocket) => s.web_socket.cancel(commands),
             Some(Page::Media) => s.media = crate::media::State::default(),
             Some(Page::Search) => s.found.cancel(commands),
+            Some(Page::Bluetooth | Page::Nfc) => s.radios.close(commands),
             _ => {}
         },
         Msg::Streaming(msg) => s.streaming.update(msg, commands),
@@ -583,7 +594,7 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         }
         Msg::Computed(sum) => s.log = format!("The sum is {sum}"),
         Msg::Lifecycle(Lifecycle::Foreground) => s.times_opened += 1,
-        Msg::Lifecycle(Lifecycle::Background) => {}
+        Msg::Lifecycle(Lifecycle::Background) => s.radios.close(commands),
     }
 }
 

@@ -71,6 +71,10 @@ pub use rust_native_phone_core::{AppleCredential, AppleCredentialState};
 pub use rust_native_phone_core::{AuthenticationError, AuthenticationId, AuthenticationPolicy};
 pub use rust_native_phone_core::{Bar, Layer};
 pub use rust_native_phone_core::{
+    BleAttribute, BleCharacteristic, BleDevice, BleEvent, BleService, BleValue, NdefRecord,
+    RadioError, RadioReply, RadioRequest, ble_uuid,
+};
+pub use rust_native_phone_core::{
     BrowserLink, OAuth, OAuthCallback, Preference, SignInError, SignInRequest, sign_in_nonce,
 };
 pub use rust_native_phone_core::{Coordinate, Map, MapBuilder, MapCamera, MapLine, MapStyle};
