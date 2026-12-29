@@ -47,6 +47,8 @@ pub struct Runtime<B> {
     program: RefCell<Box<dyn Program>>,
     queue: RefCell<VecDeque<Event>>,
     busy: Cell<bool>,
+    foreground: Cell<bool>,
+    location_listener: Cell<Option<NodeId>>,
 }
 
 impl<B> fmt::Debug for Runtime<B> {
@@ -67,6 +69,8 @@ impl<B: Backend> Runtime<B> {
             program: RefCell::new(program),
             queue: RefCell::default(),
             busy: Cell::new(false),
+            foreground: Cell::new(true),
+            location_listener: Cell::new(None),
         }
     }
 
@@ -92,6 +96,9 @@ impl<B: Backend> Runtime<B> {
     pub fn remount(&self) {
         let was_busy = self.busy.replace(true);
         self.renderer.remount();
+        if self.is_watching_location() {
+            self.backend().watch_location(true);
+        }
         if !was_busy {
             self.drain();
         }
@@ -112,7 +119,16 @@ impl<B: Backend> Runtime<B> {
 
     fn drain(&self) {
         while let Some(event) = self.next_event() {
+            if let Event::Lifecycle(change) = event {
+                let before = self.is_watching_location();
+                self.foreground.set(change == Lifecycle::Foreground);
+                self.sync_location(before);
+            }
             let touched = match &event {
+                Event::Input {
+                    slot: Slot::Location,
+                    ..
+                } => None,
                 Event::Input { node, .. } => Some(*node),
                 _ => None,
             };
@@ -128,10 +144,33 @@ impl<B: Backend> Runtime<B> {
         self.queue.borrow_mut().pop_front()
     }
 
+    /// Deliver an update to the active foreground watch, if any.
+    pub fn location(&self, result: Result<crate::Coordinate, crate::LocationError>) {
+        if self.foreground.get()
+            && let Some(node) = self.location_listener.get()
+        {
+            self.send(Event::input(node, Slot::Location, Value::Location(result)));
+        }
+    }
+
+    pub(crate) fn is_watching_location(&self) -> bool {
+        self.foreground.get() && self.location_listener.get().is_some()
+    }
+
+    fn sync_location(&self, before: bool) {
+        let after = self.is_watching_location();
+        if before != after {
+            self.backend().watch_location(after);
+        }
+    }
+
     fn render(&self, outcome: Outcome, touched: Option<NodeId>) {
         let drafts = self.program.borrow_mut().view();
         let ids = self.renderer.apply(drafts, touched);
-        self.program.borrow_mut().bind(ids);
+        let listener = self.program.borrow_mut().bind(ids, &self.renderer.tree());
+        let before = self.is_watching_location();
+        self.location_listener.set(listener);
+        self.sync_location(before);
         if let Some(id) = outcome
             .focus
             .and_then(|key| self.renderer.tree().find_key(&key))

@@ -11,6 +11,7 @@
 | `v.label("Hi")` | Text, sized from the platform's type scale |
 | `v.icon(Icon::Star)` | A symbol |
 | `v.image("photo.png")`, `v.image(&user.picture_url)` | A picture from the assets folder, the web or a file |
+| `v.map(style, \|map\| …)` | A native map with lines and tappable marker views |
 | `v.button("Save", Msg::Save)` | A button |
 | `v.text_field(&s.name, Msg::Name)`, `v.text_area(…)` | Editable text |
 | `v.toggle("Wi-Fi", s.on, Msg::On)` | A switch |
@@ -157,6 +158,78 @@ Msg::Link(link) => { s.router.open(&link); }
 ```
 
 `open` puts home behind the new place, and returns `false` for links that don't match a route. Any app or website can send a link, so only open screens from one. Don't delete, send or buy anything until the user confirms. Web links that start with `https://` aren't supported yet.
+
+## Maps
+
+Use MapKit on iOS and give MapLibre your own style URL on Android. Add `dependencies = ["org.maplibre.gl:android-sdk:11.13.5"]` under `[package.metadata.phone.android]` and build with the updated `cargo phone`. Apps without that dependency don't package the map SDK.
+
+```rust,ignore
+let style = platform! {
+    ios => MapStyle::Muted,
+    android => MapStyle::Url("https://tiles.openfreemap.org/styles/positron".into()),
+};
+let a = Coordinate::new(55.6725, 12.5648);
+let b = Coordinate::new(55.6796, 12.5945);
+v.map(style, |map| {
+    map.line(MapLine::new([a, b], Color::rgb(0x1759c7), 4.0).dashes([8.0, 4.0]));
+    map.marker("end", b, |v| {
+        v.label("Harbour");
+    }).padding(10.0).background(Color::Background).radius(20.0).on_tap(Msg::Harbour);
+    if let Some(point) = s.position {
+        map.user_position(point);
+    }
+})
+.key("route")
+.height(320.0)
+.gestures(!s.locked)
+.camera(if s.following {
+    MapCamera::Follow
+} else {
+    MapCamera::Fit {
+        points: vec![a, b],
+        insets: Insets { top: 32.0, start: 56.0, bottom: 48.0, end: 56.0 },
+        revision: s.revision,
+    }
+});
+```
+
+A marker is a normal row centered on the coordinate. Give it a stable key. Lines are solid unless you supply alternating dash and gap lengths in points. Disabling gestures still lets people tap markers. The native map stays in place as data changes. Change `revision` to fit the same points again after a pan. `Follow` moves with the position you pass in; it doesn't start location services.
+
+`MapStyle::Satellite` and `MapStyle::Muted` only exist on iOS and in tests. Android takes `MapStyle::Url` with an HTTPS or `asset://` style document. [Journey](../examples/journey) uses OpenFreeMap for streets and a bundled style for [EOxCloudless imagery](https://maps.eox.at/) by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2017, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Neither needs a key. Check your provider's terms and attribution requirements. Tile requests reveal the area being viewed to the provider.
+
+## Foreground location
+
+For iOS, explain why the app asks. On Android, declare both permissions for a precise fix; the user can still allow only approximate access. MapLibre also declares these permissions in its manifest. Showing a map doesn't request them.
+
+```toml
+[package.metadata.phone.ios.info-plist]
+NSLocationWhenInUseUsageDescription = "Show where you are along the route."
+
+[package.metadata.phone.android]
+permissions = ["android.permission.ACCESS_COARSE_LOCATION", "android.permission.ACCESS_FINE_LOCATION"]
+```
+
+```rust,ignore
+// in update
+Msg::Check => commands.location_permission(Msg::Permission),
+Msg::Locate => commands.location(Duration::from_secs(15), Msg::Position),
+Msg::Position(Ok(point)) => s.position = Some(point),
+Msg::Position(Err(error)) => {
+    s.following = false;
+    s.problem = Some(error.to_string());
+}
+
+// in the screen's view
+if s.following {
+    v.watch_location(Msg::Position);
+}
+```
+
+`location_permission` checks without asking: `LocationPermission` is `NotDetermined`, `Granted` or `Denied`. Android remembers if the app has asked before. A single request or watch asks when needed, so start one after a user action. A request's timeout includes the prompt. Errors are `LocationError::Denied`, `Unavailable` or `Timeout` (single requests only).
+
+The last watch on an open screen or selected tab receives updates. Omit the call to stop. Navigating away or backgrounding the app pauses the watch. On error, turn it off before trying again.
+
+In `Tester`, use `app.reply(Reply::LocationPermission(…))` and `app.reply(Reply::Location(…))` for commands, `app.location(Ok(point))` for a live update, `app.is_watching_location()` to check cleanup, `app.tap("end")` for a marker and `app.map("route")` for the current map.
 
 ## Pictures from the web
 
@@ -382,6 +455,7 @@ Answers and cookies aren't saved on the phone. To show something before the firs
 | `notify(notification, Msg::Allowed)`, `cancel_notification("id")` | Show a notification now or later, or take it back |
 | `notification_permission`, `request_notification_permission`, `register_push` | Check permission, ask for it, or register for remote notifications |
 | `pick_photo(Msg::Photo)`, `take_photo(Msg::Photo)` | Get a photo from the user's library or camera |
+| `location_permission(Msg::Permission)`, `location(timeout, Msg::Position)` | Check permission or get one position |
 | `copy`, `paste`, `share`, `open_url` | Work with other apps |
 | `focus("name")`, `hide_keyboard()` | Move the keyboard to the field with that key, or close it |
 | `toast("Saved")` | Show a short message, only in Android builds |
@@ -495,7 +569,7 @@ Pinned bars and draggable sheets are direct children of `v.layers`. Use one bar 
 
 Live Activities support one Swift attributes type per app and ActivityKit's 4 KB data limit. The app supplies the widget and any server for APNs updates. Android ongoing notifications don't start a background service.
 
-There is no location or video support yet. Push doesn't run Rust work in the background or send notifications from a server for you. Rows can't be reordered by dragging. There is no help for translating an app, and the default OK and Cancel buttons are in English.
+Location is foreground only. Maps don't provide routing or offline tile downloads. There is no video support yet. Push doesn't run Rust work in the background or send notifications from a server for you. Rows can't be reordered by dragging. There is no help for translating an app, and the default OK and Cancel buttons are in English.
 
 ## How it works
 

@@ -35,6 +35,9 @@ pub trait Backend {
     /// Do something outside the view tree.
     fn perform(&self, effect: Effect);
 
+    /// Start or stop sending foreground positions to [`Runtime::location`](crate::Runtime::location).
+    fn watch_location(&self, enabled: bool);
+
     /// Apply settings for the whole app. Called once before anything else.
     fn configure(&self, config: Config);
 }

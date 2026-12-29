@@ -40,6 +40,7 @@ impl Backend for Headless {
     fn remove(&self, _: NodeId) {}
     fn commit(&self, _: &Tree) {}
     fn configure(&self, _: Config) {}
+    fn watch_location(&self, _: bool) {}
 
     fn focus(&self, id: NodeId) {
         *self.focused.borrow_mut() = Some(id);
@@ -68,6 +69,25 @@ impl<S: 'static, M: 'static> Tester<S, M> {
     pub fn shows(&self, text: &str) -> bool {
         self.find(|_, tree, id| own_text(tree, id).contains(&text))
             .is_some()
+    }
+
+    /// Inspect a map's current coordinates, lines and camera by its key.
+    pub fn map(&self, key: &str) -> Option<crate::Map> {
+        let tree = self.runtime.renderer().tree();
+        match &tree.get(tree.find_key(key)?)?.element {
+            Element::Map(map) => Some((**map).clone()),
+            _ => None,
+        }
+    }
+
+    /// Whether a screen is currently listening for positions.
+    pub fn is_watching_location(&self) -> bool {
+        self.runtime.is_watching_location()
+    }
+
+    /// Simulate a position or error for the active watch. One-time requests use `reply`.
+    pub fn location(&mut self, result: Result<crate::Coordinate, crate::LocationError>) {
+        self.runtime.location(result);
     }
 
     /// Press a button, bar action or row.
@@ -436,4 +456,27 @@ fn first_label<'tree>(tree: &'tree Tree, node: &Node) -> Option<&'tree str> {
             _ => first_label(tree, child),
         }
     })
+}
+
+#[cfg(test)]
+mod location_tests {
+    use super::*;
+    use crate::{Coordinate, Lifecycle};
+
+    #[test]
+    fn a_watch_pauses_without_an_app_lifecycle_handler() {
+        let mut app = Tester::new(App::new(
+            0,
+            |_, v| v.watch_location(|_| ()),
+            |count, (), _| *count += 1,
+        ));
+        let position = Ok(Coordinate::new(50.0, 1.0));
+        app.runtime.send(Event::Lifecycle(Lifecycle::Background));
+        assert!(!app.is_watching_location());
+        app.location(position);
+        assert_eq!(*app.state(), 0);
+        app.runtime.send(Event::Lifecycle(Lifecycle::Foreground));
+        app.location(position);
+        assert_eq!(*app.state(), 1);
+    }
 }

@@ -17,6 +17,11 @@ resources = ["resources/PrivacyInfo.xcprivacy", "resources/da.lproj"]
 
 [package.metadata.phone.ios.info-plist]
 NSCameraUsageDescription = "To show the photo you take on the Photos page."
+NSLocationWhenInUseUsageDescription = "Show your position on the Gallery map when you choose to locate or follow yourself."
+
+[package.metadata.phone.android]
+dependencies = ["org.maplibre.gl:android-sdk:11.13.5"]
+permissions = ["android.permission.POST_PROMOTED_NOTIFICATIONS", "android.permission.ACCESS_COARSE_LOCATION", "android.permission.ACCESS_FINE_LOCATION"]
 
 [package.metadata.phone.ios.live-activity]
 attributes = "TransferAttributes"
@@ -26,9 +31,6 @@ sources = ["widget/TransferAttributes.swift"]
 name = "GalleryWidget"
 id = "dev.rustnative.gallery.widget"
 folder = "widget"
-
-[package.metadata.phone.android]
-permissions = ["android.permission.POST_PROMOTED_NOTIFICATIONS"]
 
 [dependencies]
 rust-native-phone.workspace = true

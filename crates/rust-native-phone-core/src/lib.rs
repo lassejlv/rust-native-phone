@@ -12,6 +12,7 @@ mod device;
 mod effect;
 mod element;
 mod icon;
+mod location;
 mod notification;
 mod photo;
 mod push;
@@ -42,6 +43,7 @@ pub use element::{
     SwipeAction, Tab, Tabs, TextArea, TextField, Toggle,
 };
 pub use icon::Icon;
+pub use location::{LocationError, LocationPermission};
 pub use notification::Notification;
 pub use photo::{Photo, PhotoError};
 pub use push::{NotificationPermission, PushError, PushEvent, PushService};
@@ -54,4 +56,5 @@ pub use style::{Align, Color, TextAlign, TextStyle, Weight};
 pub use tester::Tester;
 pub use tree::{ListChanges, ListSection, Node, NodeId, Tree, list_changes};
 pub use view::layers::{Bar, DragSheet, Layer, Layers};
+pub use view::map::{Coordinate, Map, MapBuilder, MapCamera, MapLine, MapStyle};
 pub use view::{Handle, ListBuilder, NavigationBuilder, Rows, Slot, TabsBuilder, Value, View};

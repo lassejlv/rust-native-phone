@@ -1,0 +1,13 @@
+{
+  "version": 8,
+  "sources": {
+    "sentinel": {
+      "type": "raster",
+      "tiles": ["https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2017_3857/default/g/{z}/{y}/{x}.jpg"],
+      "tileSize": 256,
+      "maxzoom": 13,
+      "attribution": "<a href=\"https://maps.eox.at\">EOX::Maps</a> · <a href=\"https://cloudless.eox.at\">EOxCloudless by EOX IT Services GmbH</a> (Contains modified Copernicus Sentinel data 2017) · <a href=\"https://creativecommons.org/licenses/by/4.0/\">CC BY 4.0</a>"
+    }
+  },
+  "layers": [{ "id": "satellite", "type": "raster", "source": "sentinel" }]
+}

@@ -13,6 +13,8 @@ mod effects;
 mod images;
 mod layers;
 mod list;
+mod location;
+mod map;
 mod native;
 mod notifications;
 mod page;

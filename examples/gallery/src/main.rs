@@ -2,6 +2,7 @@
 
 mod activities;
 mod layers;
+mod maps;
 mod native;
 mod pages;
 mod push;

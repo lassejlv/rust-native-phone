@@ -2,6 +2,7 @@
 
 mod alerts;
 mod route_details;
+mod route_map;
 mod tracking;
 
 use rust_native_phone::{App, Color, Commands, Icon, TextStyle, View, Weight};
@@ -12,6 +13,7 @@ struct State {
     alerts: alerts::Settings,
     tracking: tracking::State,
     route_details: route_details::State,
+    route_map: route_map::State,
 }
 
 #[derive(Clone, Copy)]
@@ -20,6 +22,7 @@ enum Page {
     Alerts,
     Tracking,
     RouteDetails,
+    RouteMap,
 }
 
 enum Msg {
@@ -28,6 +31,7 @@ enum Msg {
     Alerts(alerts::Msg),
     Tracking(tracking::Action),
     RouteDetails(route_details::Message),
+    RouteMap(route_map::Msg),
 }
 
 fn view(s: &State, v: &mut View<Msg>) {
@@ -47,6 +51,9 @@ fn view(s: &State, v: &mut View<Msg>) {
                 nav.screen("Route details", |v| {
                     route_details::view(&s.route_details, v)
                 });
+            }
+            Some(Page::RouteMap) => {
+                nav.screen("Route map", |v| route_map::view(&s.route_map, v));
             }
             None => {}
         }
@@ -74,6 +81,12 @@ fn home(v: &mut View<Msg>) {
             })
             .chevron()
             .on_tap(Msg::Open(Page::Tracking));
+            rows.row("route-map", |v| {
+                v.icon(Icon::Location);
+                v.label("Route map");
+            })
+            .chevron()
+            .on_tap(Msg::Open(Page::RouteMap));
         });
         list.section("Plan your trip", |rows| {
             rows.row("route-details", |v| {
@@ -123,6 +136,11 @@ fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
             s.page = Some(Page::Tracking);
             tracking::refresh(&mut s.tracking, commands);
         }
+        Msg::Open(Page::RouteMap) => {
+            s.page = Some(Page::RouteMap);
+            route_map::open(&mut s.route_map, commands);
+        }
+        Msg::RouteMap(message) => route_map::update(&mut s.route_map, message, commands),
         Msg::Open(page) => s.page = Some(page),
         Msg::Tracking(action) => tracking::update(&mut s.tracking, action, commands),
         Msg::Back => s.page = None,
