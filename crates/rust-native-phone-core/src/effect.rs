@@ -40,6 +40,12 @@ pub enum EffectKind {
     Paste,
     /// Open a link in the app that handles it. Replies with [`Reply::Flag`].
     OpenUrl(String),
+    /// Present an HTTPS page in the app. Replies with [`Reply::Flag`].
+    OpenWebPage(String),
+    /// Request a browser or native credential, or check one.
+    SignIn(crate::SignInRequest),
+    /// Read a typed value from the app's preferences.
+    ReadPreference(String),
     /// Hand text to another app.
     Share(String),
     /// Send an HTTP request. Replies with [`Reply::Response`].
@@ -95,6 +101,9 @@ impl EffectKind {
             Self::OngoingProgress(_) => true,
             Self::Paste
             | Self::OpenUrl(_)
+            | Self::OpenWebPage(_)
+            | Self::SignIn(_)
+            | Self::ReadPreference(_)
             | Self::Fetch(_)
             | Self::StreamLines(_)
             | Self::After(_)
@@ -153,6 +162,19 @@ pub enum Reply {
     LocationPermission(crate::LocationPermission),
     /// A single position or why it couldn't be obtained.
     Location(Result<crate::Coordinate, crate::LocationError>),
+    /// Raw browser callback, checked by the sign-in command before delivery.
+    BrowserSignIn(Result<crate::BrowserLink, crate::SignInError>),
+    /// Credential from Apple's authorization controller.
+    #[cfg(not(target_os = "android"))]
+    AppleSignIn(Result<crate::AppleCredential, crate::SignInError>),
+    /// Result of asking Apple about an earlier sign-in.
+    #[cfg(not(target_os = "android"))]
+    AppleCredentialState(Result<crate::AppleCredentialState, crate::SignInError>),
+    /// ID token from Credential Manager.
+    #[cfg(not(target_os = "ios"))]
+    GoogleSignIn(Result<crate::GoogleCredential, crate::SignInError>),
+    /// Saved value, if present and supported.
+    Preference(Option<crate::Preference>),
 }
 
 /// A button in a dialog.

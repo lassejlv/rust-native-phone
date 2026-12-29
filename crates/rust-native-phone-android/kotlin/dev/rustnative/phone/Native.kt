@@ -31,6 +31,8 @@ internal object Native {
     const val READ = 3
     const val FLAG = 4
     const val PHOTO = 5
+    const val BROWSER_SIGN_IN = 64
+    const val GOOGLE_SIGN_IN = 65
 
     init {
         System.loadLibrary("app")

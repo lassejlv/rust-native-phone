@@ -56,6 +56,11 @@ pub(crate) fn perform(backend: &Uikit, effect: Effect, mtm: MainThreadMarker) {
             reply(token, Reply::Text(text.map(|text| text.to_string())));
         }
         EffectKind::OpenUrl(url) => open_url(token, &url, mtm),
+        EffectKind::OpenWebPage(url) => crate::account::web_page(backend, token, &url, mtm),
+        EffectKind::SignIn(request) => crate::account::sign_in(backend, token, request, mtm),
+        EffectKind::ReadPreference(key) => {
+            reply(token, Reply::Preference(crate::account::preference(&key)))
+        }
         EffectKind::Share(text) => share(backend, &text, mtm),
         EffectKind::Fetch(request) => network::fetch(token, &request, false),
         EffectKind::StreamLines(request) => network::fetch(token, &request, true),

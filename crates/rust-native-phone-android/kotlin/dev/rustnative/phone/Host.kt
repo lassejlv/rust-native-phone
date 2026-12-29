@@ -269,6 +269,14 @@ internal class Host(private val activity: AppCompatActivity) {
         false
     }
 
+    fun openWebPage(url: String): Boolean = Account.openPage(activity, url)
+
+    fun browserSignIn(token: Int, url: String, redirect: String) =
+        Account.browser(activity, token, url, redirect)
+
+    fun googleSignIn(token: Int, clientId: String, nonce: String) =
+        Account.google(activity, token, clientId, nonce)
+
     fun share(text: String) {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
@@ -350,6 +358,8 @@ internal class Host(private val activity: AppCompatActivity) {
     fun cancelRequest(token: Int) = Network.cancel(token)
 
     private fun preferences() = activity.getSharedPreferences("app", Context.MODE_PRIVATE)
+
+    fun readPreference(key: String): String? = Account.preference(preferences().all[key])
 
     fun load(key: String): String? = preferences().getString(key, null)
 

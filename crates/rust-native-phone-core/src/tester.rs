@@ -441,6 +441,17 @@ impl<S: 'static, M: 'static> Tester<S, M> {
             .collect()
     }
 
+    /// Take sign-in requests, including credential checks, to inspect and [`answer`](Self::answer)
+    /// individually. For browser flows, copy the generated state into the simulated redirect.
+    pub fn take_sign_ins(&mut self) -> Vec<Effect> {
+        self.runtime
+            .backend()
+            .effects
+            .borrow_mut()
+            .extract_if(.., |effect| matches!(effect.kind, EffectKind::SignIn(_)))
+            .collect()
+    }
+
     /// Answer one of the [requests](Self::take_requests).
     pub fn answer(&mut self, request: &Effect, reply: Reply) {
         let token = request.token;
@@ -532,6 +543,8 @@ fn screens(node: &Node, tree: &Tree) -> usize {
 fn accepts(element: &Element, slot: Slot, value: &Value) -> bool {
     match (element, slot) {
         (Element::Button(button), Slot::Press) => button.enabled && !button.menu_on_press,
+        #[cfg(not(target_os = "android"))]
+        (Element::AppleSignInButton(_), Slot::Press) => true,
         (Element::Native(view), Slot::NativeEvent) => view.listens,
         (Element::Action(action), Slot::Press) => action.enabled,
         (Element::ListRow(row), Slot::Press) => row.tappable,
@@ -593,6 +606,8 @@ fn own_text(tree: &Tree, id: NodeId) -> Vec<&str> {
             .chain(label.spans.iter().map(|span| span.text.as_str()))
             .collect(),
         Element::Button(button) => vec![&button.title],
+        #[cfg(not(target_os = "android"))]
+        Element::AppleSignInButton(_) => vec!["Sign in with Apple"],
         Element::Action(action) => vec![&action.title],
         Element::Toggle(toggle) => vec![&toggle.title],
         Element::Picker(picker) => vec![&picker.title],

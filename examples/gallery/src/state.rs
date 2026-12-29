@@ -31,6 +31,7 @@ pub enum Page {
     Phone,
     Push,
     Activities,
+    Account,
     Haptics,
     Network,
     Streaming,
@@ -43,7 +44,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Self::Bundle,
         Self::Text,
         Self::Styling,
@@ -60,6 +61,7 @@ impl Page {
         Self::Phone,
         Self::Push,
         Self::Activities,
+        Self::Account,
         Self::Haptics,
         Self::Network,
         Self::Streaming,
@@ -92,6 +94,7 @@ impl Page {
                 ios => "Live Activities",
                 android => "Ongoing notifications",
             },
+            Self::Account => "Sign-in and preferences",
             Self::Haptics => "Haptics",
             Self::Network => "Network and threads",
             Self::Streaming => "Streaming and cancellation",
@@ -147,6 +150,7 @@ fn search(word: &str) -> Request {
 #[derive(Debug)]
 pub struct State {
     pub layers: crate::layers::State,
+    pub account: crate::account::Account,
     pub open: Option<Page>,
     pub log: String,
     pub presses: u32,
@@ -194,6 +198,7 @@ impl Default for State {
         Self {
             layers: crate::layers::State::default(),
             open: None,
+            account: crate::account::Account::default(),
             log: "Nothing yet".into(),
             presses: 0,
             name: String::new(),
@@ -238,6 +243,7 @@ impl Default for State {
 pub enum Msg {
     Layers(crate::layers::Message),
     Maps(crate::maps::Msg),
+    Account(crate::account::Action),
     Open(Page),
     Back,
     Press,
@@ -303,6 +309,7 @@ pub enum Msg {
 pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
     match msg {
         Msg::Maps(msg) => crate::maps::update(&mut s.maps, msg, commands),
+        Msg::Account(action) => crate::account::update(&mut s.account, action, commands),
         Msg::Open(page) => {
             s.open = Some(page);
             if page == Page::Maps {

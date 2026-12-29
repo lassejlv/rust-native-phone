@@ -45,6 +45,8 @@ pub mod secrets;
 pub mod storage;
 
 pub use platform::{device, run};
+#[cfg(not(target_os = "ios"))]
+pub use rust_native_phone_core::GoogleCredential;
 pub use rust_native_phone_core::routes;
 pub use rust_native_phone_core::{
     Action, Align, Answer, App, ButtonStyle, Color, Commands, Confirm, Date, Detent, Device,
@@ -61,7 +63,12 @@ pub use rust_native_phone_core::{
     Appearance, BlurStyle, Drawing, Element, Gradient, Node, Path, RichText, Segment, Shadow,
     Shape, Span,
 };
+#[cfg(not(target_os = "android"))]
+pub use rust_native_phone_core::{AppleCredential, AppleCredentialState};
 pub use rust_native_phone_core::{Bar, Layer};
+pub use rust_native_phone_core::{
+    BrowserLink, OAuth, OAuthCallback, Preference, SignInError, SignInRequest, sign_in_nonce,
+};
 pub use rust_native_phone_core::{Coordinate, Map, MapBuilder, MapCamera, MapLine, MapStyle};
 pub use rust_native_phone_core::{DateTime, Time};
 pub use rust_native_phone_core::{LocationError, LocationPermission};

@@ -4,6 +4,7 @@
 //! turns a view function into a tree of elements, finds what changed since the last one
 //! and tells a [`Backend`] which native views to create, update and remove.
 
+mod account;
 #[cfg(not(target_os = "android"))]
 mod activity;
 mod animation;
@@ -34,6 +35,7 @@ mod tests;
 mod tree;
 mod view;
 
+pub use account::*;
 #[cfg(not(target_os = "android"))]
 pub use activity::{ActivityContent, ActivityOperation, ActivityToken, LiveActivity};
 pub use animation::{Animation, Motion, Pressed};
@@ -44,6 +46,8 @@ pub use drawing::{Drawing, Path, Segment, Shape};
 pub use effect::{
     Choice, Dialog, Effect, EffectKind, FetchError, Haptic, Method, Reply, Request, Response, Token,
 };
+#[cfg(not(target_os = "android"))]
+pub use element::AppleSignInButton;
 pub use element::{
     Action, ActionSide, Button, ButtonStyle, Common, Date, DatePicker, Detent, Divider, Element,
     Fit, IconView, Image, ImageSource, Insets, Keyboard, Label, List, NativeView, Navigation,
