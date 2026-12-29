@@ -65,6 +65,13 @@ pub(crate) fn perform(backend: &Uikit, effect: Effect, mtm: MainThreadMarker) {
         EffectKind::Fetch(request) => network::fetch(token, &request, false),
         EffectKind::StreamLines(request) => network::fetch(token, &request, true),
         EffectKind::CancelRequest(id) => network::cancel(id),
+        EffectKind::WebSocket(operation) => crate::socket::perform(token, operation),
+        #[cfg(feature = "background-jobs")]
+        EffectKind::ScheduleJob(delay) => {
+            reply(token, Reply::Job(crate::background::schedule(delay, mtm)))
+        }
+        #[cfg(feature = "background-jobs")]
+        EffectKind::CancelJob => reply(token, Reply::Job(crate::background::cancel())),
         EffectKind::Notify(notification) => notifications::show(token, notification),
         EffectKind::Activity(operation) => crate::activity::perform(token, &operation),
         EffectKind::CancelNotification(id) => notifications::cancel(&id),

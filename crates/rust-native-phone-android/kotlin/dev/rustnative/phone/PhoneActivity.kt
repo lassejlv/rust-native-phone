@@ -19,6 +19,7 @@ class PhoneActivity : AppCompatActivity() {
         super.onCreate(null)
         host = Host(this)
         Native.start(host)
+        WorkDelivery.attach(host)
         if (savedInstanceState == null) open(intent)
     }
 

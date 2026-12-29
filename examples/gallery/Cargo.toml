@@ -12,6 +12,8 @@ name = "Gallery"
 scheme = "gallery"
 assets = "assets"
 notifications = true
+background-jobs = true
+websockets = true
 
 [package.metadata.phone.ios]
 resources = ["resources/PrivacyInfo.xcprivacy", "resources/da.lproj"]
@@ -34,7 +36,7 @@ id = "dev.rustnative.gallery.widget"
 folder = "widget"
 
 [dependencies]
-rust-native-phone.workspace = true
+rust-native-phone = { workspace = true, features = ["background-jobs"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

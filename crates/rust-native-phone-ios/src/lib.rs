@@ -9,6 +9,8 @@ mod activity;
 mod animation;
 mod application;
 mod backend;
+#[cfg(feature = "background-jobs")]
+mod background;
 mod calendar;
 mod controls;
 mod drag_sheet;
@@ -29,6 +31,7 @@ mod push;
 mod scrolling;
 mod search;
 mod secrets;
+mod socket;
 mod style;
 mod typography;
 

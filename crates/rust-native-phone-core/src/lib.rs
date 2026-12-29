@@ -9,6 +9,9 @@ mod account;
 mod activity;
 mod animation;
 mod app;
+#[cfg(feature = "background-jobs")]
+#[doc(hidden)]
+pub mod background;
 mod commands;
 mod device;
 mod drawing;
@@ -27,9 +30,12 @@ mod renderer;
 mod router;
 mod runtime;
 mod secret;
+mod socket;
 mod strings;
 mod style;
 mod styling;
+#[cfg(feature = "async")]
+mod tasks;
 mod tester;
 #[cfg(test)]
 mod tests;
@@ -41,6 +47,8 @@ pub use account::*;
 pub use activity::{ActivityContent, ActivityOperation, ActivityToken, LiveActivity};
 pub use animation::{Animation, Motion, Pressed};
 pub use app::{App, Config, Lifecycle, Program};
+#[cfg(feature = "background-jobs")]
+pub use background::{JobContext, JobError};
 pub use commands::{Commands, Confirm, Sender, Waker};
 pub use device::Device;
 pub use drawing::{Drawing, Path, Segment, Shape};
@@ -66,9 +74,12 @@ pub use renderer::{Backend, Renderer};
 pub use router::{Route, Router, fill_path, is_valid_pattern, match_path};
 pub use runtime::{Event, Runtime};
 pub use secret::SecretError;
+pub use socket::{SocketError, SocketEvent, SocketId, SocketMessage, SocketOperation};
 pub use strings::{Strings, StringsError};
 pub use style::{Align, Color, TextAlign, TextStyle, Weight};
 pub use styling::{Appearance, BlurStyle, Decoration, Gradient, RichLabel, RichText, Shadow, Span};
+#[cfg(feature = "async")]
+pub use tasks::{TaskId, sleep};
 pub use tester::Tester;
 pub use tree::{ListChanges, ListSection, Node, NodeId, Tree, list_changes};
 pub use view::layers::{Bar, DragSheet, Layer, Layers};

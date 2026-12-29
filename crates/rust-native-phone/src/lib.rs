@@ -71,8 +71,15 @@ pub use rust_native_phone_core::{
 };
 pub use rust_native_phone_core::{Coordinate, Map, MapBuilder, MapCamera, MapLine, MapStyle};
 pub use rust_native_phone_core::{DateTime, Time};
+#[cfg(feature = "background-jobs")]
+pub use rust_native_phone_core::{JobContext, JobError, background_job};
 pub use rust_native_phone_core::{LocationError, LocationPermission};
+pub use rust_native_phone_core::{
+    SocketError, SocketEvent, SocketId, SocketMessage, SocketOperation,
+};
 pub use rust_native_phone_core::{Strings, StringsError};
+#[cfg(feature = "async")]
+pub use rust_native_phone_core::{TaskId, sleep};
 
 /// Keep code only in iOS builds.
 ///

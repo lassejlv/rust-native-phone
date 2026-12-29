@@ -36,6 +36,8 @@ pub enum Page {
     Haptics,
     Network,
     Streaming,
+    Work,
+    WebSocket,
     Search,
     Photos,
     Camera,
@@ -45,7 +47,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 29] = [
         Self::Bundle,
         Self::Text,
         Self::Styling,
@@ -67,6 +69,8 @@ impl Page {
         Self::Haptics,
         Self::Network,
         Self::Streaming,
+        Self::Work,
+        Self::WebSocket,
         Self::Search,
         Self::Photos,
         Self::Camera,
@@ -101,6 +105,8 @@ impl Page {
             Self::Haptics => "Haptics",
             Self::Network => "Network and threads",
             Self::Streaming => "Streaming and cancellation",
+            Self::Work => "Async and background jobs",
+            Self::WebSocket => "WebSockets",
             Self::Search => "Data from a server",
             Self::Photos => "Pictures from the web",
             Self::Camera => "Photo library and camera",
@@ -183,6 +189,8 @@ pub struct State {
     pub word: String,
     pub found: Query<Crates>,
     pub streaming: crate::streaming::State,
+    pub work: crate::work::State,
+    pub web_socket: crate::web_socket::State,
     pub photos: Query<Vec<WebPhoto>>,
     pub photo: Option<Photo>,
     pub push: crate::push::State,
@@ -235,6 +243,8 @@ impl Default for State {
             word: "serde".into(),
             found: Query::new(),
             streaming: crate::streaming::State::default(),
+            work: crate::work::State::default(),
+            web_socket: crate::web_socket::State::default(),
             photos: Query::new(),
             photo: None,
             push: crate::push::State::default(),
@@ -299,6 +309,8 @@ pub enum Msg {
     Fetch(&'static str),
     Fetched(Result<Response, FetchError>),
     Streaming(crate::streaming::Msg),
+    Work(crate::work::Msg),
+    WebSocket(crate::web_socket::Msg),
     Word(String),
     Search,
     Found(Answer<Crates>),
@@ -342,10 +354,14 @@ pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
         Msg::Controls(edit) => crate::controls::update(&mut s.controls, edit, commands),
         Msg::Back => match s.open.take() {
             Some(Page::Streaming) => s.streaming.cancel(commands),
+            Some(Page::Work) => s.work.cancel(commands),
+            Some(Page::WebSocket) => s.web_socket.cancel(commands),
             Some(Page::Search) => s.found.cancel(commands),
             _ => {}
         },
         Msg::Streaming(msg) => s.streaming.update(msg, commands),
+        Msg::Work(msg) => s.work.update(msg, commands),
+        Msg::WebSocket(msg) => s.web_socket.update(msg, commands),
         Msg::Press => s.presses += 1,
         Msg::Name(text) => s.name = text,
         Msg::Email(text) => s.email = text,

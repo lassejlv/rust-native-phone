@@ -37,6 +37,7 @@ internal class Host(private val activity: AppCompatActivity) {
     }
 
     private val elements = SparseArray<Element>()
+    private val sockets = Sockets()
     private val locationService = lazy { Locations(activity) }
     private val locations by locationService
     private val changedLists = linkedSetOf<ListElement>()
@@ -196,6 +197,8 @@ internal class Host(private val activity: AppCompatActivity) {
 
     /** The activity is going away. The app's state lives on in Rust. */
     fun close() {
+        WorkDelivery.detach(this)
+        sockets.stop()
         if (locationService.isInitialized()) locations.close()
         for (i in 0 until elements.size()) elements.valueAt(i).stopMotion()
         sheets.forEach { it.close() }
@@ -206,8 +209,13 @@ internal class Host(private val activity: AppCompatActivity) {
     }
 
     fun wake() {
-        main.post(Native::wake)
+        main.post(WorkDelivery::wake)
     }
+
+    fun socketOpen(token: Int, url: String) = sockets.open(token, url)
+    fun socketSend(token: Int, text: Boolean, bytes: ByteArray) = sockets.send(token, text, bytes)
+    fun socketClose(token: Int, abort: Boolean) = sockets.close(token, abort)
+    fun refreshJob(delay: Long): Int = RefreshService.request(activity, delay)
 
     fun dialog(token: Int, props: String) {
         val dialog = JSONObject(props)

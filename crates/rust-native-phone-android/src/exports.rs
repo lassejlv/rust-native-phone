@@ -67,7 +67,14 @@ pub fn run<S: 'static, M: 'static>(app: App<S, M>) {
 
 /// Refer to everything the JVM looks up by name, so the linker keeps it.
 fn keep_exports() {
+    #[cfg(feature = "background-jobs")]
     hint::black_box([
+        crate::background::Java_dev_rustnative_phone_Native_startJob as *const (),
+        crate::background::Java_dev_rustnative_phone_Native_stopJob as *const (),
+        crate::background::Java_dev_rustnative_phone_Native_jobResult as *const (),
+    ]);
+    hint::black_box([
+        crate::socket::Java_dev_rustnative_phone_Native_socketBytes as *const (),
         crate::animation::Java_dev_rustnative_phone_Native_motionFrame as *const (),
         Java_dev_rustnative_phone_Native_start as *const (),
         Java_dev_rustnative_phone_Native_input as *const (),
@@ -271,6 +278,7 @@ extern "system" fn Java_dev_rustnative_phone_Native_reply<'local>(
             3 => Reply::Text(text(env, &content)?),
             4 => Reply::Flag(index != 0),
             64 | 65 => crate::account::sign_in_reply(kind, index, text(env, &content)?),
+            110..=113 => crate::socket::event(kind, index, text(env, &content)?),
             5 => {
                 let text = text(env, &content)?.unwrap_or_default();
                 Reply::Photo(match index {

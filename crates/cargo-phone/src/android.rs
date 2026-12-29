@@ -306,6 +306,12 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
                 lines
             });
     let mut kotlin = kotlin_sources(backend, &config.android.dependencies);
+    if config.websockets {
+        kotlin.push(backend.join("websockets"));
+        dependencies.push_str("    implementation 'com.squareup.okhttp3:okhttp:4.12.0'\n");
+    } else {
+        kotlin.push(backend.join("without-websockets"));
+    }
     let google_services = gradle.join("app/google-services.json");
     let fcm = config.android.google_services.is_some();
     if let Some(path) = &config.android.google_services {
@@ -372,6 +378,14 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
                 ("permissions", permissions),
                 ("application", when_fcm(FCM_APPLICATION)),
                 ("push", when_fcm(FCM_SERVICE)),
+                (
+                    "async_job_service",
+                    if config.background_jobs {
+                        JOB_SERVICE.to_owned()
+                    } else {
+                        String::new()
+                    },
+                ),
                 ("links", link_filter(config.scheme.as_deref())),
                 (
                     "notifications",
@@ -396,6 +410,12 @@ fn write_project(project: &Project, tools: &Toolchain, gradle: &Path) -> Result<
 }
 
 const GOOGLE_SERVICES_PLUGIN: &str = "    id 'com.google.gms.google-services' version '4.6.0'\n";
+const JOB_SERVICE: &str = r#"        <service
+            android:name="dev.rustnative.phone.RefreshService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="true" />
+"#;
+
 const FCM_APPLICATION: &str = "        android:name=\"dev.rustnative.phone.FcmApplication\"\n";
 const FCM_SERVICE: &str = r#"        <meta-data
             android:name="firebase_messaging_auto_init_enabled"
@@ -730,6 +750,48 @@ pub(crate) fn print_devices(tools: &Toolchain) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jobs_and_sockets_can_be_enabled_independently() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path();
+        let tools = Toolchain {
+            sdk: root.join("sdk"),
+            ndk: root.join("ndk"),
+            java: "java".into(),
+        };
+        let gradle = root.join("gradle");
+        for (jobs, sockets) in [(true, false), (false, true), (false, false)] {
+            let project = Project {
+                package: "example".into(),
+                version: "1.0".into(),
+                binary: "example".into(),
+                dir: root.into(),
+                target: root.join("target"),
+                sources: Vec::new(),
+                android_backend: Some(root.join("backend")),
+                config: crate::config::Config::parse(
+                    &serde_json::json!({"phone": {
+                        "id": "com.example.app", "background-jobs": jobs, "websockets": sockets
+                    }}),
+                    "example",
+                )?,
+            };
+            write_project(&project, &tools, &gradle)?;
+            let manifest = fs::read_to_string(gradle.join("app/src/main/AndroidManifest.xml"))?;
+            assert_eq!(manifest.contains("phone.RefreshService"), jobs);
+            assert_eq!(
+                manifest.contains("android.permission.BIND_JOB_SERVICE"),
+                jobs
+            );
+            assert!(!manifest.contains("RECEIVE_BOOT_COMPLETED"));
+            assert!(!manifest.contains("{{"));
+            let build = fs::read_to_string(gradle.join("app/build.gradle"))?;
+            assert_eq!(build.contains("com.squareup.okhttp3:okhttp:"), sockets);
+            assert_eq!(build.contains("without-websockets"), !sockets);
+        }
+        Ok(())
+    }
 
     #[test]
     fn firebase_is_only_in_opted_in_builds() -> Result<()> {

@@ -10,10 +10,13 @@
 mod account;
 mod animation;
 mod backend;
+#[cfg(feature = "background-jobs")]
+mod background;
 mod exports;
 mod host;
 mod native;
 mod output;
+mod socket;
 
 pub use backend::{
     device, folder, secret_get, secret_remove, secret_set, storage_get, storage_remove, storage_set,

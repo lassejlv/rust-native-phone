@@ -36,6 +36,9 @@ pub enum Event {
     Link(String),
     /// A push registration, delivery or tap.
     Push(PushEvent),
+    /// A scheduled job finished or was stopped.
+    #[cfg(feature = "background-jobs")]
+    BackgroundJob(Result<(), crate::JobError>),
     /// A new or rotated push token for a Live Activity.
     #[cfg(not(target_os = "android"))]
     ActivityToken(crate::ActivityToken),
