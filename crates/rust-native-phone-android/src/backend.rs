@@ -299,6 +299,15 @@ fn perform(env: &mut Env<'_>, host: &JObject<'_>, effect: &Effect) -> Result<()>
                 .z()?;
             reply(effect, Reply::Flag(opened));
         }
+        EffectKind::BackgroundLocation(operation) => {
+            let props = env.new_string(json(operation))?;
+            env.call_method(
+                host,
+                jni_str!("backgroundLocation"),
+                jni_sig!("(ILjava/lang/String;)V"),
+                &[JValue::Int(token), JValue::Object(&props)],
+            )?;
+        }
         EffectKind::LocationPermission => {
             env.call_method(
                 host,

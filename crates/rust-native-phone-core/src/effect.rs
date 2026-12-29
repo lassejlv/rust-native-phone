@@ -85,6 +85,8 @@ pub enum EffectKind {
     LocationPermission,
     /// Request a single position with a timeout.
     Location(Duration),
+    /// Inspect or change an app-wide location session or geofence.
+    BackgroundLocation(crate::BackgroundLocationOperation),
     /// Show a short message at the bottom of the screen. Doesn't exist in iOS builds.
     #[cfg(not(target_os = "ios"))]
     Toast(String),
@@ -112,6 +114,7 @@ impl EffectKind {
             | Self::RequestNotificationPermission
             | Self::LocationPermission
             | Self::Location(_)
+            | Self::BackgroundLocation(_)
             | Self::PickPhoto
             | Self::TakePhoto => true,
             Self::Haptic(_)
@@ -162,6 +165,8 @@ pub enum Reply {
     LocationPermission(crate::LocationPermission),
     /// A single position or why it couldn't be obtained.
     Location(Result<crate::Coordinate, crate::LocationError>),
+    /// Current session and regions, or why the operation failed.
+    BackgroundLocation(crate::BackgroundLocationResult),
     /// Raw browser callback, checked by the sign-in command before delivery.
     BrowserSignIn(Result<crate::BrowserLink, crate::SignInError>),
     /// Credential from Apple's authorization controller.

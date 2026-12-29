@@ -138,6 +138,10 @@ pub(crate) struct Android {
     pub target_sdk: u32,
     /// Permissions besides internet access and vibration.
     pub permissions: Vec<String>,
+    /// User-started location updates with a visible notification.
+    pub background_location: bool,
+    /// System proximity alerts outside user-started sessions.
+    pub geofencing: bool,
     /// Libraries from Google's or Maven's repositories, for use through JNI.
     pub dependencies: Vec<String>,
     /// Firebase Android client configuration. Omit to build without FCM.
@@ -152,6 +156,8 @@ impl Default for Android {
             min_sdk: 28,
             target_sdk: 36,
             permissions: Vec::new(),
+            background_location: false,
+            geofencing: false,
             dependencies: Vec::new(),
             google_services: None,
             signing: None,

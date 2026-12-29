@@ -2,6 +2,7 @@
 
 mod account;
 mod activities;
+mod background_location;
 mod controls;
 mod layers;
 mod maps;

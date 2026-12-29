@@ -266,6 +266,14 @@ extern "system" fn Java_dev_rustnative_phone_Native_reply<'local>(
 ) {
     env.with_env(|env| -> Result<()> {
         let reply = match kind {
+            190..=195 => {
+                send(crate::background_location::event(
+                    token.cast_unsigned(),
+                    kind,
+                    &text(env, &content)?.unwrap_or_default(),
+                ));
+                return Ok(());
+            }
             1 => Reply::Cancelled,
             2 => Reply::Index(usize::try_from(index).unwrap_or(0)),
             3 => Reply::Text(text(env, &content)?),

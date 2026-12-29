@@ -10,6 +10,7 @@
 mod account;
 mod animation;
 mod backend;
+mod background_location;
 mod exports;
 mod host;
 mod native;

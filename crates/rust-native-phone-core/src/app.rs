@@ -39,6 +39,7 @@ pub struct App<S, M> {
     lifecycle: Option<LifecycleFn<M>>,
     link: Option<LinkFn<M>>,
     push: Option<Box<dyn Fn(PushEvent) -> M>>,
+    background_location: Option<Box<dyn Fn(crate::BackgroundLocationEvent) -> M>>,
     #[cfg(not(target_os = "android"))]
     activity_token: Option<Box<dyn Fn(crate::ActivityToken) -> M>>,
     start: Option<M>,
@@ -72,6 +73,7 @@ impl<S: 'static, M: 'static> App<S, M> {
             lifecycle: None,
             link: None,
             push: None,
+            background_location: None,
             #[cfg(not(target_os = "android"))]
             activity_token: None,
             start: None,
@@ -116,6 +118,17 @@ impl<S: 'static, M: 'static> App<S, M> {
     #[must_use]
     pub fn on_push(mut self, message: impl Fn(PushEvent) -> M + 'static) -> Self {
         self.push = Some(Box::new(message));
+        self
+    }
+
+    /// Receive background positions and region transitions independently of the current screen.
+    /// Installing this handler never requests access, starts a session or registers a region.
+    #[must_use]
+    pub fn on_background_location(
+        mut self,
+        message: impl Fn(crate::BackgroundLocationEvent) -> M + 'static,
+    ) -> Self {
+        self.background_location = Some(Box::new(message));
         self
     }
 
@@ -241,6 +254,9 @@ impl<S: 'static, M: 'static> Running<S, M> {
                 .iter()
                 .map(|message| message(link.clone()))
                 .collect(),
+            Event::BackgroundLocation(event) => {
+                vec![(self.app.background_location.as_ref()?)(event)]
+            }
             Event::Push(event) => self
                 .app
                 .push

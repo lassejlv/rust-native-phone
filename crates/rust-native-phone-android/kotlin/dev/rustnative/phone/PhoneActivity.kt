@@ -19,6 +19,7 @@ class PhoneActivity : AppCompatActivity() {
         super.onCreate(null)
         host = Host(this)
         Native.start(host)
+        BackgroundLocation.attach(this)
         if (savedInstanceState == null) open(intent)
     }
 
@@ -41,6 +42,7 @@ class PhoneActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         Account.resumed()
+        BackgroundLocation.resumed(this)
     }
 
     override fun onPause() {
@@ -63,6 +65,7 @@ class PhoneActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         Notifications.decided(this, requestCode, grantResults.isNotEmpty())
         host.locationDecided(requestCode)
+        BackgroundLocation.decided(this, requestCode)
     }
 
     override fun onStart() {
@@ -79,6 +82,7 @@ class PhoneActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        BackgroundLocation.detach(this)
         host.close()
         super.onDestroy()
     }

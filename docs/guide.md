@@ -314,6 +314,66 @@ The last watch on an open screen or selected tab receives updates. Omit the call
 
 In `Tester`, use `app.reply(Reply::LocationPermission(…))` and `app.reply(Reply::Location(…))` for commands, `app.location(Ok(point))` for a live update, `app.is_watching_location()` to check cleanup, `app.tap("end")` for a marker and `app.map("route")` for the current map.
 
+## Background location and geofences
+
+A session continues a walk the user started while the app was open. A geofence reports entry and exit without a continuous session. Neither changes `v.watch_location`. The [Gallery example](../examples/gallery/src/background_location.rs) uses `Tester` and a sample garden, so you can try both without sharing a location.
+
+Enable only what the app uses. Omit `UIBackgroundModes` and `background-location` for geofences alone. Omit the Always description and `geofencing` for sessions alone. On Android both options include coarse and fine permissions; only geofencing adds `ACCESS_BACKGROUND_LOCATION`.
+
+```toml
+[package.metadata.phone.ios.info-plist]
+NSLocationWhenInUseUsageDescription = "Show where you are on your walk."
+UIBackgroundModes = ["location"]
+NSLocationAlwaysAndWhenInUseUsageDescription = "Tell you when you enter or leave a garden you chose, even when the app is closed."
+
+[package.metadata.phone.android]
+background-location = true
+geofencing = true
+```
+
+Install one app-wide handler. It doesn't ask for permission or start anything.
+
+```rust,ignore
+App::new(state, view, update).on_background_location(Msg::LocationEvent)
+
+// In update, in response to separate user actions:
+Msg::Check => commands.background_location_status(Msg::Status),
+Msg::StartWalk => commands.start_background_location(Msg::Status),
+Msg::EndWalk => commands.stop_background_location(Msg::Status),
+Msg::AskAlways => commands.request_background_location_permission(Msg::Status),
+Msg::WatchGarden => {
+    let circle = Geofence::new("garden", Coordinate::new(51.5, -0.1), 200.0);
+    match circle {
+        Ok(fence) => commands.monitor_geofence(fence, Msg::Status),
+        Err(error) => s.problem = Some(error.to_string()),
+    }
+}
+Msg::RemoveGarden => commands.stop_geofence("garden", Msg::Status),
+Msg::Status(Ok(status)) => {
+    s.permission = status.permission;
+    s.walking = status.updating;
+    s.regions = status.geofences;
+}
+Msg::Status(Err(error)) => s.problem = Some(error.to_string()),
+Msg::LocationEvent(event) => match event {
+    BackgroundLocationEvent::Position(point) => s.position = Some(point),
+    BackgroundLocationEvent::Entered(id) => s.inside = Some(id),
+    BackgroundLocationEvent::Exited(_) => s.inside = None,
+    BackgroundLocationEvent::Stopped => s.walking = false,
+    BackgroundLocationEvent::Failed(error) => {
+        s.problem = Some(error.to_string());
+        commands.background_location_status(Msg::Status);
+    }
+}
+```
+
+1. Explain the feature, then obtain foreground access first with `location` or `watch_location`. Check `BackgroundLocationPermission`: `NotDetermined`, `Denied`, `WhenInUse` or `Always`. Checking never prompts.
+2. For a walk, offer Start and Stop. Start only in the foreground. `WhenInUse` is enough. iOS shows its location indicator. Android uses a location foreground service with an ongoing notification and a Stop action. Request notification permission separately with `request_notification_permission` before starting on Android 13+. A blocked notification or channel gives `NotificationsDisabled` on Android.
+3. For a geofence, explain why access is needed outside a walk. Ask for the upgrade separately. Android 10 asks directly; Android 11+ opens app settings, where the user can select **Permissions → Location → Allow all the time**. Android 9 already covers background access. iOS may defer or suppress a repeated upgrade prompt. Check the returned snapshot and recheck on return to the app. A completed request doesn't mean the user agreed.
+4. Monitor only after explicit consent, with `Always` and precise location. Use `background_location_status` to list registered names even when no session is running. Stop each region separately; stopping the walk leaves geofences in place. Use opaque names, not addresses. `Busy` means a registration is pending or a name is taken. `Limit`, `InvalidRegion`, `Denied` and `Unavailable` distinguish capacity, bad input, authorization and service or configuration failures.
+
+In `Tester`, answer with `app.reply(Reply::BackgroundLocation(Ok(status)))` or an error. Send `app.background_location_event(BackgroundLocationEvent::Entered("garden".into()))` even before the first tap to test cold delivery.
+
 ## Styling and drawing
 
 ### Fonts and custom icons
@@ -907,7 +967,13 @@ Pinned bars and draggable sheets are direct children of `v.layers`. Use one bar 
 
 Live Activities support one Swift attributes type per app and ActivityKit's 4 KB data limit. The app supplies the widget and any server for APNs updates. Android ongoing notifications don't start a background service.
 
-Location is foreground only. Maps don't provide routing or offline tile downloads. There is no video support yet. Push doesn't run Rust work in the background or send notifications from a server for you. Rows can't be reordered by dragging. Translations don't handle plural rules or change the language of system UI.
+Background location isn't a general background worker. A session doesn't restart after process death. Removing the Android task stops the session. The OS can delay or drop fixes and crossings, especially with power saving, disabled location services, force quit or restricted background access. Allow for store review of background uses.
+
+The framework supports 20 circles, 1–100,000 m subject to the device limit. iOS counts other monitored regions too, needs Background App Refresh for monitoring and accepts one registration at a time. Android uses `LocationManager` proximity alerts, not Play services. Its list reflects saved registrations with live pending intents, not a system query. Recheck after reboot or permission changes and let the user restore missing regions.
+
+When the OS delivers a crossing before a window or activity exists, the framework saves up to 32 recent transitions locally for the next UI launch. It doesn't start a Rust worker or save a trail of positions. Delivery isn't guaranteed or exactly once.
+
+Maps don't provide routing or offline tile downloads. There is no video support yet. Push doesn't run Rust work in the background or send notifications from a server for you. Rows can't be reordered by dragging. Translations don't handle plural rules or change the language of system UI.
 
 Fonts take one face per asset, not a font collection. Stack corners shape the background, not a crop for child views. Gradients have two colors. Blur isn't a way to hide sensitive data. Android backdrop blur doesn't capture separate windows or `SurfaceView` content. Drawings have one accessibility label and no hit testing per shape. The headless tester checks properties and messages, not pixels.
 

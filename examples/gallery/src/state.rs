@@ -42,10 +42,11 @@ pub enum Page {
     Layers,
     Native,
     Maps,
+    BackgroundLocation,
 }
 
 impl Page {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 28] = [
         Self::Bundle,
         Self::Text,
         Self::Styling,
@@ -73,6 +74,7 @@ impl Page {
         Self::Layers,
         Self::Native,
         Self::Maps,
+        Self::BackgroundLocation,
     ];
 
     pub fn title(self) -> &'static str {
@@ -107,6 +109,7 @@ impl Page {
             Self::Layers => "Layers and draggable sheets",
             Self::Native => "Your own native views",
             Self::Maps => "Maps and location",
+            Self::BackgroundLocation => "Background location",
         }
     }
 }
@@ -188,6 +191,7 @@ pub struct State {
     pub push: crate::push::State,
     pub activities: crate::activities::State,
     pub maps: crate::maps::State,
+    pub background_location: crate::background_location::Demo,
 }
 
 /// A speed test that is under way.
@@ -240,6 +244,7 @@ impl Default for State {
             push: crate::push::State::default(),
             activities: crate::activities::State::default(),
             maps: crate::maps::State::default(),
+            background_location: crate::background_location::Demo::default(),
         }
     }
 }
@@ -248,6 +253,7 @@ impl Default for State {
 pub enum Msg {
     Layers(crate::layers::Message),
     Maps(crate::maps::Msg),
+    BackgroundLocation(crate::background_location::Step),
     Account(crate::account::Action),
     Open(Page),
     Back,
@@ -315,6 +321,7 @@ pub enum Msg {
 pub fn update(s: &mut State, msg: Msg, commands: &mut Commands<Msg>) {
     match msg {
         Msg::Maps(msg) => crate::maps::update(&mut s.maps, msg, commands),
+        Msg::BackgroundLocation(step) => s.background_location.advance(step),
         Msg::Account(action) => crate::account::update(&mut s.account, action, commands),
         Msg::Open(page) => {
             s.open = Some(page);

@@ -9,6 +9,7 @@ mod activity;
 mod animation;
 mod application;
 mod backend;
+mod background_location;
 mod calendar;
 mod controls;
 mod drag_sheet;

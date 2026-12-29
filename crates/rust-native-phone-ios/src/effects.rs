@@ -75,6 +75,9 @@ pub(crate) fn perform(backend: &Uikit, effect: Effect, mtm: MainThreadMarker) {
         EffectKind::TakePhoto => photos::take(token, mtm),
         EffectKind::LocationPermission => crate::location::permission(token, mtm),
         EffectKind::Location(timeout) => crate::location::once(token, timeout, mtm),
+        EffectKind::BackgroundLocation(operation) => {
+            crate::background_location::perform(token, operation, mtm)
+        }
         EffectKind::After(delay) => {
             let time = DispatchTime::try_from(delay).unwrap_or(DispatchTime::NOW);
             let scheduled = DispatchQueue::main().after(time, move || reply(token, Reply::Done));

@@ -89,6 +89,7 @@ fn content(page: Page, s: &State, v: &mut View<Msg>) {
         Page::Camera => camera(s, v),
         Page::Native => native_views(v),
         Page::Maps => crate::maps::view(&s.maps, v),
+        Page::BackgroundLocation => s.background_location.view(v),
         Page::LongList
         | Page::Layers
         | Page::Search
