@@ -5,7 +5,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use cargo_metadata::{CargoOpt, MetadataCommand, Package, TargetKind};
+use cargo_metadata::{CargoOpt, Metadata, MetadataCommand, Package, PackageId, TargetKind};
 
 use crate::{Platform, config::Config, shell};
 
@@ -23,6 +23,8 @@ pub(crate) struct Project {
     pub target: PathBuf,
     /// Folder of the `rust-native-phone-android` crate, which has the Java sources.
     pub android_backend: Option<PathBuf>,
+    /// Folders of the app and the packages on this computer that it uses.
+    pub sources: Vec<PathBuf>,
 }
 
 impl Project {
@@ -53,6 +55,9 @@ impl Project {
             .iter()
             .find(|package| package.name == "rust-native-phone-android")
             .map(|package| parent(package.manifest_path.as_std_path()));
+        let sources = local_packages(&metadata, &app.id)
+            .map(|package| parent(package.manifest_path.as_std_path()))
+            .collect();
         Ok(Self {
             package: app.name.to_string(),
             version: app.version.to_string(),
@@ -61,6 +66,7 @@ impl Project {
             binary,
             target: metadata.target_directory.clone().into_std_path_buf(),
             android_backend,
+            sources,
         })
     }
 
@@ -97,6 +103,27 @@ impl Project {
 
 fn parent(manifest: &Path) -> PathBuf {
     manifest.parent().unwrap_or(manifest).to_owned()
+}
+
+/// The app and everything it depends on that isn't downloaded.
+fn local_packages<'a>(
+    metadata: &'a Metadata,
+    app: &'a PackageId,
+) -> impl Iterator<Item = &'a Package> {
+    let mut used = vec![app];
+    let nodes = metadata.resolve.as_ref().map_or(&[][..], |all| &all.nodes);
+    let mut next = 0;
+    while let Some(id) = used.get(next).copied() {
+        next += 1;
+        for node in nodes.iter().filter(|node| node.id == *id) {
+            for dependency in &node.dependencies {
+                if !used.contains(&dependency) && metadata[dependency].source.is_none() {
+                    used.push(dependency);
+                }
+            }
+        }
+    }
+    used.into_iter().map(|id| &metadata[id])
 }
 
 fn current<'a>(members: &'a [&'a Package]) -> Result<&'a &'a Package> {

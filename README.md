@@ -55,6 +55,7 @@ cargo phone run android
 | Command | What it does |
 | --- | --- |
 | `cargo phone run` | Build, open on a phone or simulator, and show what the app prints |
+| `cargo phone run --watch` | Do it again whenever a file changes |
 | `cargo phone build` | Build for every platform this computer can build for |
 | `cargo phone check` | Type-check for both platforms on any computer |
 | `cargo phone devices` | List phones, simulators and emulators |
